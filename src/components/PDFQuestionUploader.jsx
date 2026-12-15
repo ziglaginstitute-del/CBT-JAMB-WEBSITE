@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { 
-  FileUp, FileText, CheckCircle2, AlertTriangle, Trash2, 
+  FileUp, FileText, FileCode, CheckCircle2, AlertTriangle, Trash2, 
   Sparkles, RefreshCw, Edit3, ArrowRight, Check, X, Layers, Filter, Eye
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { getAllSubjects, bulkAddQuestions } from '../utils/storage';
 import { autoFormatLatexString, autoFormatQuestionToLatex } from '../utils/latexHelper';
+import { parseTexQuestions } from '../utils/texParser';
 import LatexEditorToolbar from './LatexEditorToolbar';
 import MathText from './MathText';
 
@@ -135,6 +136,49 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
     }
   };
 
+  // Direct LaTeX (.tex) source file upload handler (zero OCR loss)
+  const handleTexUpload = async (e) => {
+    const uploadedFile = e.target.files?.[0];
+    if (!uploadedFile) return;
+
+    if (!uploadedFile.name.toLowerCase().endsWith('.tex')) {
+      setErrorMsg('Please upload a valid LaTeX source file (.tex)');
+      return;
+    }
+
+    setFile(uploadedFile);
+    setIsLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+
+    try {
+      const texContent = await uploadedFile.text();
+      setRawText(texContent);
+
+      const result = parseTexQuestions(texContent, {
+        targetSubject,
+        defaultDifficulty,
+        targetTopic
+      });
+
+      if (result.questions.length === 0) {
+        setParsedQuestions([]);
+        setErrorMsg(result.error || 'Could not detect any structured questions in this .tex file.');
+      } else {
+        setParsedQuestions(result.questions);
+        initSelection(result.questions);
+        setSuccessMsg(`✨ Parsed ${result.questions.length} LaTeX questions (${result.format}) with exact KaTeX formulas preserved!`);
+      }
+    } catch (err) {
+      console.error('.tex upload error:', err);
+      setErrorMsg('Failed to read this .tex file. Please make sure it is a plain UTF-8 text file.');
+    } finally {
+      setIsLoading(false);
+      // Reset input so re-uploading the same edited .tex file triggers onChange
+      e.target.value = '';
+    }
+  };
+
   // Robust Multi-Question Parser
   const parseQuestionText = (text) => {
     if (!text || text.trim().length === 0) {
@@ -172,7 +216,23 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
         }
       }
     } catch {
-      // Not JSON, continue to text parser
+      // Not JSON, continue to LaTeX/text parser
+    }
+
+    // 1b. Auto-detect raw LaTeX (.tex) pasted into the text box
+    if (/\\begin\{document\}|\\question\b|\\CorrectChoice\b|\\begin\{enumerate\}|\\textbf\{\d+[.)]\}/i.test(text)) {
+      const texResult = parseTexQuestions(text, {
+        targetSubject,
+        defaultDifficulty,
+        targetTopic
+      });
+      if (texResult.questions.length > 0) {
+        setParsedQuestions(texResult.questions);
+        initSelection(texResult.questions);
+        setErrorMsg('');
+        setSuccessMsg(`✨ Parsed ${texResult.questions.length} LaTeX questions (${texResult.format}) with exact KaTeX formulas preserved!`);
+        return;
+      }
     }
 
     // 2. Clean & Normalize Text
@@ -426,10 +486,10 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
               <span className="text-xs text-emerald-400 font-semibold">• Multi-Question Extraction</span>
             </div>
             <h2 className="text-xl sm:text-2xl font-extrabold text-white mt-1">
-              Import Questions from PDF or Formatted Text
+              Import Questions from PDF, LaTeX (.tex) or Text
             </h2>
             <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-              Extracts all questions, options A–D, answer keys, passages, and explanations into your dynamic Question Bank.
+              Upload a <strong>.tex</strong> source file for exact LaTeX/KaTeX equations, or import from PDF / formatted text.
             </p>
           </div>
 
@@ -511,7 +571,18 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
         </div>
 
         {/* Tab Buttons */}
-        <div className="flex border-b border-slate-800 gap-2">
+        <div className="flex flex-wrap border-b border-slate-800 gap-2">
+          <button
+            onClick={() => setActiveTab('tex')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
+              activeTab === 'tex'
+                ? 'border-emerald-500 text-emerald-400 bg-emerald-500/10 rounded-t-xl'
+                : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            <FileCode size={16} />
+            <span>Upload LaTeX (.tex)</span>
+          </button>
           <button
             onClick={() => setActiveTab('pdf')}
             className={`flex items-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-bold border-b-2 transition ${
@@ -532,9 +603,53 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
             }`}
           >
             <FileText size={16} />
-            <span>Paste Text or JSON</span>
+            <span>Paste Text, LaTeX or JSON</span>
           </button>
         </div>
+
+        {/* Tab 0: LaTeX (.tex) Upload Dropzone */}
+        {activeTab === 'tex' && (
+          <div className="pt-6 space-y-4">
+            <div className="border-2 border-dashed border-emerald-700/60 hover:border-emerald-400 rounded-2xl p-8 text-center transition bg-emerald-950/15">
+              <input
+                type="file"
+                id="tex-upload"
+                accept=".tex,text/x-tex,text/plain"
+                onChange={handleTexUpload}
+                className="hidden"
+              />
+              <label htmlFor="tex-upload" className="cursor-pointer space-y-3 block">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+                  <FileCode size={28} />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-white">
+                    {file && file.name.toLowerCase().endsWith('.tex')
+                      ? file.name
+                      : 'Click to upload your LaTeX (.tex) source file'}
+                  </p>
+                  <p className="text-xs text-slate-400 mt-1 max-w-lg mx-auto">
+                    Preserves exact fractions, exponents, roots, subscripts, and equations with <strong>zero OCR errors</strong>. Supports numbered questions, <code className="text-emerald-300">\begin&#123;enumerate&#125;</code>, and <code className="text-emerald-300">exam</code> class (<code className="text-emerald-300">\question</code> / <code className="text-emerald-300">\CorrectChoice</code>).
+                  </p>
+                </div>
+                <div className="inline-block px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-emerald-600/30">
+                  Select .tex File
+                </div>
+              </label>
+            </div>
+
+            <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-2">
+              <p className="font-bold text-emerald-400">Example supported .tex format:</p>
+              <pre className="text-[11px] font-mono text-slate-400 whitespace-pre-wrap leading-relaxed">{`\\textbf{5.} Solve for $x$: $9^{2x-1} = 27^{x+1}$.
+\\textbf{A.} $2$
+\\textbf{B.} $3$
+\\textbf{C.} $4$
+\\textbf{D.} $5$
+\\textbf{Answer:} D
+\\textbf{Explanation:} Rewriting with base $3$ gives $(3^2)^{2x-1} = (3^3)^{x+1}$, which simplifies to $3^{4x-2} = 3^{3x+3}$. Equating exponents: $4x - 2 = 3x + 3$, so $x = 5$.`}</pre>
+            </div>
+          </div>
+        )}
 
         {/* Tab 1: PDF Upload Dropzone */}
         {activeTab === 'pdf' && (
