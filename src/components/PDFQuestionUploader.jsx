@@ -364,7 +364,7 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
 
   const applySubjectToAll = () => {
     setParsedQuestions(prev => prev.map(q => ({ ...q, subject: targetSubject })));
-    setSuccessMsg(`Updated all ${parsedQuestions.length} questions to ${SUBJECTS.find(s => s.id === targetSubject)?.name || targetSubject}.`);
+    setSuccessMsg(`Updated all ${parsedQuestions.length} questions to ${allSubjects.find(s => s.id === targetSubject)?.name || targetSubject}.`);
   };
 
   const applyDifficultyToAll = () => {
@@ -699,7 +699,7 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                         onChange={(e) => handleUpdateQuestion(idx, 'subject', e.target.value)}
                         className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-300 font-medium"
                       >
-                        {SUBJECTS.map(s => (
+                        {allSubjects.map(s => (
                           <option key={s.id} value={s.id}>{s.name}</option>
                         ))}
                       </select>
