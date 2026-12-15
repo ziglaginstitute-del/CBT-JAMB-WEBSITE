@@ -213,7 +213,7 @@ export default function PracticeMode({ onStartMock, onOpenCandidateLogin }) {
                 onPrev={handlePrev}
                 isFirst={currentIndex === 0}
                 isLast={currentIndex >= filteredQuestions.length - 1}
-                subjectName={SUBJECTS.find(s => s.id === selectedSubject)?.name}
+                subjectName={allSubjects.find(s => s.id === selectedSubject)?.name}
               />
             </div>
           )}
