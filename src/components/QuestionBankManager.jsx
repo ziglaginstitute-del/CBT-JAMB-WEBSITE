@@ -8,7 +8,7 @@ import {
 import { DIFFICULTIES } from '../data/questions';
 import { 
   getQuestionBank, addQuestion, updateQuestion, 
-  deleteQuestion, saveQuestionBank, syncFromSupabase,
+  deleteQuestion, bulkDeleteQuestions, saveQuestionBank, syncFromSupabase,
   exportQuestionBankUSB, importQuestionBankUSB, toggleExamKioskMode, isElectronApp,
   getAllSubjects 
 } from '../utils/storage';
@@ -28,6 +28,7 @@ export default function QuestionBankManager() {
   const [isImporterOpen, setIsImporterOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState([]);
 
   // Desktop Offline / USB / Lockdown Examination Mode States
   const [isKioskMode, setIsKioskMode] = useState(false);
@@ -197,8 +198,35 @@ export default function QuestionBankManager() {
   const handleDelete = (id) => {
     if (window.confirm('Are you sure you want to delete this question from the Question Bank?')) {
       deleteQuestion(id);
+      setSelectedQuestionIds(prev => prev.filter(item => item !== id));
       reloadBank();
       showToast('Question deleted.');
+    }
+  };
+
+  const toggleSelectQuestion = (id) => {
+    setSelectedQuestionIds(prev =>
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleToggleSelectAllFiltered = () => {
+    const visibleIds = filteredQuestions.map(q => q.id).filter(Boolean);
+    const allSelected = visibleIds.length > 0 && visibleIds.every(id => selectedQuestionIds.includes(id));
+    if (allSelected) {
+      setSelectedQuestionIds(prev => prev.filter(id => !visibleIds.includes(id)));
+    } else {
+      setSelectedQuestionIds(prev => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleBulkDelete = () => {
+    if (selectedQuestionIds.length === 0) return;
+    if (window.confirm(`Are you sure you want to permanently delete ${selectedQuestionIds.length} selected question(s) from the Question Bank?`)) {
+      const count = bulkDeleteQuestions(selectedQuestionIds);
+      setSelectedQuestionIds([]);
+      reloadBank();
+      showToast(`Deleted ${count} selected question(s) from the Question Bank.`);
     }
   };
 
@@ -478,9 +506,50 @@ export default function QuestionBankManager() {
 
       {/* Questions Listing */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between text-xs text-slate-400 px-1">
-          <span>Showing <strong className="text-white">{filteredQuestions.length}</strong> matching questions</span>
-          <span>Click "Edit" on any question to modify its options or answer key</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 rounded-2xl px-4 py-3 text-xs text-slate-400">
+          <div className="flex flex-wrap items-center gap-3">
+            {filteredQuestions.length > 0 && (
+              <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200 font-semibold select-none">
+                <input
+                  type="checkbox"
+                  checked={
+                    filteredQuestions.length > 0 &&
+                    filteredQuestions.every(q => selectedQuestionIds.includes(q.id))
+                  }
+                  onChange={handleToggleSelectAllFiltered}
+                  className="w-4 h-4 rounded border-slate-600 text-sky-600 focus:ring-sky-500 bg-slate-950"
+                />
+                <span>Select all shown ({filteredQuestions.length})</span>
+              </label>
+            )}
+            <span>
+              Showing <strong className="text-white">{filteredQuestions.length}</strong> matching questions
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {selectedQuestionIds.length > 0 ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSelectedQuestionIds([])}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold transition"
+                >
+                  Clear ({selectedQuestionIds.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBulkDelete}
+                  className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 shadow-md shadow-rose-600/30 transition"
+                >
+                  <Trash2 size={14} />
+                  <span>Delete Selected ({selectedQuestionIds.length})</span>
+                </button>
+              </>
+            ) : (
+              <span className="hidden sm:inline">Select checkboxes to bulk delete multiple questions</span>
+            )}
+          </div>
         </div>
 
         {filteredQuestions.length === 0 ? (
@@ -501,14 +570,26 @@ export default function QuestionBankManager() {
         ) : (
           filteredQuestions.map((q, idx) => {
             const subObj = allSubjects.find(s => s.id === q.subject) || { name: q.subject };
+            const isSelected = selectedQuestionIds.includes(q.id);
 
             return (
               <div
                 key={q.id || idx}
-                className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-4 hover:border-slate-700 transition"
+                className={`bg-slate-900 border rounded-2xl p-5 shadow-lg space-y-4 transition ${
+                  isSelected
+                    ? 'border-rose-500/70 ring-1 ring-rose-500/40 bg-rose-950/10'
+                    : 'border-slate-800 hover:border-slate-700'
+                }`}
               >
                 <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => toggleSelectQuestion(q.id)}
+                      className="w-4 h-4 rounded border-slate-600 text-rose-600 focus:ring-rose-500 bg-slate-950 cursor-pointer"
+                      aria-label={`Select question ${idx + 1}`}
+                    />
                     <span className="px-2.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-sky-500/10 text-sky-400 border border-sky-500/20 font-mono">
                       {subObj.name}
                     </span>

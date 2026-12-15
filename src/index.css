@@ -103,3 +103,169 @@
     border: 1px solid #cbd5e1 !important;
   }
 }
+
+/* ============================================================================
+   LIGHT MODE THEME OVERRIDES (TOGGLED VIA html.theme-light)
+   Clean, high-contrast academic light palette for admin & CBT views.
+   ============================================================================ */
+html.theme-light,
+html.theme-light body {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+/* Scrollbars in light mode */
+html.theme-light ::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+html.theme-light ::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+}
+
+/* Primary backgrounds & surfaces */
+html.theme-light .bg-slate-950,
+html.theme-light .bg-slate-950\/95,
+html.theme-light .bg-slate-950\/90,
+html.theme-light .bg-slate-950\/85,
+html.theme-light .bg-slate-950\/80,
+html.theme-light .bg-slate-950\/70,
+html.theme-light .bg-slate-950\/60,
+html.theme-light .bg-slate-950\/50,
+html.theme-light .bg-slate-950\/40 {
+  background-color: #f1f5f9 !important;
+}
+
+html.theme-light .bg-slate-900,
+html.theme-light .bg-slate-900\/95,
+html.theme-light .bg-slate-900\/90,
+html.theme-light .bg-slate-900\/80,
+html.theme-light .bg-slate-900\/70,
+html.theme-light .bg-slate-900\/60,
+html.theme-light .bg-slate-900\/50 {
+  background-color: #ffffff !important;
+}
+
+html.theme-light .bg-slate-800,
+html.theme-light .bg-slate-800\/90,
+html.theme-light .bg-slate-800\/80,
+html.theme-light .bg-slate-800\/60,
+html.theme-light .bg-slate-800\/50,
+html.theme-light .bg-slate-800\/40 {
+  background-color: #f8fafc !important;
+}
+
+html.theme-light .hover\:bg-slate-800:hover,
+html.theme-light .hover\:bg-slate-700:hover {
+  background-color: #e2e8f0 !important;
+}
+
+/* Borders */
+html.theme-light .border-slate-900,
+html.theme-light .border-slate-800,
+html.theme-light .border-slate-800\/80,
+html.theme-light .border-slate-800\/60,
+html.theme-light .border-slate-700,
+html.theme-light .border-slate-700\/90,
+html.theme-light .border-slate-700\/80,
+html.theme-light .border-slate-700\/60,
+html.theme-light .border-slate-600 {
+  border-color: #cbd5e1 !important;
+}
+
+/* Typography (avoid flipping text-white on colored accent buttons!) */
+html.theme-light .text-slate-100,
+html.theme-light .text-slate-200 {
+  color: #0f172a !important;
+}
+html.theme-light .text-slate-300 {
+  color: #334155 !important;
+}
+html.theme-light .text-slate-400 {
+  color: #475569 !important;
+}
+html.theme-light .text-slate-500 {
+  color: #64748b !important;
+}
+
+/* Headings & labels with text-white inside neutral containers */
+html.theme-light h1.text-white,
+html.theme-light h2.text-white,
+html.theme-light h3.text-white,
+html.theme-light h4.text-white,
+html.theme-light p.text-white,
+html.theme-light strong.text-white,
+html.theme-light label.text-white,
+html.theme-light div.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]),
+html.theme-light span.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]) {
+  color: #0f172a !important;
+}
+
+/* Keep white text crisp inside solid colored buttons/badges */
+html.theme-light button[class*="bg-sky-600"],
+html.theme-light button[class*="bg-sky-500"],
+html.theme-light button[class*="bg-emerald-600"],
+html.theme-light button[class*="bg-emerald-500"],
+html.theme-light button[class*="bg-rose-600"],
+html.theme-light button[class*="bg-rose-500"],
+html.theme-light button[class*="bg-amber-600"],
+html.theme-light button[class*="bg-amber-500"],
+html.theme-light button[class*="bg-indigo-600"] {
+  color: #ffffff !important;
+}
+html.theme-light button[class*="bg-sky-600"] span,
+html.theme-light button[class*="bg-sky-500"] span,
+html.theme-light button[class*="bg-emerald-600"] span,
+html.theme-light button[class*="bg-rose-600"] span,
+html.theme-light button[class*="bg-amber-600"] span,
+html.theme-light button[class*="bg-indigo-600"] span {
+  color: #ffffff !important;
+}
+
+/* Form inputs, selects, textareas */
+html.theme-light input:not([type="checkbox"]):not([type="radio"]),
+html.theme-light select,
+html.theme-light textarea {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+
+html.theme-light input::placeholder,
+html.theme-light textarea::placeholder {
+  color: #64748b !important;
+}
+
+/* Lighter tinted text accents for strong contrast on white cards */
+html.theme-light .text-sky-300,
+html.theme-light .text-sky-400 {
+  color: #0369a1 !important;
+}
+html.theme-light .text-emerald-300,
+html.theme-light .text-emerald-400 {
+  color: #047857 !important;
+}
+html.theme-light .text-amber-200,
+html.theme-light .text-amber-300,
+html.theme-light .text-amber-400 {
+  color: #b45309 !important;
+}
+html.theme-light .text-rose-300,
+html.theme-light .text-rose-400 {
+  color: #be123c !important;
+}
+
+/* Ensure KaTeX formulas stay dark & crisp in light mode */
+html.theme-light .katex {
+  color: #0f172a !important;
+}
+
+/* Keep modal backdrop dim */
+html.theme-light .fixed.inset-0.bg-slate-950\/80,
+html.theme-light .fixed.inset-0.bg-slate-950\/85 {
+  background-color: rgba(15, 23, 42, 0.55) !important;
+}
+
+/* Shadows look cleaner in light mode */
+html.theme-light header {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}

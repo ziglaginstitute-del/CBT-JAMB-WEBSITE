@@ -115,8 +115,8 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       setErrorMessage('Please enter your full name.');
       return;
     }
-    if (!email.trim() || !email.includes('@')) {
-      setErrorMessage('Please enter a valid email address so we can deliver your result statement.');
+    if (email.trim() && !email.includes('@')) {
+      setErrorMessage('Please enter a valid email address, or leave it blank.');
       return;
     }
     if (!passcode.trim()) {
@@ -262,7 +262,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5 uppercase tracking-wide">
-                Email Address <span className="text-rose-400">*</span>
+                Email Address <span className="text-slate-400 font-normal normal-case">(Optional)</span>
               </label>
               <div className="relative">
                 <Mail size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
@@ -270,13 +270,12 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="e.g. student@gmail.com"
+                  placeholder="e.g. student@gmail.com (optional)"
                   className="w-full pl-9 pr-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs sm:text-sm focus:outline-none focus:border-sky-500 font-medium"
-                  required
                 />
               </div>
               <p className="text-[10px] text-slate-400 mt-1">
-                Your score statement and question breakdown will be delivered here.
+                Optional. Your score appears immediately after submitting your exam.
               </p>
             </div>
           </div>

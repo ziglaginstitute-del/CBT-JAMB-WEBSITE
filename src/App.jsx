@@ -24,6 +24,7 @@ import {
   getActiveStudentSession, setActiveStudentSession, clearActiveStudentSession
 } from './utils/storage';
 import { createExamHistoryRecord, fetchExamHistory } from './services/supabaseService';
+import { getStoredTheme, applyTheme } from './utils/theme';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
 import { Lock, ShieldCheck } from 'lucide-react';
 
@@ -41,6 +42,17 @@ const ADMIN_PROTECTED_VIEWS = [
 ];
 
 export default function App() {
+  // Theme preference (dark / light) persisted across sessions
+  const [theme, setTheme] = useState(() => getStoredTheme());
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const handleToggleTheme = () => {
+    setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
   // Active student candidate session
   const [activeStudent, setActiveStudent] = useState(() => getActiveStudentSession());
 
@@ -333,6 +345,8 @@ export default function App() {
           onOpenAdminAuth={() => setIsAdminAuthModalOpen(true)}
           activeStudent={activeStudent}
           onStudentLogout={handleStudentLogout}
+          theme={theme}
+          onToggleTheme={handleToggleTheme}
         />
       )}
 
@@ -363,6 +377,8 @@ export default function App() {
                 <AdminPortal
                   onDirectLoginCandidate={(cand) => handleLaunchCandidateSession(cand)}
                   onDirectLaunchExam={handleDirectLaunchScheduledExam}
+                  theme={theme}
+                  onToggleTheme={handleToggleTheme}
                 />
               )}
 

@@ -549,6 +549,27 @@ export const deleteQuestion = (id) => {
   return false;
 };
 
+export const bulkDeleteQuestions = (ids) => {
+  if (!Array.isArray(ids) || ids.length === 0) return 0;
+  const idSet = new Set(ids);
+  const bank = getQuestionBank();
+  let deletedCount = 0;
+
+  for (const sub of Object.keys(bank)) {
+    const beforeCount = bank[sub].length;
+    bank[sub] = bank[sub].filter(q => !idSet.has(q.id));
+    deletedCount += beforeCount - bank[sub].length;
+  }
+
+  if (deletedCount > 0) {
+    saveQuestionBank(bank);
+    ids.forEach((id) => {
+      deleteQuestionRecord(id).catch(e => console.warn('Supabase bulk question delete error', e));
+    });
+  }
+  return deletedCount;
+};
+
 export const bulkAddQuestions = (newQuestions) => {
   const bank = getQuestionBank();
   let count = 0;

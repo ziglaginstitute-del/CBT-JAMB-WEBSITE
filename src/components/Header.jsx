@@ -2,7 +2,7 @@ import React from 'react';
 import { 
   GraduationCap, BookOpen, History, 
   HelpCircle, Key, Layers, Calendar, Lock, LogOut, ShieldCheck, 
-  Users, BarChart3, ShieldAlert 
+  Users, BarChart3, ShieldAlert, Sun, Moon 
 } from 'lucide-react';
 
 export default function Header({ 
@@ -13,7 +13,9 @@ export default function Header({
   onLockAdminSession,
   onOpenAdminAuth,
   activeStudent = null,
-  onStudentLogout
+  onStudentLogout,
+  theme = 'dark',
+  onToggleTheme
 }) {
   return (
     <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 shadow-md">
@@ -225,6 +227,20 @@ export default function Header({
                   <Key size={14} />
                   <span>Student View</span>
                 </button>
+
+                {/* Theme Toggle (Light / Dark Mode) */}
+                {onToggleTheme && (
+                  <button
+                    type="button"
+                    onClick={onToggleTheme}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                    title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                    aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                  >
+                    {theme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-sky-600" />}
+                    <span className="hidden xl:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                  </button>
+                )}
 
                 {/* Instructions */}
                 <button

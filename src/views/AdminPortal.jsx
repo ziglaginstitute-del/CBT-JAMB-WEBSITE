@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, BookOpen, BarChart3, Calendar, Lock, Unlock, 
-  Usb, HardDrive, ShieldCheck, Monitor, Sparkles, RefreshCw, AlertTriangle, Layers, Cloud
+  Usb, HardDrive, ShieldCheck, Monitor, Sparkles, RefreshCw, AlertTriangle, Layers, Cloud, Sun, Moon
 } from 'lucide-react';
 import QuestionBankManager from '../components/QuestionBankManager';
 import CandidateManager from '../components/CandidateManager';
@@ -17,7 +17,7 @@ import {
   initMultiAdminSync 
 } from '../utils/storage';
 
-export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam }) {
+export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam, theme = 'dark', onToggleTheme }) {
   const [activeAdminTab, setActiveAdminTab] = useState('question-bank'); // 'question-bank' | 'candidates' | 'gradebook' | 'scheduler' | 'subjects'
   const [isKioskMode, setIsKioskMode] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -159,6 +159,28 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
               <RefreshCw size={13} className={isSyncingLive ? 'animate-spin text-sky-400' : ''} />
             </button>
           </div>
+
+          {/* Light / Dark Mode Switch */}
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition shadow-sm"
+              title={theme === 'dark' ? 'Switch Admin Console to Light Mode' : 'Switch Admin Console to Dark Mode'}
+            >
+              {theme === 'dark' ? (
+                <>
+                  <Sun size={15} className="text-amber-400" />
+                  <span>Light Mode</span>
+                </>
+              ) : (
+                <>
+                  <Moon size={15} className="text-sky-600" />
+                  <span>Dark Mode</span>
+                </>
+              )}
+            </button>
+          )}
 
           <button
             type="button"

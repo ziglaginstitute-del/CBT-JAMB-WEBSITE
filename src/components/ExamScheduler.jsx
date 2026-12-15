@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { 
   Calendar, Clock, Key, Plus, Users, Award, 
   Trash2, Eye, Copy, CheckCircle2, AlertTriangle, 
-  Sparkles, Check, X, FileText, ChevronRight, Play, BookOpen, Layers, Filter
+  Sparkles, Check, X, FileText, ChevronRight, Play, BookOpen, Layers, Filter, Search
 } from 'lucide-react';
+import MathText from './MathText';
 import { 
   getScheduledExams, addScheduledExam, 
   deleteScheduledExam, getQuestionBank,
@@ -27,12 +28,16 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
   const [selectedSubjects, setSelectedSubjects] = useState(['english', 'mathematics', 'physics', 'chemistry']);
-  const [questionSelectionMode, setQuestionSelectionMode] = useState('jamb_standard'); // 'jamb_standard' | 'topic_filter' | 'all'
+  const [questionSelectionMode, setQuestionSelectionMode] = useState('jamb_standard'); // 'jamb_standard' | 'topic_filter' | 'manual_pick' | 'all'
   const [subjectQuestionCounts, setSubjectQuestionCounts] = useState({
     english: 60,
     defaultOther: 40
   });
   const [selectedTopics, setSelectedTopics] = useState({}); // { [subId]: string[] }
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState({}); // { [subId]: string[] }
+  const [pickerSubject, setPickerSubject] = useState('english');
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerTopicFilter, setPickerTopicFilter] = useState('all');
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -82,6 +87,10 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     });
     setQuestionSelectionMode('jamb_standard');
     setSelectedTopics({});
+    setSelectedQuestionIds({});
+    setPickerSubject('english');
+    setPickerSearch('');
+    setPickerTopicFilter('all');
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -129,6 +138,30 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     });
   };
 
+  const toggleManualQuestion = (subId, qId) => {
+    setSelectedQuestionIds(prev => {
+      const current = prev[subId] || [];
+      const updated = current.includes(qId)
+        ? current.filter(id => id !== qId)
+        : [...current, qId];
+      return { ...prev, [subId]: updated };
+    });
+  };
+
+  const selectAllVisibleQuestionsForSubject = (subId, visibleQuestions) => {
+    const visibleIds = visibleQuestions.map(q => q.id).filter(Boolean);
+    setSelectedQuestionIds(prev => {
+      const current = prev[subId] || [];
+      const allSelected = visibleIds.length > 0 && visibleIds.every(id => current.includes(id));
+      return {
+        ...prev,
+        [subId]: allSelected
+          ? current.filter(id => !visibleIds.includes(id))
+          : Array.from(new Set([...current, ...visibleIds]))
+      };
+    });
+  };
+
   const handleCreateExam = (e) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -148,27 +181,49 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     const bank = getQuestionBank();
     const questionsBySubject = {};
 
-    selectedSubjects.forEach(subId => {
-      const available = bank[subId] || [];
-      let pool = [...available];
-
-      // If topic filter mode is selected and topics were checked
-      const topicsForSub = selectedTopics[subId];
-      if (questionSelectionMode === 'topic_filter' && topicsForSub && topicsForSub.length > 0) {
-        pool = pool.filter(q => q.topic && topicsForSub.includes(q.topic));
+    if (questionSelectionMode === 'manual_pick') {
+      let totalPicked = 0;
+      selectedSubjects.forEach(subId => {
+        const available = bank[subId] || [];
+        const pickedIds = selectedQuestionIds[subId] || [];
+        const pickedSet = new Set(pickedIds);
+        const pickedList = available.filter(q => pickedSet.has(q.id));
+        questionsBySubject[subId] = pickedList;
+        totalPicked += pickedList.length;
+      });
+      if (totalPicked === 0) {
+        setFormError('Please pick at least one question from the Question Bank for this scheduled mock.');
+        return;
       }
+    } else {
+      selectedSubjects.forEach(subId => {
+        const available = bank[subId] || [];
+        let pool = [...available];
 
-      // Determine target question count for this subject (default 60 for English, 40 for others)
-      const targetCount = Number(subjectQuestionCounts[subId]) || (subId === 'english' ? 60 : (subjectQuestionCounts.defaultOther || 40));
+        // If topic filter mode is selected and topics were checked
+        const topicsForSub = selectedTopics[subId];
+        if (questionSelectionMode === 'topic_filter' && topicsForSub && topicsForSub.length > 0) {
+          pool = pool.filter(q => q.topic && topicsForSub.includes(q.topic));
+        }
 
-      let selectedList = pool.slice(0, targetCount);
-      // Fallback if topic filtering resulted in 0 questions
-      if (selectedList.length === 0 && available.length > 0) {
-        selectedList = available.slice(0, targetCount);
-      }
+        // If 'all' mode is selected, load entire subject bank
+        if (questionSelectionMode === 'all') {
+          questionsBySubject[subId] = pool;
+          return;
+        }
 
-      questionsBySubject[subId] = selectedList;
-    });
+        // Determine target question count for this subject (default 60 for English, 40 for others)
+        const targetCount = Number(subjectQuestionCounts[subId]) || (subId === 'english' ? 60 : (subjectQuestionCounts.defaultOther || 40));
+
+        let selectedList = pool.slice(0, targetCount);
+        // Fallback if topic filtering resulted in 0 questions
+        if (selectedList.length === 0 && available.length > 0) {
+          selectedList = available.slice(0, targetCount);
+        }
+
+        questionsBySubject[subId] = selectedList;
+      });
+    }
 
     const finalPin = accessCode.trim().replace(/[^0-9]/g, '') || Math.floor(100000 + Math.random() * 900000).toString();
 
@@ -695,7 +750,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
                   Question Selection & Curriculum Strategy
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                   <button
                     type="button"
                     onClick={() => setQuestionSelectionMode('jamb_standard')}
@@ -720,6 +775,26 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   >
                     <div className="font-bold text-xs text-white">Covered Topics Filter</div>
                     <div className="text-[11px] text-slate-400 mt-0.5">Only include topics taught in class so far</div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuestionSelectionMode('manual_pick');
+                      if (!selectedSubjects.includes(pickerSubject)) {
+                        setPickerSubject(selectedSubjects[0] || 'english');
+                      }
+                      setPickerTopicFilter('all');
+                      setPickerSearch('');
+                    }}
+                    className={`p-3 rounded-xl border text-left transition ${
+                      questionSelectionMode === 'manual_pick'
+                        ? 'bg-emerald-500/15 border-emerald-500 text-white ring-1 ring-emerald-500'
+                        : 'bg-slate-800/60 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-white">Pick Specific Questions</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">Hand-pick exact questions from Question Bank</div>
                   </button>
 
                   <button
@@ -792,6 +867,162 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   </div>
                 </div>
               )}
+
+              {/* Specific Question Bank Picker (When Manual Pick Mode is Active) */}
+              {questionSelectionMode === 'manual_pick' && (() => {
+                const activeSub = selectedSubjects.includes(pickerSubject)
+                  ? pickerSubject
+                  : (selectedSubjects[0] || 'english');
+                const bank = getQuestionBank();
+                const subjectPool = bank[activeSub] || [];
+                const availableTopics = getAvailableTopicsForSubject(activeSub);
+                const visiblePool = subjectPool.filter(q => {
+                  const matchesTopic = pickerTopicFilter === 'all' || (q.topic && q.topic.trim() === pickerTopicFilter);
+                  const searchLower = pickerSearch.trim().toLowerCase();
+                  const matchesSearch = !searchLower ||
+                    (q.question || '').toLowerCase().includes(searchLower) ||
+                    (q.topic || '').toLowerCase().includes(searchLower);
+                  return matchesTopic && matchesSearch;
+                });
+                const currentPickedIds = selectedQuestionIds[activeSub] || [];
+                const totalPickedAcrossAll = selectedSubjects.reduce(
+                  (sum, sid) => sum + ((selectedQuestionIds[sid] || []).length),
+                  0
+                );
+                const allVisibleSelected = visiblePool.length > 0 && visiblePool.every(q => currentPickedIds.includes(q.id));
+
+                return (
+                  <div className="p-4 bg-slate-950/70 border border-emerald-500/30 rounded-2xl space-y-3.5 animate-in fade-in duration-150">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-emerald-400 font-bold text-xs uppercase tracking-wider">
+                        <BookOpen size={14} />
+                        <span>Pick Exact Questions from Question Bank</span>
+                      </div>
+                      <span className="text-xs font-bold text-white bg-emerald-600/20 border border-emerald-500/40 px-2.5 py-0.5 rounded-full">
+                        {totalPickedAcrossAll} total selected
+                      </span>
+                    </div>
+
+                    {/* Subject Tabs */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedSubjects.map(subId => {
+                        const subName = allSubjects.find(s => s.id === subId)?.name || subId;
+                        const pickedCount = (selectedQuestionIds[subId] || []).length;
+                        const isActive = subId === activeSub;
+                        return (
+                          <button
+                            key={subId}
+                            type="button"
+                            onClick={() => {
+                              setPickerSubject(subId);
+                              setPickerTopicFilter('all');
+                              setPickerSearch('');
+                            }}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
+                              isActive
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                            }`}
+                          >
+                            <span>{subName}</span>
+                            <span className={`px-1.5 py-0.2 rounded font-mono text-[10px] ${
+                              isActive ? 'bg-emerald-800 text-white' : 'bg-slate-900 text-slate-400'
+                            }`}>
+                              {pickedCount}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Search, Topic Filter & Select All */}
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={pickerSearch}
+                          onChange={(e) => setPickerSearch(e.target.value)}
+                          placeholder="Search question text or topic..."
+                          className="w-full pl-9 pr-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+
+                      {availableTopics.length > 0 && (
+                        <select
+                          value={pickerTopicFilter}
+                          onChange={(e) => setPickerTopicFilter(e.target.value)}
+                          className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        >
+                          <option value="all">All Topics</option>
+                          {availableTopics.map(t => (
+                            <option key={t} value={t}>{t}</option>
+                          ))}
+                        </select>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => selectAllVisibleQuestionsForSubject(activeSub, visiblePool)}
+                        className="px-3 py-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-xl text-xs font-bold text-slate-200 whitespace-nowrap transition"
+                      >
+                        {allVisibleSelected ? 'Unselect Shown' : `Select All (${visiblePool.length})`}
+                      </button>
+                    </div>
+
+                    {/* Scrollable Questions Checklist */}
+                    <div className="max-h-72 overflow-y-auto space-y-2 pr-1">
+                      {visiblePool.length === 0 ? (
+                        <p className="text-xs text-slate-400 italic py-6 text-center">
+                          No questions found for this subject/filter. Add questions in Question Bank first.
+                        </p>
+                      ) : (
+                        visiblePool.map((q, qIdx) => {
+                          const isChecked = currentPickedIds.includes(q.id);
+                          return (
+                            <label
+                              key={q.id || qIdx}
+                              className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition ${
+                                isChecked
+                                  ? 'bg-emerald-500/10 border-emerald-500/50'
+                                  : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => toggleManualQuestion(activeSub, q.id)}
+                                className="mt-0.5 w-4 h-4 rounded border-slate-600 text-emerald-600 focus:ring-emerald-500 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="text-xs text-slate-200 leading-relaxed">
+                                  <span className="font-mono text-slate-400 mr-1.5">#{qIdx + 1}</span>
+                                  <MathText text={q.question || ''} />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                  <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-semibold">
+                                    Ans: {q.correctOption || 'A'}
+                                  </span>
+                                  {q.difficulty && (
+                                    <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 font-semibold">
+                                      {q.difficulty}
+                                    </span>
+                                  )}
+                                  {q.topic && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300">
+                                      {q.topic}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {formError && (
                 <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center gap-2">
