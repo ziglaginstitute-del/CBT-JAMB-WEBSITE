@@ -45,9 +45,16 @@ export default function ExamSubmissionSuccess({ examConfig, candidateEmail, onEx
             </div>
 
             <div className="p-3 bg-slate-900 rounded-xl border border-slate-800/80">
-              <span className="text-slate-400 text-[11px] block">Registration Number</span>
+              <span className="text-slate-400 text-[11px] block">Username / Registration No.</span>
               <span className="font-mono font-extrabold text-sky-400 text-sm mt-0.5 block">{examConfig.candidateReg || 'CBT/2026/000'}</span>
             </div>
+
+            {examConfig.candidatePasscode && (
+              <div className="p-3 bg-slate-900 rounded-xl border border-amber-500/30">
+                <span className="text-slate-400 text-[11px] block">Result Check Password / Passcode</span>
+                <span className="font-mono font-extrabold text-amber-400 text-sm mt-0.5 block">{examConfig.candidatePasscode}</span>
+              </div>
+            )}
 
             <div className="p-3 bg-slate-900 rounded-xl border border-slate-800/80">
               <span className="text-slate-400 text-[11px] block">Target Examination</span>
@@ -86,8 +93,10 @@ export default function ExamSubmissionSuccess({ examConfig, candidateEmail, onEx
             Once scores have been reviewed and approved by the center examination officer:
           </p>
           <ul className="list-disc pl-5 text-[11px] space-y-0.5 text-amber-300/90 font-medium">
-            <li>Your official score and performance transcript will be emailed directly to <strong>{candidateEmail || 'your email'}</strong>.</li>
-            <li>You will be able to log back into this portal with your Registration Number to review every question and explanation.</li>
+            {candidateEmail || examConfig.candidateEmail ? (
+              <li>Your official score and performance transcript can be emailed to <strong>{candidateEmail || examConfig.candidateEmail}</strong> upon release.</li>
+            ) : null}
+            <li>Once approved by the admin, log in on the portal using your <strong>Username ({examConfig.candidateReg || 'Registration No.'})</strong> and <strong>Password{examConfig.candidatePasscode ? ` (${examConfig.candidatePasscode})` : ''}</strong> to view your score, breakdown, and question explanations.</li>
           </ul>
         </div>
 

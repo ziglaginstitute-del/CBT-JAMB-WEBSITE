@@ -2,13 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { 
   Calendar, Clock, Key, Plus, Users, Award, 
   Trash2, Eye, Copy, CheckCircle2, AlertTriangle, 
-  Sparkles, Check, X, FileText, ChevronRight, Play, BookOpen, Layers, Filter, Search
+  Sparkles, Check, X, FileText, ChevronRight, Play, BookOpen, Layers, Filter, Search,
+  Trophy, Lock, Unlock, ShieldCheck
 } from 'lucide-react';
 import MathText from './MathText';
 import { 
   getScheduledExams, addScheduledExam, 
   deleteScheduledExam, getQuestionBank,
-  syncFromSupabase, getAllSubjects 
+  syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
@@ -260,6 +261,105 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     showToast(`Access PIN ${pin} copied to clipboard!`);
   };
 
+  const handleApproveExamResults = (examId, targetSubId = null) => {
+    const count = approveScheduledExamResults(examId, targetSubId);
+    const updatedList = getScheduledExams();
+    setExams(updatedList);
+    if (viewingSubmissionsExam && viewingSubmissionsExam.id === examId) {
+      const refreshed = updatedList.find(e => e.id === examId);
+      if (refreshed) setViewingSubmissionsExam(refreshed);
+    }
+    showToast(
+      targetSubId
+        ? 'Candidate result approved and released! Student can now check it using their username & password.'
+        : `Approved and released ${count} pending result(s)! Students can now check them using their username & password.`
+    );
+  };
+
+  // Compute Admin-Only Rankings for a Scheduled Mock Exam
+  const computeExamRankings = (exam) => {
+    const submissions = Array.isArray(exam?.submissions) ? exam.submissions : [];
+    if (submissions.length === 0) {
+      return { ranked: [], bestOverall: null, trackWinners: [], subjectWinners: [] };
+    }
+
+    const subjectList = allSubjects && allSubjects.length > 0 ? allSubjects : (SUBJECTS || []);
+    const getSubName = (id) => subjectList.find(s => s.id === id)?.name || id.toUpperCase();
+
+    // 1. Overall Result Rank (highest totalScore -> highest percentage -> fastest time)
+    const ranked = [...submissions].sort((a, b) => {
+      const scoreDiff = (Number(b.totalScore) || 0) - (Number(a.totalScore) || 0);
+      if (scoreDiff !== 0) return scoreDiff;
+      const pctDiff = (Number(b.percentage) || 0) - (Number(a.percentage) || 0);
+      if (pctDiff !== 0) return pctDiff;
+      return (Number(a.timeSpentSeconds) || 999999) - (Number(b.timeSpentSeconds) || 999999);
+    }).map((sub, idx) => ({ ...sub, rank: idx + 1 }));
+
+    const bestOverall = ranked[0] || null;
+
+    // 2. Best in Subject Combination Tracks
+    const trackMap = {};
+    ranked.forEach((sub) => {
+      const subIds = (
+        Array.isArray(sub.subjects) && sub.subjects.length > 0
+          ? sub.subjects
+          : (sub.subjectScores ? Object.keys(sub.subjectScores) : (exam.subjectIds || []))
+      ).slice().sort();
+      const trackKey = subIds.join('|') || 'general';
+      const trackLabel = subIds.length > 0 ? subIds.map(getSubName).join(' + ') : 'General Track';
+
+      if (!trackMap[trackKey]) {
+        trackMap[trackKey] = {
+          trackKey,
+          trackLabel,
+          candidatesCount: 0,
+          best: sub
+        };
+      }
+      trackMap[trackKey].candidatesCount++;
+      // Since `ranked` is already sorted best-first, first seen in each track is the winner
+    });
+    const trackWinners = Object.values(trackMap);
+
+    // 3. Best in Each Subject
+    const allSubIds = new Set(exam.subjectIds || []);
+    ranked.forEach(sub => {
+      Object.keys(sub.subjectScores || {}).forEach(sid => allSubIds.add(sid));
+    });
+
+    const subjectWinners = Array.from(allSubIds).map((subId) => {
+      let bestCandidate = null;
+      let bestScore = -1;
+      let bestCorrect = -1;
+
+      ranked.forEach((sub) => {
+        const sc = sub.subjectScores?.[subId];
+        if (!sc) return;
+        const pts = sc.score !== undefined ? Number(sc.score) : (sc.total > 0 ? Math.round((sc.correct / sc.total) * 100) : 0);
+        const corr = Number(sc.correct) || 0;
+        if (pts > bestScore || (pts === bestScore && corr > bestCorrect)) {
+          bestScore = pts;
+          bestCorrect = corr;
+          bestCandidate = {
+            candidateName: sub.candidateName,
+            candidateId: sub.candidateId,
+            score: pts,
+            correct: corr,
+            total: sc.total || 0
+          };
+        }
+      });
+
+      return {
+        subId,
+        subjectName: getSubName(subId),
+        winner: bestCandidate
+      };
+    }).filter(item => item.winner !== null);
+
+    return { ranked, bestOverall, trackWinners, subjectWinners };
+  };
+
   // Exam Status Helper
   const getExamStatus = (exam) => {
     try {
@@ -450,13 +550,27 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                     Subjects: <strong className="text-slate-300">{subjectNames}</strong>
                   </span>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {(exam.submissions || []).some(s => !s.resultsReleased) && (
+                      <button
+                        type="button"
+                        onClick={() => handleApproveExamResults(exam.id)}
+                        className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-md shadow-emerald-600/25 transition"
+                        title="Approve and release all pending results for this scheduled mock"
+                      >
+                        <Unlock size={14} />
+                        <span>
+                          Approve Results ({(exam.submissions || []).filter(s => !s.resultsReleased).length} Pending)
+                        </span>
+                      </button>
+                    )}
+
                     <button
                       onClick={() => setViewingSubmissionsExam(exam)}
                       className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-semibold border border-slate-700 transition"
                     >
-                      <Users size={14} className="text-sky-400" />
-                      <span>Candidate Gradebook ({totalSubmissions})</span>
+                      <Trophy size={14} className="text-amber-400" />
+                      <span>Rankings & Gradebook ({totalSubmissions})</span>
                     </button>
 
                     <button
@@ -474,83 +588,262 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
         )}
       </div>
 
-      {/* Gradebook & Candidate Submissions Modal */}
-      {viewingSubmissionsExam && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 my-8">
-            <div className="bg-gradient-to-r from-sky-600 to-sky-700 px-6 py-4 flex items-center justify-between text-white">
-              <div>
-                <h3 className="font-extrabold text-lg">Candidate Submissions & Gradebook</h3>
-                <p className="text-xs text-sky-100">{viewingSubmissionsExam.title} • PIN: {viewingSubmissionsExam.accessCode}</p>
+      {/* Admin-Only Rankings, Approval & Submissions Modal */}
+      {viewingSubmissionsExam && (() => {
+        const { ranked, bestOverall, trackWinners, subjectWinners } = computeExamRankings(viewingSubmissionsExam);
+        const totalSubs = ranked.length;
+        const releasedSubs = ranked.filter(s => s.resultsReleased).length;
+        const pendingSubs = totalSubs - releasedSubs;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-5xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150 my-8">
+              <div className="bg-gradient-to-r from-sky-600 to-sky-700 px-6 py-4 flex items-center justify-between text-white">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-extrabold text-lg">Admin Rankings, Approval & Gradebook</h3>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[10px] font-bold uppercase tracking-wider flex items-center gap-1">
+                      <ShieldCheck size={11} />
+                      <span>Admin Only</span>
+                    </span>
+                  </div>
+                  <p className="text-xs text-sky-100 mt-0.5">
+                    {viewingSubmissionsExam.title} • PIN: {viewingSubmissionsExam.accessCode}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setViewingSubmissionsExam(null)}
+                  className="p-1.5 hover:bg-white/20 rounded-lg text-white"
+                >
+                  <X size={18} />
+                </button>
               </div>
-              <button
-                onClick={() => setViewingSubmissionsExam(null)}
-                className="p-1.5 hover:bg-white/20 rounded-lg text-white"
-              >
-                <X size={18} />
-              </button>
-            </div>
 
-            <div className="p-6 space-y-5 max-h-[75vh] overflow-y-auto">
-              {(!viewingSubmissionsExam.submissions || viewingSubmissionsExam.submissions.length === 0) ? (
-                <div className="py-12 text-center text-slate-400 space-y-2">
-                  <Users size={40} className="mx-auto text-slate-600" />
-                  <p className="font-semibold text-white">No submissions recorded yet for this exam</p>
-                  <p className="text-xs">Students can join using PIN: <strong className="text-sky-400 font-mono">{viewingSubmissionsExam.accessCode}</strong></p>
+              <div className="p-6 space-y-6 max-h-[78vh] overflow-y-auto">
+                {/* Admin Result Approval & Release Bar */}
+                <div className="p-4 rounded-2xl bg-slate-950/80 border border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 text-xs">
+                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${
+                      pendingSubs > 0 ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30' : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                    }`}>
+                      {pendingSubs > 0 ? <Lock size={16} /> : <Unlock size={16} />}
+                    </div>
+                    <div>
+                      <div className="font-bold text-white">
+                        Result Release Status: {releasedSubs} of {totalSubs} Approved
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        Scheduled mock results stay hidden until approved. Once approved, students can check their results using their username &amp; password.
+                      </p>
+                    </div>
+                  </div>
+
+                  {totalSubs > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id)}
+                      disabled={pendingSubs === 0}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-emerald-600/30 disabled:text-emerald-200/70 text-white text-xs font-bold flex items-center gap-2 shadow-lg shadow-emerald-600/20 transition"
+                    >
+                      <CheckCircle2 size={15} />
+                      <span>
+                        {pendingSubs > 0 ? `Approve & Release All (${pendingSubs} Pending)` : 'All Results Approved'}
+                      </span>
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-800 text-slate-400 font-bold uppercase tracking-wider">
-                        <th className="pb-3 pl-2">Candidate</th>
-                        <th className="pb-3">Reg. No</th>
-                        <th className="pb-3">Submitted At</th>
-                        <th className="pb-3">Score</th>
-                        <th className="pb-3">Percentage</th>
-                        <th className="pb-3">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-medium">
-                      {viewingSubmissionsExam.submissions.map((sub, idx) => (
-                        <tr key={idx} className="hover:bg-slate-800/40">
-                          <td className="py-3 pl-2 font-bold text-white">{sub.candidateName}</td>
-                          <td className="py-3 font-mono text-slate-400">{sub.candidateId}</td>
-                          <td className="py-3 text-slate-400">
-                            {new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </td>
-                          <td className="py-3 font-mono font-bold text-sky-400 text-sm">
-                            {sub.totalScore} / 400
-                          </td>
-                          <td className="py-3 font-mono text-white">
-                            {sub.percentage}%
-                          </td>
-                          <td className="py-3">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                              sub.percentage >= 60 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
-                            }`}>
-                              {sub.percentage >= 60 ? 'Passed' : 'Needs Review'}
+
+                {totalSubs === 0 ? (
+                  <div className="py-12 text-center text-slate-400 space-y-2">
+                    <Users size={40} className="mx-auto text-slate-600" />
+                    <p className="font-semibold text-white">No submissions recorded yet for this exam</p>
+                    <p className="text-xs">Students can join using PIN: <strong className="text-sky-400 font-mono">{viewingSubmissionsExam.accessCode}</strong></p>
+                  </div>
+                ) : (
+                  <>
+                    {/* 1. Best in Overall Highlight */}
+                    {bestOverall && (
+                      <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-sky-500/10 to-emerald-500/10 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="flex items-center gap-3.5">
+                          <div className="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-lg shadow-amber-500/30 shrink-0">
+                            <Trophy size={24} />
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-black uppercase tracking-widest text-amber-400 block">
+                              #1 Best in Overall
                             </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
+                            <h4 className="text-lg font-black text-white">{bestOverall.candidateName}</h4>
+                            <p className="text-xs text-slate-300 font-mono">{bestOverall.candidateId}</p>
+                          </div>
+                        </div>
 
-            <div className="bg-slate-950/80 px-6 py-4 border-t border-slate-800 flex justify-end">
-              <button
-                onClick={() => setViewingSubmissionsExam(null)}
-                className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold transition"
-              >
-                Close Gradebook
-              </button>
+                        <div className="flex items-center gap-4">
+                          <div className="text-left sm:text-right">
+                            <span className="text-[10px] text-slate-400 uppercase block">Top Aggregate Score</span>
+                            <strong className="text-2xl font-black text-amber-400 font-mono">
+                              {bestOverall.totalScore} <span className="text-xs font-normal text-slate-400">/ {bestOverall.maxScore || 400}</span>
+                            </strong>
+                          </div>
+                          <div className="px-3 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-mono font-black text-sm">
+                            {bestOverall.percentage}%
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 2. Best in Subject Combination Tracks */}
+                    {trackWinners.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-sky-400 flex items-center gap-1.5">
+                          <Layers size={14} />
+                          <span>Best in Subject Combination Tracks</span>
+                        </h4>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {trackWinners.map((track) => (
+                            <div
+                              key={track.trackKey}
+                              className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <span className="text-[10px] text-slate-400 block truncate" title={track.trackLabel}>
+                                  {track.trackLabel} ({track.candidatesCount} sat)
+                                </span>
+                                <strong className="text-sm font-bold text-white block truncate">
+                                  {track.best.candidateName}
+                                </strong>
+                                <span className="text-[11px] text-slate-400 font-mono">{track.best.candidateId}</span>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <strong className="text-base font-black text-sky-400 font-mono block">
+                                  {track.best.totalScore}
+                                </strong>
+                                <span className="text-[11px] font-bold text-emerald-400">{track.best.percentage}%</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 3. Best in Each Subject */}
+                    {subjectWinners.length > 0 && (
+                      <div className="space-y-2.5">
+                        <h4 className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                          <Award size={14} />
+                          <span>Best in Each Subject</span>
+                        </h4>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          {subjectWinners.map((item) => (
+                            <div
+                              key={item.subId}
+                              className="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5"
+                            >
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block truncate">
+                                {item.subjectName}
+                              </span>
+                              <div className="font-bold text-white text-xs truncate">
+                                {item.winner.candidateName}
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
+                                <span className="text-slate-400 font-mono truncate">{item.winner.candidateId}</span>
+                                <strong className="text-emerald-400 font-mono">
+                                  {item.winner.score} pts ({item.winner.correct}/{item.winner.total})
+                                </strong>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 4. Overall Result Rank Leaderboard Table */}
+                    <div className="space-y-2.5">
+                      <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                        <Trophy size={14} className="text-amber-400" />
+                        <span>Overall Result Rank Leaderboard</span>
+                      </h4>
+                      <div className="overflow-x-auto rounded-xl border border-slate-800">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-950/70">
+                            <tr className="border-b border-slate-800 text-slate-400 font-bold uppercase tracking-wider">
+                              <th className="py-3 pl-3">Rank</th>
+                              <th className="py-3">Candidate</th>
+                              <th className="py-3">Username / Reg. No</th>
+                              <th className="py-3">Score</th>
+                              <th className="py-3">Percentage</th>
+                              <th className="py-3">Release Status</th>
+                              <th className="py-3 pr-3 text-right">Approval</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-800/60 font-medium">
+                            {ranked.map((sub, idx) => (
+                              <tr key={sub.id || idx} className="hover:bg-slate-800/40">
+                                <td className="py-3 pl-3 font-mono font-black">
+                                  <span className={`inline-flex items-center justify-center w-7 h-7 rounded-lg text-xs ${
+                                    sub.rank === 1 ? 'bg-amber-500/20 text-amber-400 border border-amber-500/40' :
+                                    sub.rank === 2 ? 'bg-slate-400/20 text-slate-200 border border-slate-400/40' :
+                                    sub.rank === 3 ? 'bg-orange-500/20 text-orange-300 border border-orange-500/40' :
+                                    'bg-slate-800 text-slate-400'
+                                  }`}>
+                                    #{sub.rank}
+                                  </span>
+                                </td>
+                                <td className="py-3 font-bold text-white">{sub.candidateName}</td>
+                                <td className="py-3 font-mono text-slate-400">{sub.candidateId}</td>
+                                <td className="py-3 font-mono font-bold text-sky-400 text-sm">
+                                  {sub.totalScore} / {sub.maxScore || 400}
+                                </td>
+                                <td className="py-3 font-mono text-white">
+                                  {sub.percentage}%
+                                </td>
+                                <td className="py-3">
+                                  {sub.resultsReleased ? (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                      <Unlock size={10} />
+                                      Approved
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                                      <Lock size={10} />
+                                      Withheld
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 pr-3 text-right">
+                                  {!sub.resultsReleased ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId)}
+                                      className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
+                                    >
+                                      Approve
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-emerald-400 font-semibold">Released ✓</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="bg-slate-950/80 px-6 py-4 border-t border-slate-800 flex justify-end">
+                <button
+                  onClick={() => setViewingSubmissionsExam(null)}
+                  className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold transition"
+                >
+                  Close Gradebook
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Schedule Exam Creation Modal */}
       {isCreatorOpen && (

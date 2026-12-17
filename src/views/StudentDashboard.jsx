@@ -4,13 +4,15 @@ import {
   Play, CheckCircle2, XCircle, BookOpen, ArrowRight, User, Mail, 
   Key, Printer, RotateCcw, FileText, Sparkles, Filter, Layers, 
   LogOut, ExternalLink, ShieldCheck, HelpCircle, ChevronRight, 
-  AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp
+  AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp, Lock
 } from 'lucide-react';
 import { 
   getAllSubjects, 
   getQuestionBank, 
   getScheduledExams, 
-  getAvailableTopicsForSubject 
+  getAvailableTopicsForSubject,
+  getCandidates,
+  syncFromSupabase
 } from '../utils/storage';
 import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
@@ -41,35 +43,68 @@ export default function StudentDashboard({
   );
   const [selectedTopics, setSelectedTopics] = useState({}); // { [subjectId]: string[] }
   const [examDuration, setExamDuration] = useState(120);
+  const [liveStudent, setLiveStudent] = useState(student);
+  const [allScheduledExams, setAllScheduledExams] = useState(() => getScheduledExams());
+
+  useEffect(() => {
+    setLiveStudent(student);
+  }, [student]);
+
+  useEffect(() => {
+    syncFromSupabase().then(() => {
+      setAllScheduledExams(getScheduledExams());
+      const cands = getCandidates();
+      const fresh = cands.find(c => c.id === student?.id || (c.username && c.username === student?.username));
+      if (fresh) setLiveStudent(fresh);
+    }).catch(() => {});
+  }, [student?.id, student?.username]);
 
   const allSubjects = getAllSubjects();
-  const allScheduledExams = getScheduledExams();
 
   // Multi-attempt exam history for this student
-  const examHistory = Array.isArray(student?.examHistory) && student.examHistory.length > 0 
-    ? student.examHistory 
-    : (student?.examResult ? [student.examResult] : []);
+  const rawExamHistory = Array.isArray(liveStudent?.examHistory) && liveStudent.examHistory.length > 0 
+    ? liveStudent.examHistory 
+    : (liveStudent?.examResult ? [liveStudent.examResult] : []);
 
-  // Compute aggregated analytics across all attempts
-  const totalAttempts = examHistory.length;
+  // Check whether a given attempt's result is released (scheduled mocks require admin approval)
+  const isAttemptReleased = (att) => {
+    if (!att) return false;
+    if (!att.isScheduled && !att.scheduledExamId) return true;
+    if (att.resultsReleased) return true;
+    const exam = allScheduledExams.find(e => e.id === att.scheduledExamId);
+    if (exam && Array.isArray(exam.submissions)) {
+      const match = exam.submissions.find(s =>
+        (s.candidateRecordId && s.candidateRecordId === liveStudent?.id) ||
+        (s.candidateId && liveStudent?.username && String(s.candidateId).toLowerCase() === String(liveStudent.username).toLowerCase())
+      );
+      if (match && match.resultsReleased) return true;
+    }
+    return false;
+  };
+
+  const examHistory = rawExamHistory;
+  const releasedHistory = rawExamHistory.filter(isAttemptReleased);
+
+  // Compute aggregated analytics strictly across RELEASED attempts
+  const totalAttempts = releasedHistory.length;
   
   const averagePercentage = totalAttempts > 0 
-    ? Math.round(examHistory.reduce((acc, curr) => acc + (Number(curr.percentage) || 0), 0) / totalAttempts)
+    ? Math.round(releasedHistory.reduce((acc, curr) => acc + (Number(curr.percentage) || 0), 0) / totalAttempts)
     : 0;
 
   const highestScore = totalAttempts > 0
-    ? Math.max(...examHistory.map(h => Number(h.totalScore) || 0))
+    ? Math.max(...releasedHistory.map(h => Number(h.totalScore) || 0))
     : 0;
 
-  const latestAttempt = examHistory[0] || null;
+  const latestAttempt = releasedHistory[0] || null;
 
-  const totalTimeSpentSeconds = examHistory.reduce((acc, curr) => acc + (Number(curr.timeSpentSeconds) || 0), 0);
+  const totalTimeSpentSeconds = rawExamHistory.reduce((acc, curr) => acc + (Number(curr.timeSpentSeconds) || 0), 0);
   const totalHoursPracticed = (totalTimeSpentSeconds / 3600).toFixed(1);
 
-  // Subject Mastery Matrix: Aggregate performance per subject across attempts
+  // Subject Mastery Matrix: Aggregate performance per subject across RELEASED attempts
   const subjectMastery = (() => {
     const map = {};
-    examHistory.forEach(att => {
+    releasedHistory.forEach(att => {
       const scores = att.subjectScores || {};
       Object.entries(scores).forEach(([subId, data]) => {
         if (!map[subId]) {
@@ -147,18 +182,20 @@ export default function StudentDashboard({
   const handleLaunchScheduledExam = (exam) => {
     const config = {
       examType: exam.examType?.toUpperCase() || 'JAMB UTME',
-      candidateName: student.fullName,
-      candidateReg: student.username,
-      candidateId: student.id,
-      candidateEmail: student.email || '',
+      candidateName: liveStudent.fullName,
+      candidateReg: liveStudent.username,
+      candidateId: liveStudent.id,
+      candidatePasscode: liveStudent.password,
+      candidateEmail: liveStudent.email || '',
       category: 'Institution Scheduled Mock',
       isCandidateSession: true,
-      isSelfRegistered: true,
-      showImmediateResult: true,
+      isSelfRegistered: false,
+      showImmediateResult: false, // Scheduled mocks require admin approval before result release
       subjects: exam.subjectIds || ['english', 'mathematics', 'physics', 'chemistry'],
       durationMinutes: exam.durationMinutes || 120,
       isScheduled: true,
       scheduledExamId: exam.id,
+      scheduledExamTitle: exam.title,
       questionsBySubject: exam.questionsBySubject || null
     };
 
@@ -450,16 +487,16 @@ export default function StudentDashboard({
                     <span>Score Progression Log</span>
                   </div>
 
-                  {examHistory.length === 0 ? (
+                  {releasedHistory.length === 0 ? (
                     <div className="py-10 text-center text-slate-400 text-xs">
-                      Your score progression will appear here after taking your exams.
+                      Your score progression will appear here after taking your exams (scheduled mocks appear once approved by admin).
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-800/80 mt-2 space-y-2">
-                      {examHistory.slice(0, 5).map((att, idx) => (
+                      {releasedHistory.slice(0, 5).map((att, idx) => (
                         <div key={att.id || idx} className="pt-2 flex items-center justify-between text-xs">
                           <div>
-                            <span className="font-bold text-white block">Attempt #{examHistory.length - idx}</span>
+                            <span className="font-bold text-white block">Attempt #{releasedHistory.length - idx}</span>
                             <span className="text-[10px] text-slate-400 font-mono">
                               {att.submittedAt ? new Date(att.submittedAt).toLocaleDateString() : 'Recent'} • {att.examType || 'JAMB UTME'}
                             </span>
@@ -533,6 +570,7 @@ export default function StudentDashboard({
                           ? new Date(attempt.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                           : '';
                         const minutes = Math.round((attempt.timeSpentSeconds || 0) / 60);
+                        const released = isAttemptReleased(attempt);
 
                         return (
                           <tr key={attempt.id || index} className="hover:bg-slate-800/40 transition">
@@ -542,33 +580,50 @@ export default function StudentDashboard({
                             </td>
                             <td className="py-3 px-3 font-sans">
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
-                                {attempt.examType || 'JAMB UTME'}
+                                {attempt.scheduledExamTitle || attempt.examType || 'JAMB UTME'}
                               </span>
                             </td>
                             <td className="py-3 px-3">
-                              <strong className="text-white text-sm font-bold">{attempt.totalScore}</strong>
-                              <span className="text-slate-400 text-[10px]"> / {attempt.maxScore || 400}</span>
+                              {released ? (
+                                <>
+                                  <strong className="text-white text-sm font-bold">{attempt.totalScore}</strong>
+                                  <span className="text-slate-400 text-[10px]"> / {attempt.maxScore || 400}</span>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-sans font-bold">
+                                  <Lock size={10} />
+                                  Pending Approval
+                                </span>
+                              )}
                             </td>
                             <td className="py-3 px-3 font-sans">
-                              <span className={`font-bold ${
-                                attempt.percentage >= 70 ? 'text-emerald-400' :
-                                attempt.percentage >= 50 ? 'text-amber-400' : 'text-rose-400'
-                              }`}>
-                                {attempt.percentage}%
-                              </span>
+                              {released ? (
+                                <span className={`font-bold ${
+                                  attempt.percentage >= 70 ? 'text-emerald-400' :
+                                  attempt.percentage >= 50 ? 'text-amber-400' : 'text-rose-400'
+                                }`}>
+                                  {attempt.percentage}%
+                                </span>
+                              ) : (
+                                <span className="text-slate-500">—</span>
+                              )}
                             </td>
                             <td className="py-3 px-3 text-slate-400 font-sans">
                               {minutes} Mins
                             </td>
                             <td className="py-3 px-3 text-right font-sans">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReviewAttempt(attempt)}
-                                className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white border border-sky-500/30 text-xs font-bold transition inline-flex items-center gap-1.5"
-                              >
-                                <Eye size={12} />
-                                <span>Review Questions</span>
-                              </button>
+                              {released ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedReviewAttempt(attempt)}
+                                  className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white border border-sky-500/30 text-xs font-bold transition inline-flex items-center gap-1.5"
+                                >
+                                  <Eye size={12} />
+                                  <span>Review Questions</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-amber-400/80 italic">Awaiting Admin Release</span>
+                              )}
                             </td>
                           </tr>
                         );
@@ -914,66 +969,87 @@ export default function StudentDashboard({
                       key={att.id || index}
                       className="p-5 rounded-3xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition shadow-lg space-y-4"
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-                        <div className="flex items-center gap-3">
-                          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm ${
-                            att.percentage >= 70 ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400' :
-                            att.percentage >= 50 ? 'bg-amber-500/15 border border-amber-500/30 text-amber-400' :
-                            'bg-rose-500/15 border border-rose-500/30 text-rose-400'
-                          }`}>
-                            {att.percentage}%
-                          </div>
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h4 className="font-bold text-white text-sm">
-                                {att.examType || 'JAMB UTME Mock'} Attempt #{examHistory.length - index}
-                              </h4>
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-800 text-slate-300">
-                                Completed
-                              </span>
+                      {(() => {
+                        const released = isAttemptReleased(att);
+                        return (
+                          <>
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
+                              <div className="flex items-center gap-3">
+                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm ${
+                                  !released ? 'bg-amber-500/15 border border-amber-500/30 text-amber-400' :
+                                  att.percentage >= 70 ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400' :
+                                  att.percentage >= 50 ? 'bg-amber-500/15 border border-amber-500/30 text-amber-400' :
+                                  'bg-rose-500/15 border border-rose-500/30 text-rose-400'
+                                }`}>
+                                  {released ? `${att.percentage}%` : <Lock size={18} />}
+                                </div>
+                                <div>
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <h4 className="font-bold text-white text-sm">
+                                      {att.scheduledExamTitle || att.examType || 'JAMB UTME Mock'} Attempt #{examHistory.length - index}
+                                    </h4>
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                      released ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
+                                    }`}>
+                                      {released ? 'Released' : 'Pending Admin Approval'}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-slate-400 mt-0.5 font-mono">
+                                    {dateStr} at {timeStr} • Spent: {minutes} mins
+                                  </p>
+                                </div>
+                              </div>
+
+                              {/* Total Score Badge */}
+                              <div className="text-left sm:text-right">
+                                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Aggregate Score</span>
+                                {released ? (
+                                  <strong className="text-lg font-black text-sky-400 font-mono">
+                                    {att.totalScore} <span className="text-xs font-normal text-slate-400">/ {att.maxScore || 400}</span>
+                                  </strong>
+                                ) : (
+                                  <strong className="text-xs font-bold text-amber-400">Withheld until approved</strong>
+                                )}
+                              </div>
                             </div>
-                            <p className="text-xs text-slate-400 mt-0.5 font-mono">
-                              {dateStr} at {timeStr} • Spent: {minutes} mins
-                            </p>
-                          </div>
-                        </div>
 
-                        {/* Total Score Badge */}
-                        <div className="text-left sm:text-right">
-                          <span className="text-[10px] text-slate-400 uppercase font-semibold block">Aggregate Score</span>
-                          <strong className="text-lg font-black text-sky-400 font-mono">
-                            {att.totalScore} <span className="text-xs font-normal text-slate-400">/ {att.maxScore || 400}</span>
-                          </strong>
-                        </div>
-                      </div>
+                            {/* Subject Scores Breakdown Pills */}
+                            {released && att.subjectScores && Object.keys(att.subjectScores).length > 0 && (
+                              <div className="flex flex-wrap gap-2 text-xs">
+                                {Object.entries(att.subjectScores).map(([subId, sc]) => (
+                                  <span 
+                                    key={subId}
+                                    className="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5"
+                                  >
+                                    <span className="font-medium capitalize">{allSubjects.find(s => s.id === subId)?.name || subId}:</span>
+                                    <strong className="font-mono text-sky-300">{sc.correct}/{sc.total}</strong>
+                                    <span className="text-[10px] text-slate-400 font-mono">({sc.score || 0} pts)</span>
+                                  </span>
+                                ))}
+                              </div>
+                            )}
 
-                      {/* Subject Scores Breakdown Pills */}
-                      {att.subjectScores && Object.keys(att.subjectScores).length > 0 && (
-                        <div className="flex flex-wrap gap-2 text-xs">
-                          {Object.entries(att.subjectScores).map(([subId, sc]) => (
-                            <span 
-                              key={subId}
-                              className="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5"
-                            >
-                              <span className="font-medium capitalize">{allSubjects.find(s => s.id === subId)?.name || subId}:</span>
-                              <strong className="font-mono text-sky-300">{sc.correct}/{sc.total}</strong>
-                              <span className="text-[10px] text-slate-400 font-mono">({sc.score || 0} pts)</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Actions */}
-                      <div className="flex items-center justify-end gap-3 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReviewAttempt(att)}
-                          className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
-                        >
-                          <Eye size={14} />
-                          <span>Review Full Questions & Explanations</span>
-                        </button>
-                      </div>
+                            {/* Actions */}
+                            <div className="flex items-center justify-end gap-3 pt-1">
+                              {released ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedReviewAttempt(att)}
+                                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
+                                >
+                                  <Eye size={14} />
+                                  <span>Review Full Questions & Explanations</span>
+                                </button>
+                              ) : (
+                                <span className="text-xs text-amber-400/90 flex items-center gap-1.5 font-medium">
+                                  <Lock size={13} />
+                                  <span>Submitted successfully. Results will unlock once approved by the admin.</span>
+                                </span>
+                              )}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </div>
                   );
                 })}

@@ -19,7 +19,8 @@ import SubjectManager from './components/SubjectManager';
 import ErrorBoundary from './components/ErrorBoundary';
 import { 
   recordExamSubmission, recordCandidateSubmission, 
-  updateCandidate, getScheduledExams, syncFromSupabase,
+  updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
+  getScheduledExams, syncFromSupabase,
   initElectronStorage,
   getActiveStudentSession, setActiveStudentSession, clearActiveStudentSession
 } from './utils/storage';
@@ -234,14 +235,41 @@ export default function App() {
       timeSpentSeconds
     };
 
-    const isSelfReg = examConfig?.isSelfRegistered || 
-                      examConfig?.showImmediateResult || 
-                      !examConfig?.isScheduled ||
-                      examConfig?.category === 'Online Self-Service' ||
-                      examConfig?.category === 'Targeted Topic Practice';
+    const isScheduledExam = Boolean(examConfig?.isScheduled || examConfig?.scheduledExamId);
+    const isSelfReg = !isScheduledExam && (
+      examConfig?.isSelfRegistered || 
+      examConfig?.showImmediateResult || 
+      examConfig?.category === 'Online Self-Service' ||
+      examConfig?.category === 'Targeted Topic Practice'
+    );
 
-    if (examConfig.isCandidateSession && examConfig.candidateId) {
-      const updatedCand = recordCandidateSubmission(examConfig.candidateId, {
+    let effectiveCandidateId = examConfig.candidateId || null;
+    let effectivePasscode = examConfig.candidatePasscode || null;
+
+    // Ensure walk-in PIN scheduled mock takers also get/use a candidate record so they can check results later with username & password
+    if (isScheduledExam && !effectiveCandidateId) {
+      const generatedPass = generateCandidatePasscode();
+      const createdWalkIn = addCandidate({
+        fullName: examConfig.candidateName || 'Scheduled Mock Candidate',
+        username: examConfig.candidateReg,
+        password: generatedPass,
+        email: examConfig.candidateEmail || '',
+        examType: examConfig.examType || 'JAMB UTME',
+        category: 'Institution Scheduled Mock',
+        registeredSubjects: examConfig.subjects || [],
+        durationMinutes: examConfig.durationMinutes || 120,
+        scheduledExamId: examConfig.scheduledExamId || null,
+        resultsReleased: false,
+        status: 'Completed'
+      });
+      effectiveCandidateId = createdWalkIn.id;
+      effectivePasscode = createdWalkIn.password;
+      setActiveExamConfig(prev => prev ? { ...prev, candidateId: effectiveCandidateId, candidatePasscode: effectivePasscode } : prev);
+    }
+
+    if ((examConfig.isCandidateSession && examConfig.candidateId) || effectiveCandidateId) {
+      const targetId = examConfig.candidateId || effectiveCandidateId;
+      const updatedCand = recordCandidateSubmission(targetId, {
         totalScore: finalScore,
         maxScore,
         percentage,
@@ -250,21 +278,29 @@ export default function App() {
         subjectScores,
         answers,
         examQuestionsBySubject,
-        isSelfRegistered: isSelfReg
+        examConfig,
+        isSelfRegistered: isSelfReg,
+        isScheduled: isScheduledExam,
+        scheduledExamId: examConfig.scheduledExamId || null,
+        scheduledExamTitle: examConfig.scheduledExamTitle || null
       });
 
       if (updatedCand) {
+        effectivePasscode = effectivePasscode || updatedCand.password;
         setActiveStudent(updatedCand);
         setActiveStudentSession(updatedCand);
       }
     }
 
-    if (examConfig.isScheduled && examConfig.scheduledExamId) {
+    if (isScheduledExam && examConfig.scheduledExamId) {
       recordExamSubmission(examConfig.scheduledExamId, {
         candidateName: examConfig.candidateName,
         candidateId: examConfig.candidateReg,
+        candidateRecordId: effectiveCandidateId,
+        subjects: examConfig.subjects || [],
         submittedAt: new Date().toISOString(),
         totalScore: finalScore,
+        maxScore,
         percentage,
         timeSpentSeconds,
         subjectScores
@@ -273,10 +309,16 @@ export default function App() {
 
     saveToHistory(historyRecord);
     createExamHistoryRecord(historyRecord).catch(e => console.warn('Supabase history write error:', e));
-    setExamResult(completedData);
+    setExamResult({
+      ...completedData,
+      examConfig: {
+        ...examConfig,
+        candidateId: effectiveCandidateId,
+        candidatePasscode: effectivePasscode
+      }
+    });
 
-    // Online self-registered students see results immediately on screen!
-    // Center batch exams continue using standard withheld receipt until released.
+    // Scheduled mock results are NEVER released automatically — they require admin approval.
     if (isSelfReg) {
       setCurrentView('result');
     } else {
@@ -307,27 +349,32 @@ export default function App() {
     setActiveStudent(candidate);
     setActiveStudentSession(candidate);
 
-    const isSelfReg = candidate.isSelfRegistered || 
-                      candidate.category === 'Online Self-Service' || 
-                      candidate.category === 'Targeted Topic Practice' ||
-                      !assignedExam;
+    const isScheduledExam = Boolean(assignedExam || customConfig?.isScheduled || candidate.scheduledExamId);
+    const isSelfReg = !isScheduledExam && (
+      candidate.isSelfRegistered || 
+      candidate.category === 'Online Self-Service' || 
+      candidate.category === 'Targeted Topic Practice' ||
+      !assignedExam
+    );
 
     handleStartExam({
       examType: customConfig?.examType || candidate.examType || 'JAMB UTME',
       candidateName: candidate.fullName,
       candidateReg: candidate.username,
       candidateId: candidate.id,
+      candidatePasscode: candidate.password,
       candidateEmail: candidate.email || '',
-      category: customConfig?.category || candidate.category || 'Online Self-Service',
+      category: customConfig?.category || candidate.category || (isScheduledExam ? 'Institution Scheduled Mock' : 'Online Self-Service'),
       isCandidateSession: true,
       isSelfRegistered: isSelfReg,
       showImmediateResult: isSelfReg,
-      subjects: customConfig?.subjects || candidate.registeredSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
+      subjects: customConfig?.subjects || assignedExam?.subjectIds || candidate.registeredSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
       durationMinutes: customConfig?.durationMinutes || (assignedExam 
         ? assignedExam.durationMinutes 
         : (candidate.durationMinutes || (candidate.examType === 'WASSCE' ? 150 : 120))),
-      isScheduled: !!assignedExam || !!customConfig?.isScheduled,
-      scheduledExamId: assignedExam ? assignedExam.id : (customConfig?.scheduledExamId || null),
+      isScheduled: isScheduledExam,
+      scheduledExamId: assignedExam ? assignedExam.id : (customConfig?.scheduledExamId || candidate.scheduledExamId || null),
+      scheduledExamTitle: assignedExam?.title || customConfig?.scheduledExamTitle || null,
       questionsBySubject: customConfig?.questionsBySubject || assignedExam?.questionsBySubject || candidate.questionsBySubject || null
     });
   };

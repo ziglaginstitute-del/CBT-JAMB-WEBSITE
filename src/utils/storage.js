@@ -715,7 +715,9 @@ export const recordExamSubmission = (examId, submission) => {
   if (exam) {
     if (!exam.submissions) exam.submissions = [];
     const newSubmission = {
+      id: submission.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...submission,
+      resultsReleased: false, // Scheduled mock results ALWAYS require admin approval
       submittedAt: submission.submittedAt || new Date().toISOString()
     };
     exam.submissions.unshift(newSubmission);
@@ -729,6 +731,95 @@ export const recordExamSubmission = (examId, submission) => {
     return true;
   }
   return false;
+};
+
+export const approveScheduledExamResults = (examId, targetCandidateRegOrId = null) => {
+  const exams = getScheduledExams();
+  const exam = exams.find(e => e.id === examId);
+  if (!exam || !Array.isArray(exam.submissions)) return 0;
+
+  let approvedCount = 0;
+  const approvedRegs = new Set();
+  const approvedRecordIds = new Set();
+
+  exam.submissions = exam.submissions.map(sub => {
+    const matchesTarget = !targetCandidateRegOrId ||
+      sub.id === targetCandidateRegOrId ||
+      sub.candidateId === targetCandidateRegOrId ||
+      sub.candidateRecordId === targetCandidateRegOrId;
+
+    if (matchesTarget) {
+      if (!sub.resultsReleased) approvedCount++;
+      if (sub.candidateId) approvedRegs.add(String(sub.candidateId).toLowerCase());
+      if (sub.candidateRecordId) approvedRecordIds.add(sub.candidateRecordId);
+      return {
+        ...sub,
+        resultsReleased: true,
+        approvedAt: sub.approvedAt || new Date().toISOString()
+      };
+    }
+    return sub;
+  });
+
+  saveScheduledExams(exams);
+  updateScheduledExamRecord(examId, { submissions: exam.submissions }).catch(e =>
+    console.warn('Supabase scheduled exam approval sync error', e)
+  );
+
+  // Also release matching candidate attempts so students can check with username & password
+  const candidates = getCandidates();
+  let candChanged = false;
+  const updatedCandidates = candidates.map(c => {
+    const matchesCandidate =
+      approvedRecordIds.has(c.id) ||
+      (c.username && approvedRegs.has(String(c.username).toLowerCase())) ||
+      (!targetCandidateRegOrId && c.scheduledExamId === examId);
+
+    if (!matchesCandidate) return c;
+
+    let touched = false;
+    const history = Array.isArray(c.examHistory) ? c.examHistory.map(att => {
+      if (att.scheduledExamId === examId && !att.resultsReleased) {
+        touched = true;
+        return { ...att, resultsReleased: true, approvedAt: new Date().toISOString() };
+      }
+      return att;
+    }) : c.examHistory;
+
+    let examResult = c.examResult;
+    if (examResult && examResult.scheduledExamId === examId && !examResult.resultsReleased) {
+      touched = true;
+      examResult = { ...examResult, resultsReleased: true, approvedAt: new Date().toISOString() };
+    }
+
+    if (touched || (!targetCandidateRegOrId && c.scheduledExamId === examId)) {
+      candChanged = true;
+      const nextCand = {
+        ...c,
+        resultsReleased: true,
+        examHistory: history,
+        examResult
+      };
+      updateCandidateRecord(c.id, {
+        resultsReleased: true,
+        examResult
+      }).catch(e => console.warn('Supabase candidate approval sync error', e));
+
+      // Update active session if currently signed in
+      const currentSession = getActiveStudentSession();
+      if (currentSession && (currentSession.id === c.id || currentSession.username === c.username)) {
+        setActiveStudentSession(nextCand);
+      }
+      return nextCand;
+    }
+    return c;
+  });
+
+  if (candChanged) {
+    saveCandidates(updatedCandidates);
+  }
+
+  return approvedCount;
 };
 
 // ============================================================================
@@ -1071,16 +1162,24 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
   const candidates = getCandidates();
   const candidate = candidates.find(c => c.id === candidateId || c.username === candidateId);
   if (candidate) {
+    const isScheduled = Boolean(resultData.isScheduled || resultData.scheduledExamId);
     const isSelfReg = candidate.isSelfRegistered || 
                       candidate.category?.toLowerCase().includes('self') || 
                       candidate.category?.toLowerCase().includes('practice') || 
                       candidate.category?.toLowerCase().includes('online') ||
                       resultData.isSelfRegistered;
 
-    const isReleased = isSelfReg ? true : (candidate.resultsReleased ?? getGlobalResultsReleased());
+    // Scheduled mock results are NEVER released automatically — they require admin approval
+    const isReleased = isScheduled
+      ? false
+      : (isSelfReg ? true : (candidate.resultsReleased ?? getGlobalResultsReleased()));
+
     const finalResultData = {
       id: `attempt-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
       ...resultData,
+      isScheduled,
+      scheduledExamId: resultData.scheduledExamId || null,
+      scheduledExamTitle: resultData.scheduledExamTitle || null,
       submittedAt: resultData.submittedAt || new Date().toISOString(),
       email: candidate.email || '',
       resultsReleased: isReleased,
