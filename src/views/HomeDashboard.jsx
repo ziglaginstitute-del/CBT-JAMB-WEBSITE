@@ -177,7 +177,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           }`}
         >
           <UserPlus size={15} />
-          <span>Register & Take Exam</span>
+          <span>New Student Registration</span>
         </button>
       </div>
 
@@ -313,7 +313,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   type="submit"
                   className="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-white shadow-lg shadow-sky-500/25 transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2"
                 >
-                  <span>Login & Verify Examination Slip</span>
+                  <span>Login to Dashboard</span>
                   <ArrowRight size={18} />
                 </button>
               </div>
