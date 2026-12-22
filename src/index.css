@@ -106,7 +106,7 @@
 
 /* ============================================================================
    LIGHT MODE THEME OVERRIDES (TOGGLED VIA html.theme-light)
-   Clean, high-contrast academic light palette for admin & CBT views.
+   Clean, high-contrast academic light palette for Admin & Student views.
    ============================================================================ */
 html.theme-light,
 html.theme-light body {
@@ -122,7 +122,7 @@ html.theme-light ::-webkit-scrollbar-thumb {
   background: #94a3b8;
 }
 
-/* Primary backgrounds & surfaces */
+/* Canvas & Nested Surface Hierarchy */
 html.theme-light .bg-slate-950,
 html.theme-light .bg-slate-950\/95,
 html.theme-light .bg-slate-950\/90,
@@ -141,25 +141,56 @@ html.theme-light .bg-slate-900\/90,
 html.theme-light .bg-slate-900\/80,
 html.theme-light .bg-slate-900\/70,
 html.theme-light .bg-slate-900\/60,
-html.theme-light .bg-slate-900\/50 {
+html.theme-light .bg-slate-900\/50,
+html.theme-light .bg-slate-850 {
   background-color: #ffffff !important;
 }
 
+/* Secondary interactive surfaces (tabs, pills, table headers, neutral buttons) */
 html.theme-light .bg-slate-800,
 html.theme-light .bg-slate-800\/90,
 html.theme-light .bg-slate-800\/80,
 html.theme-light .bg-slate-800\/60,
 html.theme-light .bg-slate-800\/50,
 html.theme-light .bg-slate-800\/40 {
-  background-color: #f8fafc !important;
-}
-
-html.theme-light .hover\:bg-slate-800:hover,
-html.theme-light .hover\:bg-slate-700:hover {
   background-color: #e2e8f0 !important;
 }
 
-/* Borders */
+html.theme-light .hover\:bg-slate-800:hover,
+html.theme-light .hover\:bg-slate-800\/60:hover,
+html.theme-light .hover\:bg-slate-800\/50:hover,
+html.theme-light .hover\:bg-slate-800\/40:hover,
+html.theme-light .hover\:bg-slate-700:hover,
+html.theme-light .hover\:bg-slate-700\/80:hover,
+html.theme-light .hover\:bg-slate-700\/60:hover {
+  background-color: #cbd5e1 !important;
+}
+
+/* Tinted dark surfaces -> soft academic pastel cards */
+html.theme-light .bg-sky-950\/40,
+html.theme-light .bg-sky-950\/20,
+html.theme-light [class*="from-sky-950"] {
+  background-color: #f0f9ff !important;
+  background-image: none !important;
+}
+html.theme-light .bg-emerald-950\/15,
+html.theme-light [class*="from-emerald-950"] {
+  background-color: #ecfdf5 !important;
+  background-image: none !important;
+}
+html.theme-light [class*="from-indigo-950"] {
+  background-color: #eef2ff !important;
+  background-image: none !important;
+}
+html.theme-light .bg-rose-950\/10 {
+  background-color: #fff1f2 !important;
+}
+html.theme-light [class*="from-slate-900"] {
+  background-color: #ffffff !important;
+  background-image: none !important;
+}
+
+/* Borders & Dividers */
 html.theme-light .border-slate-900,
 html.theme-light .border-slate-800,
 html.theme-light .border-slate-800\/80,
@@ -167,12 +198,16 @@ html.theme-light .border-slate-800\/60,
 html.theme-light .border-slate-700,
 html.theme-light .border-slate-700\/90,
 html.theme-light .border-slate-700\/80,
+html.theme-light .border-slate-700\/70,
 html.theme-light .border-slate-700\/60,
 html.theme-light .border-slate-600 {
   border-color: #cbd5e1 !important;
 }
+html.theme-light [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
 
-/* Typography (avoid flipping text-white on colored accent buttons!) */
+/* Typography */
 html.theme-light .text-slate-100,
 html.theme-light .text-slate-200 {
   color: #0f172a !important;
@@ -187,7 +222,7 @@ html.theme-light .text-slate-500 {
   color: #64748b !important;
 }
 
-/* Headings & labels with text-white inside neutral containers */
+/* Headings, labels & neutral containers using text-white */
 html.theme-light h1.text-white,
 html.theme-light h2.text-white,
 html.theme-light h3.text-white,
@@ -195,29 +230,38 @@ html.theme-light h4.text-white,
 html.theme-light p.text-white,
 html.theme-light strong.text-white,
 html.theme-light label.text-white,
+html.theme-light td.text-white,
+html.theme-light th.text-white,
 html.theme-light div.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]),
-html.theme-light span.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]) {
+html.theme-light span.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]),
+html.theme-light button.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]) {
   color: #0f172a !important;
 }
 
-/* Keep white text crisp inside solid colored buttons/badges */
+/* Solid colored buttons & modal headers always keep crisp white text */
 html.theme-light button[class*="bg-sky-600"],
-html.theme-light button[class*="bg-sky-500"],
+html.theme-light button[class*="bg-sky-500"]:not([class*="/"]),
 html.theme-light button[class*="bg-emerald-600"],
-html.theme-light button[class*="bg-emerald-500"],
+html.theme-light button[class*="bg-emerald-500"]:not([class*="/"]),
 html.theme-light button[class*="bg-rose-600"],
-html.theme-light button[class*="bg-rose-500"],
+html.theme-light button[class*="bg-rose-500"]:not([class*="/"]),
 html.theme-light button[class*="bg-amber-600"],
-html.theme-light button[class*="bg-amber-500"],
-html.theme-light button[class*="bg-indigo-600"] {
+html.theme-light button[class*="bg-amber-500"]:not([class*="/"]),
+html.theme-light button[class*="bg-indigo-600"],
+html.theme-light div[class*="from-sky-600"] {
   color: #ffffff !important;
 }
 html.theme-light button[class*="bg-sky-600"] span,
-html.theme-light button[class*="bg-sky-500"] span,
+html.theme-light button[class*="bg-sky-500"]:not([class*="/"]) span,
 html.theme-light button[class*="bg-emerald-600"] span,
+html.theme-light button[class*="bg-emerald-500"]:not([class*="/"]) span,
 html.theme-light button[class*="bg-rose-600"] span,
+html.theme-light button[class*="bg-rose-500"]:not([class*="/"]) span,
 html.theme-light button[class*="bg-amber-600"] span,
-html.theme-light button[class*="bg-indigo-600"] span {
+html.theme-light button[class*="bg-indigo-600"] span,
+html.theme-light div[class*="from-sky-600"] h2,
+html.theme-light div[class*="from-sky-600"] h3,
+html.theme-light div[class*="from-sky-600"] p {
   color: #ffffff !important;
 }
 
@@ -235,11 +279,13 @@ html.theme-light textarea::placeholder {
   color: #64748b !important;
 }
 
-/* Lighter tinted text accents for strong contrast on white cards */
+/* High-contrast accent text on light backgrounds */
+html.theme-light .text-sky-200,
 html.theme-light .text-sky-300,
 html.theme-light .text-sky-400 {
   color: #0369a1 !important;
 }
+html.theme-light .text-emerald-200,
 html.theme-light .text-emerald-300,
 html.theme-light .text-emerald-400 {
   color: #047857 !important;
@@ -249,9 +295,17 @@ html.theme-light .text-amber-300,
 html.theme-light .text-amber-400 {
   color: #b45309 !important;
 }
+html.theme-light .text-rose-200,
 html.theme-light .text-rose-300,
 html.theme-light .text-rose-400 {
   color: #be123c !important;
+}
+html.theme-light .text-indigo-300,
+html.theme-light .text-indigo-400 {
+  color: #4338ca !important;
+}
+html.theme-light .text-purple-300 {
+  color: #6d28d9 !important;
 }
 
 /* Ensure KaTeX formulas stay dark & crisp in light mode */
@@ -265,7 +319,11 @@ html.theme-light .fixed.inset-0.bg-slate-950\/85 {
   background-color: rgba(15, 23, 42, 0.55) !important;
 }
 
-/* Shadows look cleaner in light mode */
+/* Soft card & header elevation in light mode */
 html.theme-light header {
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}
+html.theme-light .shadow-xl,
+html.theme-light .shadow-2xl {
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 4px 10px -6px rgba(15, 23, 42, 0.05) !important;
 }
