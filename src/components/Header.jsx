@@ -217,20 +217,6 @@ export default function Header({
                 )}
 
                 {/* Instructions */}
-                {/* Theme Toggle (Light / Dark Mode) for Public & Student Views */}
-                {onToggleTheme && (
-                  <button
-                    type="button"
-                    onClick={onToggleTheme}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
-                    title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                    aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-                  >
-                    {theme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-sky-600" />}
-                    <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
-                  </button>
-                )}
-
                 <button
                   onClick={onOpenInstructions}
                   className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition"

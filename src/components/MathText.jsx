@@ -147,8 +147,31 @@ export default function MathText({ text, className = '' }) {
         }
       }
 
-      // Regular text
-      return <span key={index}>{part}</span>;
+      // Regular text: render **bold**, *italic*, and <u>underline</u> cleanly
+      const formatInlineProse = (prose, keyPrefix) => {
+        const inlineRegex = /(\*\*[^*]+\*\*|\*[^*]+\*|<u>[\s\S]*?<\/u>)/g;
+        const tokens = prose.split(inlineRegex);
+        return tokens.map((tok, tIdx) => {
+          if (!tok) return null;
+          const k = `${keyPrefix}-${tIdx}`;
+          if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+            return <strong key={k} className="font-bold">{tok.slice(2, -2)}</strong>;
+          }
+          if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+            return <em key={k} className="italic">{tok.slice(1, -1)}</em>;
+          }
+          if (tok.startsWith('<u>') && tok.endsWith('</u>')) {
+            return (
+              <span key={k} className="underline decoration-2 underline-offset-4">
+                {tok.slice(3, -4)}
+              </span>
+            );
+          }
+          return <React.Fragment key={k}>{tok}</React.Fragment>;
+        });
+      };
+
+      return <span key={index}>{formatInlineProse(part, index)}</span>;
     });
   }, [text]);
 

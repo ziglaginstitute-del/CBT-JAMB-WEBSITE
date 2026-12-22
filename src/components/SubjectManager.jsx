@@ -179,8 +179,8 @@ export default function SubjectManager({ onSubjectsUpdated }) {
                 disabled={isAlreadyAdded}
                 className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
                   isAlreadyAdded 
-                    ? 'bg-slate-800/50 text-slate-500 cursor-not-allowed border border-slate-800' 
-                    : 'bg-slate-800 text-slate-200 hover:bg-sky-600 hover:text-white border border-slate-700'
+                    ? 'bg-emerald-500/10 text-emerald-400 cursor-not-allowed border border-emerald-500/25 opacity-75' 
+                    : 'bg-sky-500/15 text-sky-400 hover:bg-sky-600 hover:text-white border border-sky-500/40 shadow-sm'
                 }`}
               >
                 {isAlreadyAdded ? <Check size={12} className="text-emerald-400" /> : <Plus size={12} />}

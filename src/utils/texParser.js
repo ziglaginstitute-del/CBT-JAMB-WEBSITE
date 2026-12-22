@@ -53,7 +53,28 @@ function findMatchingBrace(str, startIdx) {
 }
 
 /**
- * Unwrap common text styling commands outside math mode, e.g. \textbf{5.} -> 5.
+ * Replace a LaTeX command like \textbf{...} using a transform function on its inner content.
+ */
+function replaceBraceCommand(str, cmd, transformFn) {
+  let out = str;
+  let searchFrom = 0;
+  while (searchFrom < out.length) {
+    const cmdIdx = out.indexOf(cmd + '{', searchFrom);
+    if (cmdIdx === -1) break;
+    const braceStart = cmdIdx + cmd.length;
+    const braceEnd = findMatchingBrace(out, braceStart);
+    if (braceEnd === -1) break;
+    const inner = out.slice(braceStart + 1, braceEnd);
+    const replacement = transformFn(inner);
+    out = out.slice(0, cmdIdx) + replacement + out.slice(braceEnd + 1);
+    searchFrom = cmdIdx + replacement.length;
+  }
+  return out;
+}
+
+/**
+ * Unwrap / convert text styling commands outside math mode while preserving
+ * bold (**...**), italics (*...*), underline (<u>...</u>), uppercase, and fill-in-the-gaps.
  * Preserves everything inside $...$, $$...$$, \(...\), \[...\].
  */
 function unwrapTextCommandsOutsideMath(input) {
@@ -72,35 +93,50 @@ function unwrapTextCommandsOutsideMath(input) {
         return seg;
       }
 
-      // Even segments are prose: unwrap styling commands iteratively
+      // Even segments are prose: preserve bold, italics, underline, uppercase, and fill-in-the-gap
       let s = seg;
-      const cmds = ['\\textbf', '\\textit', '\\emph', '\\underline', '\\textrm', '\\textsf', '\\textsc', '\\mbox'];
-      let changed = true;
+
+      // Fill-in-the-gap blanks like \rule{2cm}{0.4pt}, \hrulefill, \dotfill, \_\_\_\_
+      s = s
+        .replace(/\\(?:rule|hrulefill|dotfill)(?:\[[^\]]*\])?(?:\{[^}]*\})*(?:\{[^}]*\})?/g, ' <u>________</u> ')
+        .replace(/(?:\\_){2,}/g, '<u>________</u>');
+
+      let prev;
       let guard = 0;
-      while (changed && guard < 10) {
-        changed = false;
+      do {
+        prev = s;
         guard++;
-        for (const cmd of cmds) {
-          let searchFrom = 0;
-          while (searchFrom < s.length) {
-            const cmdIdx = s.indexOf(cmd + '{', searchFrom);
-            if (cmdIdx === -1) break;
-            const braceStart = cmdIdx + cmd.length;
-            const braceEnd = findMatchingBrace(s, braceStart);
-            if (braceEnd === -1) break;
-            const inner = s.slice(braceStart + 1, braceEnd);
-            s = s.slice(0, cmdIdx) + inner + s.slice(braceEnd + 1);
-            changed = true;
-            searchFrom = cmdIdx;
+        // Bold -> **...** (except bare structural prefixes like 5., A., Answer:)
+        s = replaceBraceCommand(s, '\\textbf', (inner) => {
+          const t = inner.trim();
+          if (/^(?:\d+[.)\]:]|[A-D][.)]|(?:Ans(?:wer)?|Key|Correct|Hint|Explanation|Solution|Topic)\s*:?)$/i.test(t)) {
+            return inner;
           }
-        }
-      }
+          return `**${inner}**`;
+        });
+        // Italics -> *...*
+        s = replaceBraceCommand(s, '\\textit', (inner) => `*${inner}*`);
+        s = replaceBraceCommand(s, '\\emph', (inner) => `*${inner}*`);
+        // Underline / Fill-in-the-gap -> <u>...</u>
+        s = replaceBraceCommand(s, '\\underline', (inner) => {
+          const stripped = inner.replace(/\\(?:hspace\*?\{[^}]*\}|quad|qquad)|[\s_]/g, '');
+          if (!stripped) return '<u>________</u>';
+          return `<u>${inner}</u>`;
+        });
+        // Uppercase commands -> uppercase text
+        s = replaceBraceCommand(s, '\\uppercase', (inner) => inner.toUpperCase());
+        s = replaceBraceCommand(s, '\\MakeUppercase', (inner) => inner.toUpperCase());
+        s = replaceBraceCommand(s, '\\textsc', (inner) => inner.toUpperCase());
+        // Plain font wrappers
+        s = replaceBraceCommand(s, '\\textrm', (inner) => inner);
+        s = replaceBraceCommand(s, '\\textsf', (inner) => inner);
+        s = replaceBraceCommand(s, '\\mbox', (inner) => inner);
+      } while (s !== prev && guard < 8);
 
       // Remove common layout/spacing commands outside math
       s = s
         .replace(/\\(?:newpage|pagebreak|clearpage|cleardoublepage|medskip|bigskip|smallskip|noindent|centering|raggedright|par|hfill|vfill|quad|qquad)\b/g, ' ')
         .replace(/\\(?:vspace|hspace)\*?\{[^}]*\}/g, ' ')
-        .replace(/\\(?:rule|hrulefill|dotfill)(?:\[[^\]]*\])?(?:\{[^}]*\})?/g, ' ')
         .replace(/\\\\(?:\[[^\]]*\])?/g, ' ')
         .replace(/~+/g, ' ')
         .replace(/``|''/g, '"')
