@@ -202,7 +202,7 @@ export default function GoogleExamAuthModal({
         registeredSubjects: selectedSubjects,
         durationMinutes: Number(durationMinutes),
         center: 'PrepCBT Online Portal (Google Verified)',
-        status: 'Active',
+        status: 'Pending',
         isSelfRegistered: true,
         resultsReleased: true // Results will be shown immediately!
       });

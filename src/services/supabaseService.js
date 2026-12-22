@@ -67,13 +67,18 @@ export const fetchCandidates = async () => {
       .filter(row => !row.full_name?.toLowerCase().includes('ping') && !row.username?.toLowerCase().includes('ping'))
       .map(row => {
         const rawResult = row.exam_result || null;
-        const cleanResult = rawResult ? (() => {
-          const { examHistory: _ignored, ...rest } = rawResult;
-          return rest;
-        })() : null;
-        const restoredHistory = Array.isArray(rawResult?.examHistory) && rawResult.examHistory.length > 0
-          ? rawResult.examHistory
-          : (cleanResult && cleanResult.submittedAt ? [cleanResult] : []);
+        const hasRealSubmission = Boolean(
+          rawResult && (rawResult.submittedAt || rawResult.totalScore !== undefined)
+        );
+        const cleanResult = hasRealSubmission
+          ? (() => {
+              const { examHistory: _ignored, ...rest } = rawResult;
+              return rest;
+            })()
+          : null;
+        const restoredHistory = Array.isArray(rawResult?.examHistory)
+          ? rawResult.examHistory.filter(att => att && (att.submittedAt || att.totalScore !== undefined))
+          : (cleanResult ? [cleanResult] : []);
 
         return {
           id: row.id,
@@ -123,12 +128,12 @@ export const createCandidate = async (candidate) => {
         ...candidate.examResult,
         email: candidateEmail,
         resultsReleased: isReleased,
-        examHistory: Array.isArray(candidate.examHistory) ? candidate.examHistory : undefined
-      } : {
-        email: candidateEmail,
-        resultsReleased: isReleased,
-        examHistory: Array.isArray(candidate.examHistory) ? candidate.examHistory : undefined
-      }
+        examHistory: Array.isArray(candidate.examHistory) && candidate.examHistory.length > 0 ? candidate.examHistory : undefined
+      } : (candidateEmail || isReleased || (Array.isArray(candidate.examHistory) && candidate.examHistory.length > 0) ? {
+        ...(candidateEmail ? { email: candidateEmail } : {}),
+        ...(isReleased ? { resultsReleased: true } : {}),
+        ...(Array.isArray(candidate.examHistory) && candidate.examHistory.length > 0 ? { examHistory: candidate.examHistory } : {})
+      } : null)
     };
 
     const { data, error } = await supabase

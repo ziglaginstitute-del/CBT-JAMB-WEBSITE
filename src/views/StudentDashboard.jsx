@@ -64,10 +64,13 @@ export default function StudentDashboard({
 
   const allSubjects = getAllSubjects();
 
-  // Multi-attempt exam history for this student
-  const rawExamHistory = Array.isArray(liveStudent?.examHistory) && liveStudent.examHistory.length > 0 
-    ? liveStudent.examHistory 
-    : (liveStudent?.examResult ? [liveStudent.examResult] : []);
+  // Multi-attempt exam history for this student (exclude empty metadata-only objects)
+  const isValidAttempt = (att) => Boolean(att && (att.submittedAt || att.totalScore !== undefined));
+  const rawExamHistory = (
+    Array.isArray(liveStudent?.examHistory) && liveStudent.examHistory.length > 0
+      ? liveStudent.examHistory
+      : (liveStudent?.examResult ? [liveStudent.examResult] : [])
+  ).filter(isValidAttempt);
 
   // Check whether a given attempt's result is released (scheduled mocks require admin approval)
   const isAttemptReleased = (att) => {

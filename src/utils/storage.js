@@ -665,66 +665,23 @@ export const bulkAddQuestions = (newQuestions) => {
 // ============================================================================
 
 const getSeedExams = () => {
-  const now = new Date();
-  const tomorrow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
-  const bank = getQuestionBank();
-
-  return [
-    {
-      id: 'exam-seed-national-mock-1',
-      title: 'National JAMB Mega Mock 2026 - Batch A',
-      accessCode: '784219',
-      examType: 'jamb',
-      subjectIds: ['english', 'mathematics', 'physics', 'chemistry'],
-      durationMinutes: 60,
-      startsAt: new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString(),
-      endsAt: tomorrow.toISOString(),
-      questionsBySubject: {
-        english: bank.english || [],
-        mathematics: bank.mathematics || [],
-        physics: bank.physics || [],
-        chemistry: bank.chemistry || []
-      },
-      submissions: [
-        {
-          candidateName: 'Olusola Isaac',
-          candidateId: '2026/UTME/918231',
-          submittedAt: new Date(now.getTime() - 45 * 60 * 1000).toISOString(),
-          totalScore: 286,
-          percentage: 71.5,
-          timeSpentSeconds: 2420,
-          subjectScores: {
-            english: { correct: 5, total: 6, score: 83 },
-            mathematics: { correct: 4, total: 5, score: 80 },
-            physics: { correct: 3, total: 4, score: 75 },
-            chemistry: { correct: 3, total: 4, score: 75 }
-          }
-        },
-        {
-          candidateName: 'Amina Bello Danjuma',
-          candidateId: '2026/UTME/440912',
-          submittedAt: new Date(now.getTime() - 20 * 60 * 1000).toISOString(),
-          totalScore: 312,
-          percentage: 78.0,
-          timeSpentSeconds: 2980,
-          subjectScores: {
-            english: { correct: 6, total: 6, score: 100 },
-            mathematics: { correct: 4, total: 5, score: 80 },
-            physics: { correct: 3, total: 4, score: 75 },
-            chemistry: { correct: 3, total: 4, score: 75 }
-          }
-        }
-      ],
-      createdAt: new Date().toISOString()
-    }
-  ];
+  return [];
 };
 
 export const getScheduledExams = () => {
   try {
     const stored = localStorage.getItem(SCHEDULED_EXAMS_KEY);
     if (stored) {
-      return JSON.parse(stored);
+      const parsed = JSON.parse(stored);
+      const cleaned = Array.isArray(parsed)
+        ? parsed.filter(e => e && e.id !== 'exam-seed-national-mock-1')
+        : [];
+      if (Array.isArray(parsed) && cleaned.length !== parsed.length) {
+        try {
+          localStorage.setItem(SCHEDULED_EXAMS_KEY, JSON.stringify(cleaned));
+        } catch {}
+      }
+      return cleaned;
     }
   } catch (err) {
     console.error('Failed to parse scheduled exams', err);
@@ -1174,6 +1131,7 @@ export const addCandidate = (candidateData) => {
       : ['english', 'mathematics', 'physics', 'chemistry'],
     status: candidateData.status || 'Pending',
     examResult: candidateData.examResult || null,
+    examHistory: Array.isArray(candidateData.examHistory) ? candidateData.examHistory : [],
     registeredAt: candidateData.registeredAt || new Date().toISOString()
   };
   candidates.unshift(newCandidate);
