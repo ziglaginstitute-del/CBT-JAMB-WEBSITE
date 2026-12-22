@@ -62,9 +62,14 @@ export const fetchCandidates = async () => {
       return null;
     }
 
-    // Map database snake_case fields to application camelCase and ignore any ping test rows
+    // Map database snake_case fields to application camelCase and ignore any ping test or seed rows
     return (data || [])
-      .filter(row => !row.full_name?.toLowerCase().includes('ping') && !row.username?.toLowerCase().includes('ping'))
+      .filter(row =>
+        !row.full_name?.toLowerCase().includes('ping') &&
+        !row.username?.toLowerCase().includes('ping') &&
+        !row.id?.startsWith('test-ping') &&
+        !row.id?.startsWith('cand-seed-')
+      )
       .map(row => {
         const rawResult = row.exam_result || null;
         const hasRealSubmission = Boolean(

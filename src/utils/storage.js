@@ -971,110 +971,7 @@ export const generateCandidatePasscode = () => {
 };
 
 const getSeedCandidates = () => {
-  return [
-    {
-      id: 'cand-seed-1',
-      fullName: 'Amina Bello Danjuma',
-      examType: 'JAMB UTME',
-      username: 'JAMB/2026/014',
-      password: 'PASS-7921',
-      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
-      category: 'Science',
-      center: 'PrepCBT Center 01 (Main Auditorium)',
-      seatNumber: 'Seat 14',
-      scheduledExamId: 'exam-seed-national-mock-1',
-      status: 'Pending',
-      examResult: null,
-      registeredAt: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString()
-    },
-    {
-      id: 'cand-seed-2',
-      fullName: 'Chinedu Obinna Eze',
-      examType: 'JAMB UTME',
-      username: 'JAMB/2026/028',
-      password: 'PASS-3319',
-      registeredSubjects: ['english', 'literature', 'government', 'economics'],
-      category: 'Arts / Humanities',
-      center: 'PrepCBT Center 01 (Hall B)',
-      seatNumber: 'Seat 28',
-      scheduledExamId: 'exam-seed-national-mock-1',
-      status: 'Pending',
-      examResult: null,
-      registeredAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString()
-    },
-    {
-      id: 'cand-seed-3',
-      fullName: 'Fatima Bukar Yusuf',
-      examType: 'JAMB UTME',
-      username: 'JAMB/2026/045',
-      password: 'PASS-6582',
-      registeredSubjects: ['english', 'mathematics', 'economics', 'commerce'],
-      category: 'Commercial',
-      center: 'PrepCBT Center 02 (Computer Lab 3)',
-      seatNumber: 'Seat 45',
-      scheduledExamId: 'exam-seed-national-mock-1',
-      status: 'Pending',
-      examResult: null,
-      registeredAt: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString()
-    },
-    {
-      id: 'cand-seed-4',
-      fullName: 'Olumide Babatunde Adeyemi',
-      examType: 'JAMB UTME',
-      username: 'JAMB/2026/067',
-      password: 'PASS-1204',
-      registeredSubjects: ['english', 'biology', 'chemistry', 'physics'],
-      category: 'Biological & Medical',
-      center: 'PrepCBT Center 01 (Main Auditorium)',
-      seatNumber: 'Seat 67',
-      scheduledExamId: 'exam-seed-national-mock-1',
-      status: 'Pending',
-      examResult: null,
-      registeredAt: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
-    },
-    {
-      id: 'cand-seed-5',
-      fullName: 'Kelechi Anthony Okoro',
-      examType: 'JAMB UTME',
-      username: 'JAMB/2026/009',
-      password: 'PASS-8840',
-      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
-      category: 'Science',
-      center: 'PrepCBT Center 01 (Main Auditorium)',
-      seatNumber: 'Seat 09',
-      scheduledExamId: 'exam-seed-national-mock-1',
-      status: 'Completed',
-      examResult: {
-        totalScore: 312,
-        maxScore: 400,
-        percentage: 78,
-        timeSpentSeconds: 3120,
-        submittedAt: new Date(Date.now() - 50 * 60 * 1000).toISOString(),
-        subjectScores: {
-          english: { correct: 6, total: 6, score: 100 },
-          mathematics: { correct: 4, total: 5, score: 80 },
-          physics: { correct: 3, total: 4, score: 75 },
-          chemistry: { correct: 3, total: 4, score: 75 }
-        }
-      },
-      registeredAt: new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString()
-    },
-    {
-      id: 'cand-seed-6',
-      fullName: 'Blessing Ngozi Chukwu',
-      examType: 'WASSCE',
-      username: 'WA/2026/104',
-      password: 'PASS-4491',
-      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry', 'biology'],
-      category: 'Science',
-      center: 'PrepCBT Center 03 (Annex Hall)',
-      seatNumber: 'Seat 104',
-      scheduledExamId: null,
-      status: 'Pending',
-      examResult: null,
-      registeredAt: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString()
-    }
-  ];
+  return [];
 };
 
 export const getCandidates = () => {
@@ -1082,11 +979,12 @@ export const getCandidates = () => {
     const stored = localStorage.getItem(CANDIDATES_KEY);
     if (stored) {
       const parsed = JSON.parse(stored);
-      // Automatically purge any dummy ping test artifacts
+      // Automatically purge any dummy ping test artifacts or legacy seed candidates
       const cleaned = parsed.filter(c => 
         !c.fullName?.toLowerCase().includes('ping') && 
         !c.username?.toLowerCase().includes('ping') && 
-        !c.id?.startsWith('test-ping')
+        !c.id?.startsWith('test-ping') &&
+        !c.id?.startsWith('cand-seed-')
       );
       if (cleaned.length !== parsed.length) {
         try {
