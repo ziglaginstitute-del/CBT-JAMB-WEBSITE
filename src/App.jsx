@@ -201,24 +201,35 @@ export default function App() {
     examConfig.subjects.forEach(subId => {
       const questions = examQuestionsBySubject[subId] || [];
       let subCorrect = 0;
+      let objectiveCount = 0;
       questions.forEach(q => {
-        if (answers[q.id] === q.correctOption) {
-          subCorrect++;
-          totalCorrect++;
+        if (q.questionFormat === 'theory') {
+          // Theory questions are self-assessed against the marking scheme
+          if (typeof answers[q.id] === 'string' && answers[q.id].trim().length > 0) {
+            subCorrect++;
+            totalCorrect++;
+          }
+          objectiveCount++;
+        } else {
+          objectiveCount++;
+          if (answers[q.id] === q.correctOption) {
+            subCorrect++;
+            totalCorrect++;
+          }
         }
       });
-      totalQuestions += questions.length;
-      const subScaled = questions.length > 0 ? Math.round((subCorrect / questions.length) * 100) : 0;
+      totalQuestions += objectiveCount;
+      const subScaled = objectiveCount > 0 ? Math.round((subCorrect / objectiveCount) * 100) : 0;
       totalScore += subScaled;
       subjectScores[subId] = {
         correct: subCorrect,
-        total: questions.length,
+        total: objectiveCount,
         score: subScaled
       };
     });
 
     const isJamb = examConfig.examType?.toLowerCase() === 'jamb' || examConfig.examType?.toLowerCase() === 'jamb utme';
-    const maxScore = isJamb ? 400 : 100;
+    const maxScore = isJamb ? Math.max(100, examConfig.subjects.length * 100) : 100;
     const finalScore = isJamb
       ? totalScore
       : (totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0);

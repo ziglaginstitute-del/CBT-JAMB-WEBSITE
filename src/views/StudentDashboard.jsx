@@ -43,7 +43,9 @@ export default function StudentDashboard({
       : ['english', 'mathematics', 'physics', 'chemistry']
   );
   const [selectedTopics, setSelectedTopics] = useState({}); // { [subjectId]: string[] }
-  const [examDuration, setExamDuration] = useState(120);
+  const [wassceFormat, setWassceFormat] = useState('objective'); // 'objective' | 'theory'
+  const [isUntimed, setIsUntimed] = useState(false);
+  const [launchError, setLaunchError] = useState('');
   const [liveStudent, setLiveStudent] = useState(student);
   const [allScheduledExams, setAllScheduledExams] = useState(() => getScheduledExams());
 
@@ -134,6 +136,25 @@ export default function StudentDashboard({
   const bestSubject = subjectMastery.length > 0 ? subjectMastery[0] : null;
   const weakestSubject = subjectMastery.length > 1 ? subjectMastery[subjectMastery.length - 1] : null;
 
+  // Dynamic proportional exam time based on number of selected subjects
+  const calculateProportionalDuration = (type, subjectList, format = 'objective') => {
+    const count = Math.max(1, subjectList.length);
+    if (type === 'JAMB UTME') return count * 30; // 1 subj=30m, 2=60m, 3=90m, 4=120m
+    if (type === 'WASSCE') return format === 'theory' ? count * 45 : count * 35;
+    return count * 20;
+  };
+  const computedDuration = calculateProportionalDuration(selectedExamType, selectedSubjects, wassceFormat);
+
+  // Random Fisher-Yates sampler (60 for English, 40 for other subjects)
+  const sampleRandomQuestions = (pool, count) => {
+    const copy = [...pool];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+  };
+
   // Handle Exam Launch from Dashboard
   const handleLaunchConfiguredExam = (overrideConfig = null) => {
     if (overrideConfig) {
@@ -141,40 +162,75 @@ export default function StudentDashboard({
       return;
     }
 
-    // Default configured exam
-    const hasTopicFilter = Object.values(selectedTopics).some(list => list && list.length > 0);
-    let customQuestions = null;
+    setLaunchError('');
+    const bank = getQuestionBank();
+    const sampledQuestions = {};
+    let totalSampled = 0;
 
-    if (hasTopicFilter) {
-      customQuestions = {};
-      const bank = getQuestionBank();
-      selectedSubjects.forEach(subId => {
-        const available = bank[subId] || [];
+    selectedSubjects.forEach(subId => {
+      const rawPool = bank[subId] || [];
+      let pool = [...rawPool];
+
+      if (selectedExamType === 'WASSCE') {
+        if (wassceFormat === 'theory') {
+          // Only WASSCE theory questions
+          pool = pool.filter(q => q.questionFormat === 'theory');
+        } else {
+          // Objective WASSCE questions (prefer WASSCE/ALL, fall back to any objective if none tagged yet)
+          const objPool = pool.filter(q => (q.questionFormat || 'objective') === 'objective');
+          const wassceTagged = objPool.filter(q => q.examStandard === 'WASSCE' || q.examStandard === 'ALL');
+          pool = wassceTagged.length > 0 ? wassceTagged : objPool;
+        }
+      } else if (selectedExamType === 'JAMB UTME') {
+        const objPool = pool.filter(q => (q.questionFormat || 'objective') === 'objective');
+        const utmeTagged = objPool.filter(q => q.examStandard !== 'WASSCE');
+        pool = utmeTagged.length > 0 ? utmeTagged : objPool;
+      } else {
+        // Topic / Random Practice: objective + optional topic filter
+        const objPool = pool.filter(q => (q.questionFormat || 'objective') === 'objective');
         const targeted = selectedTopics[subId] || [];
         if (targeted.length > 0) {
-          const filtered = available.filter(q => q.topic && targeted.includes(q.topic.trim()));
-          customQuestions[subId] = filtered.length > 0 ? filtered : available;
+          const filtered = objPool.filter(q => q.topic && targeted.includes(q.topic.trim()));
+          pool = filtered.length > 0 ? filtered : objPool;
         } else {
-          customQuestions[subId] = available;
+          pool = objPool;
         }
-      });
+      }
+
+      const targetLimit = subId === 'english' ? 60 : 40;
+      const picked = sampleRandomQuestions(pool, targetLimit);
+      sampledQuestions[subId] = picked;
+      totalSampled += picked.length;
+    });
+
+    if (totalSampled === 0) {
+      setLaunchError(
+        selectedExamType === 'WASSCE' && wassceFormat === 'theory'
+          ? 'No WASSCE Theory questions have been uploaded for your selected subject(s) yet. Ask the admin to upload Theory questions or switch to Objective.'
+          : 'No questions available in the Question Bank for your selected subject(s) yet.'
+      );
+      return;
     }
 
     const config = {
-      examType: selectedExamType === 'Topic Practice' ? 'Custom Topic Drill' : selectedExamType,
-      candidateName: student.fullName,
-      candidateReg: student.username,
-      candidateId: student.id,
-      candidateEmail: student.email || '',
+      examType: selectedExamType === 'Topic Practice'
+        ? 'Random Practice'
+        : (selectedExamType === 'WASSCE' ? `WASSCE (${wassceFormat === 'theory' ? 'Theory' : 'Objective'})` : selectedExamType),
+      candidateName: liveStudent.fullName,
+      candidateReg: liveStudent.username,
+      candidateId: liveStudent.id,
+      candidatePasscode: liveStudent.password,
+      candidateEmail: liveStudent.email || '',
       category: selectedExamType === 'Topic Practice' ? 'Targeted Topic Practice' : 'Online Self-Service',
       isCandidateSession: true,
       isSelfRegistered: true,
       showImmediateResult: true,
       subjects: selectedSubjects,
-      durationMinutes: Number(examDuration),
+      durationMinutes: isUntimed ? 0 : computedDuration,
+      isUntimed,
       isScheduled: false,
       scheduledExamId: null,
-      questionsBySubject: customQuestions
+      questionsBySubject: sampledQuestions
     };
 
     onStartExam(config);
@@ -658,7 +714,8 @@ export default function StudentDashboard({
               <div 
                 onClick={() => {
                   setSelectedExamType('JAMB UTME');
-                  setExamDuration(120);
+                  setIsUntimed(false);
+                  setLaunchError('');
                 }}
                 className={`p-6 rounded-3xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
                   selectedExamType === 'JAMB UTME'
@@ -672,12 +729,12 @@ export default function StudentDashboard({
                   </div>
                   <h3 className="text-lg font-extrabold text-white">JAMB UTME Mock</h3>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Standard unified tertiary examination simulation. English (60 questions) + 3 electives (40 questions each) totaling 180 questions in 120 minutes.
+                    Randomly samples 60 English &amp; 40 per other subject (1–4 subjects). Time scales automatically (30 mins per subject).
                   </p>
                   <div className="flex items-center gap-2 text-[11px] text-sky-300 font-mono">
-                    <span>180 Questions</span>
+                    <span>1–4 Subjects</span>
                     <span>•</span>
-                    <span>120 Minutes</span>
+                    <span>30 Mins / Subject</span>
                   </div>
                 </div>
 
@@ -695,7 +752,7 @@ export default function StudentDashboard({
               <div 
                 onClick={() => {
                   setSelectedExamType('WASSCE');
-                  setExamDuration(150);
+                  setLaunchError('');
                 }}
                 className={`p-6 rounded-3xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
                   selectedExamType === 'WASSCE'
@@ -709,12 +766,12 @@ export default function StudentDashboard({
                   </div>
                   <h3 className="text-lg font-extrabold text-white">WASSCE / WAEC Mock</h3>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Senior School Certificate Examination simulation. Comprehensive multi-subject evaluation with A1 to F9 performance grading scale.
+                    Choose <strong>Objective (MCQ)</strong> or <strong>Theory / Essay</strong> questions for your selected subjects, with Timed or Untimed mode.
                   </p>
                   <div className="flex items-center gap-2 text-[11px] text-emerald-300 font-mono">
-                    <span>Multi-Subject Drill</span>
+                    <span>Objective or Theory</span>
                     <span>•</span>
-                    <span>150 Minutes</span>
+                    <span>Timed / Untimed</span>
                   </div>
                 </div>
 
@@ -728,11 +785,12 @@ export default function StudentDashboard({
                 </div>
               </div>
 
-              {/* Card 3: Targeted Topic Practice Drill */}
+              {/* Card 3: Untimed Random Subject & Topic Practice */}
               <div 
                 onClick={() => {
                   setSelectedExamType('Topic Practice');
-                  setExamDuration(45);
+                  setIsUntimed(true);
+                  setLaunchError('');
                 }}
                 className={`p-6 rounded-3xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
                   selectedExamType === 'Topic Practice'
@@ -744,14 +802,14 @@ export default function StudentDashboard({
                   <div className="w-12 h-12 rounded-2xl bg-indigo-500/10 border border-indigo-500/30 text-indigo-400 flex items-center justify-center">
                     <Layers size={24} />
                   </div>
-                  <h3 className="text-lg font-extrabold text-white">Targeted Topic Drill</h3>
+                  <h3 className="text-lg font-extrabold text-white">Free Random Practice</h3>
                   <p className="text-xs text-slate-400 leading-relaxed">
-                    Filter questions by specific syllabus topics (e.g., Algebra, Kinematics, Chemical Bonding) to strengthen your weak areas before the main mock.
+                    Pick any subject(s) and practice randomly selected questions at your own pace — untimed by default, with optional topic filtering.
                   </p>
                   <div className="flex items-center gap-2 text-[11px] text-indigo-300 font-mono">
-                    <span>Focused Syllabus Topics</span>
+                    <span>Random Questions</span>
                     <span>•</span>
-                    <span>45 Minutes</span>
+                    <span>Untimed Mode</span>
                   </div>
                 </div>
 
@@ -775,8 +833,8 @@ export default function StudentDashboard({
                   <h3 className="text-base font-extrabold text-white">Select Examination Subjects</h3>
                   <p className="text-xs text-slate-400">
                     {selectedExamType === 'JAMB UTME' 
-                      ? 'JAMB UTME requires English (compulsory) + 3 elective subjects.'
-                      : 'Choose your subject combination.'}
+                      ? 'Pick 1 to 4 subjects. 60 random questions for English, 40 for each other subject.'
+                      : 'Choose 1 to 4 subjects (up to 60 English / 40 other subjects randomly selected).'}
                   </p>
                 </div>
 
@@ -804,19 +862,18 @@ export default function StudentDashboard({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {allSubjects.map(sub => {
                   const isSelected = selectedSubjects.includes(sub.id);
-                  const isEnglishInJamb = selectedExamType === 'JAMB UTME' && sub.id === 'english';
 
                   return (
                     <button
                       key={sub.id}
                       type="button"
-                      disabled={isEnglishInJamb}
                       onClick={() => {
+                        setLaunchError('');
                         if (isSelected) {
                           if (selectedSubjects.length <= 1) return;
                           setSelectedSubjects(selectedSubjects.filter(id => id !== sub.id));
                         } else {
-                          if (selectedExamType === 'JAMB UTME' && selectedSubjects.length >= 4) {
+                          if (selectedSubjects.length >= 4) {
                             setSelectedSubjects([...selectedSubjects.slice(0, 3), sub.id]);
                             return;
                           }
@@ -894,11 +951,89 @@ export default function StudentDashboard({
                 </div>
               )}
 
+              {/* WASSCE Format Selector (Objective vs Theory) + Timing Mode Selector */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
+                {selectedExamType === 'WASSCE' && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-emerald-400 block">
+                      WASSCE Question Paper Type
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setWassceFormat('objective'); setLaunchError(''); }}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          wassceFormat === 'objective'
+                            ? 'bg-emerald-600/20 border-emerald-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <div className="font-bold text-xs">Objective (MCQ)</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">Multiple choice A–D</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setWassceFormat('theory'); setLaunchError(''); }}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          wassceFormat === 'theory'
+                            ? 'bg-amber-500/20 border-amber-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <div className="font-bold text-xs">Theory / Essay</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">Written answers &amp; guides</div>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className={`space-y-2 ${selectedExamType !== 'WASSCE' ? 'md:col-span-2' : ''}`}>
+                  <label className="text-xs font-bold uppercase tracking-wider text-sky-400 block">
+                    Exam Timing Mode
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsUntimed(false)}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        !isUntimed
+                          ? 'bg-sky-600/20 border-sky-500 text-white'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Timed ({computedDuration} Mins)</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">
+                        Auto-scaled for {selectedSubjects.length} subject{selectedSubjects.length > 1 ? 's' : ''}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsUntimed(true)}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        isUntimed
+                          ? 'bg-indigo-600/20 border-indigo-500 text-white'
+                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Untimed Practice</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">No countdown timer</div>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {launchError && (
+                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                  <AlertCircle size={16} className="shrink-0" />
+                  <span>{launchError}</span>
+                </div>
+              )}
+
               {/* Start Button */}
               <div className="pt-4 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-slate-800">
                 <div className="text-xs text-slate-400">
-                  Selected: <strong className="text-white">{selectedExamType}</strong> with{' '}
-                  <strong className="text-sky-300">{selectedSubjects.length} Subjects</strong> ({examDuration} Mins)
+                  Selected: <strong className="text-white">{selectedExamType}{selectedExamType === 'WASSCE' ? ` (${wassceFormat === 'theory' ? 'Theory' : 'Objective'})` : ''}</strong> with{' '}
+                  <strong className="text-sky-300">{selectedSubjects.length} Subject{selectedSubjects.length > 1 ? 's' : ''}</strong> ({isUntimed ? 'Untimed' : `${computedDuration} Mins`})
                 </div>
 
                 <button

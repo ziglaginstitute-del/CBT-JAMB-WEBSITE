@@ -11,6 +11,7 @@ import Question from './Question';
 
 export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) {
   const { examType, candidateName, candidateReg, subjects, durationMinutes } = examConfig;
+  const isUntimed = Boolean(examConfig.isUntimed);
 
   // Active Subject ID
   const [activeSubject, setActiveSubject] = useState(subjects[0] || 'english');
@@ -28,8 +29,9 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     return initial;
   });
 
-  // Timer: durationMinutes * 60 seconds
-  const [timeLeft, setTimeLeft] = useState(durationMinutes * 60);
+  // Timer: durationMinutes * 60 seconds (or elapsedSeconds when untimed)
+  const [timeLeft, setTimeLeft] = useState((durationMinutes || 60) * 60);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showHotkeysHelp, setShowHotkeysHelp] = useState(false);
@@ -80,8 +82,15 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const currentQIndex = subjectQuestionIndices[activeSubject] || 0;
   const currentQuestion = currentSubjectQuestions[currentQIndex];
 
-  // Countdown timer effect
+  // Countdown timer effect (or elapsed time counter when untimed)
   useEffect(() => {
+    if (isUntimed) {
+      const interval = setInterval(() => {
+        setElapsedSeconds(prev => prev + 1);
+      }, 1000);
+      return () => clearInterval(interval);
+    }
+
     const interval = setInterval(() => {
       setTimeLeft(prev => {
         if (prev <= 1) {
@@ -94,7 +103,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     }, 1000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [isUntimed]);
 
   const handleAutoSubmit = useCallback(() => {
     onFinishExam({
@@ -102,9 +111,9 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       answers,
       flagged,
       examQuestionsBySubject,
-      timeSpentSeconds: durationMinutes * 60 - timeLeft
+      timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
     });
-  }, [examConfig, answers, flagged, examQuestionsBySubject, durationMinutes, timeLeft, onFinishExam]);
+  }, [examConfig, answers, flagged, examQuestionsBySubject, durationMinutes, timeLeft, elapsedSeconds, isUntimed, onFinishExam]);
 
   const handleSelectOption = useCallback((optionLabel) => {
     if (!currentQuestion) return;
@@ -166,7 +175,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
       const key = e.key.toUpperCase();
 
-      if (['A', 'B', 'C', 'D'].includes(key)) {
+      if (['A', 'B', 'C', 'D'].includes(key) && currentQuestion?.questionFormat !== 'theory') {
         e.preventDefault();
         handleSelectOption(key);
       } else if (key === 'N') {
@@ -267,19 +276,26 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
               <HelpCircle size={16} />
             </button>
 
-            {/* Countdown Timer with Visual Warning Shift */}
-            <div
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-sm sm:text-base font-extrabold border transition-all ${
-                isTimeCritical
-                  ? 'bg-rose-500/20 text-rose-300 border-rose-500 animate-pulse ring-2 ring-rose-500/50'
-                  : isTimeWarning
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-500'
-                  : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
-              }`}
-            >
-              <Clock size={16} className={isTimeCritical ? 'text-rose-400' : isTimeWarning ? 'text-amber-400' : 'text-sky-400'} />
-              <span>{formatTime(timeLeft)}</span>
-            </div>
+            {/* Countdown Timer OR Untimed Practice Badge */}
+            {isUntimed ? (
+              <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-xs sm:text-sm font-extrabold border bg-emerald-500/15 text-emerald-300 border-emerald-500/40">
+                <Clock size={15} className="text-emerald-400" />
+                <span>Untimed ({formatTime(elapsedSeconds)})</span>
+              </div>
+            ) : (
+              <div
+                className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl font-mono text-sm sm:text-base font-extrabold border transition-all ${
+                  isTimeCritical
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500 animate-pulse ring-2 ring-rose-500/50'
+                    : isTimeWarning
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500'
+                    : 'bg-sky-500/10 text-sky-300 border-sky-500/30'
+                }`}
+              >
+                <Clock size={16} className={isTimeCritical ? 'text-rose-400' : isTimeWarning ? 'text-amber-400' : 'text-sky-400'} />
+                <span>{formatTime(timeLeft)}</span>
+              </div>
+            )}
 
             <button
               onClick={() => setShowSubmitConfirm(true)}
@@ -543,8 +559,8 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                 <span className="font-bold text-amber-400 font-mono">{totalFlagged}</span>
               </div>
               <div className="flex justify-between text-xs">
-                <span className="text-slate-400">Remaining Exam Time:</span>
-                <span className="font-bold text-sky-400 font-mono">{formatTime(timeLeft)}</span>
+                <span className="text-slate-400">{isUntimed ? 'Time Spent (Untimed):' : 'Remaining Exam Time:'}</span>
+                <span className="font-bold text-sky-400 font-mono">{formatTime(isUntimed ? elapsedSeconds : timeLeft)}</span>
               </div>
             </div>
 

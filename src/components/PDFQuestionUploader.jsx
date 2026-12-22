@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { 
   FileUp, FileText, FileCode, CheckCircle2, AlertTriangle, Trash2, 
-  Sparkles, RefreshCw, Edit3, ArrowRight, Check, X, Layers, Filter, Eye
+  Sparkles, RefreshCw, Edit3, ArrowRight, Check, X, Layers, Filter, Eye, Image as ImageIcon
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { getAllSubjects, bulkAddQuestions } from '../utils/storage';
 import { autoFormatLatexString, autoFormatQuestionToLatex } from '../utils/latexHelper';
+import { readDiagramFileAsDataUrl } from '../utils/imageHelper';
 import { parseTexQuestions } from '../utils/texParser';
 import LatexEditorToolbar from './LatexEditorToolbar';
 import MathText from './MathText';
@@ -65,6 +66,8 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
   const [targetSubject, setTargetSubject] = useState('english');
   const [targetTopic, setTargetTopic] = useState('');
   const [defaultDifficulty, setDefaultDifficulty] = useState('Intermediate');
+  const [targetStandard, setTargetStandard] = useState('UTME'); // 'UTME' | 'WASSCE' | 'ALL'
+  const [targetFormat, setTargetFormat] = useState('objective'); // 'objective' | 'theory'
   const [parsedQuestions, setParsedQuestions] = useState([]);
   const [selectedQuestions, setSelectedQuestions] = useState({});
   const [editingIndex, setEditingIndex] = useState(null);
@@ -165,9 +168,14 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
         setParsedQuestions([]);
         setErrorMsg(result.error || 'Could not detect any structured questions in this .tex file.');
       } else {
-        setParsedQuestions(result.questions);
-        initSelection(result.questions);
-        setSuccessMsg(`✨ Parsed ${result.questions.length} LaTeX questions (${result.format}) with exact KaTeX formulas preserved!`);
+        const tagged = result.questions.map(q => ({
+          ...q,
+          examStandard: q.examStandard || targetStandard,
+          questionFormat: q.questionFormat || targetFormat
+        }));
+        setParsedQuestions(tagged);
+        initSelection(tagged);
+        setSuccessMsg(`✨ Parsed ${tagged.length} LaTeX questions (${result.format}) with exact KaTeX formulas preserved!`);
       }
     } catch (err) {
       console.error('.tex upload error:', err);
@@ -374,21 +382,27 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
       // Clean leading question numbers if any remained in stem
       questionStem = questionStem.replace(/^(?:Q(?:uestion)?\s*)?\d+[.)\]:]\s*/i, '').trim();
 
-      if (questionStem && (options[0].text || options[1].text)) {
-        // Fallback placeholder text if an option was empty
-        options.forEach(o => {
-          if (!o.text) o.text = `Option ${o.label}`;
-        });
+      if (questionStem && (targetFormat === 'theory' || options[0].text || options[1].text)) {
+        if (targetFormat !== 'theory') {
+          // Fallback placeholder text if an option was empty
+          options.forEach(o => {
+            if (!o.text) o.text = `Option ${o.label}`;
+          });
+        }
 
         questionsList.push({
           id: `imp-${Date.now()}-${i}-${Math.random().toString(36).substr(2, 4)}`,
           subject: targetSubject,
           difficulty: defaultDifficulty,
+          examStandard: targetStandard,
+          questionFormat: targetFormat,
+          marks: targetFormat === 'theory' ? 10 : 1,
           topic: topic,
           passage: currentPassage,
+          diagramUrl: '',
           question: questionStem.replace(/\s+/g, ' '),
-          options,
-          correctOption,
+          options: targetFormat === 'theory' ? [] : options,
+          correctOption: targetFormat === 'theory' ? null : correctOption,
           hint,
           explanation
         });
@@ -567,6 +581,74 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
               placeholder="e.g. Algebra, Kinetics, Macroeconomics"
               className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 font-medium placeholder-slate-500"
             />
+          </div>
+        </div>
+
+        {/* Batch Exam Standard & Question Format (UTME vs WASSCE Objective/Theory) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pb-5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                Exam Standard (UTME vs WASSCE)
+              </label>
+              {parsedQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParsedQuestions(prev => prev.map(q => ({ ...q, examStandard: targetStandard })));
+                    setSuccessMsg(`Tagged all ${parsedQuestions.length} questions as ${targetStandard}.`);
+                  }}
+                  className="text-[11px] text-sky-400 hover:underline font-semibold"
+                >
+                  Apply to all ({parsedQuestions.length})
+                </button>
+              )}
+            </div>
+            <select
+              value={targetStandard}
+              onChange={(e) => {
+                const next = e.target.value;
+                setTargetStandard(next);
+                if (next === 'UTME' && targetFormat === 'theory') setTargetFormat('objective');
+              }}
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 font-medium"
+            >
+              <option value="UTME">JAMB UTME Questions</option>
+              <option value="WASSCE">WASSCE Questions</option>
+              <option value="ALL">Both UTME &amp; WASSCE</option>
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                Question Format
+              </label>
+              {parsedQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParsedQuestions(prev => prev.map(q => ({ ...q, questionFormat: targetFormat })));
+                    setSuccessMsg(`Updated all ${parsedQuestions.length} questions to ${targetFormat} format.`);
+                  }}
+                  className="text-[11px] text-sky-400 hover:underline font-semibold"
+                >
+                  Apply to all ({parsedQuestions.length})
+                </button>
+              )}
+            </div>
+            <select
+              value={targetFormat}
+              onChange={(e) => {
+                const fmt = e.target.value;
+                setTargetFormat(fmt);
+                if (fmt === 'theory') setTargetStandard('WASSCE');
+              }}
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 font-medium"
+            >
+              <option value="objective">Objective (MCQ A–D)</option>
+              <option value="theory">Theory / Essay (WASSCE)</option>
+            </select>
           </div>
         </div>
 
@@ -830,6 +912,28 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                         <option value="Advanced">Advanced</option>
                       </select>
 
+                      <label
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-sky-300 cursor-pointer inline-flex items-center gap-1 transition"
+                        title="Upload a diagram image for this question"
+                      >
+                        <ImageIcon size={12} />
+                        <span>{q.diagramUrl ? 'Diagram ✓' : 'Add Diagram'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            try {
+                              const dataUrl = await readDiagramFileAsDataUrl(f);
+                              handleUpdateQuestion(idx, 'diagramUrl', dataUrl);
+                            } catch {}
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+
                       <button
                         onClick={() => setEditingIndex(isEditing ? null : idx)}
                         className="p-1 text-slate-400 hover:text-white rounded"
@@ -850,6 +954,18 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
 
                   {/* Body */}
                   <div className="pt-3 space-y-3">
+                    {q.diagramUrl && (
+                      <div className="flex items-start gap-3 p-2.5 rounded-xl bg-slate-900 border border-slate-800">
+                        <img src={q.diagramUrl} alt="Question diagram" className="max-h-32 rounded bg-white p-1 object-contain" />
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQuestion(idx, 'diagramUrl', '')}
+                          className="text-[11px] text-rose-400 hover:text-rose-300 font-semibold"
+                        >
+                          Remove Diagram
+                        </button>
+                      </div>
+                    )}
                     {isEditing ? (
                       <div className="space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

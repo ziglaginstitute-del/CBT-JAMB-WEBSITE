@@ -207,6 +207,12 @@ export default function GoogleExamAuthModal({
         resultsReleased: true // Results will be shown immediately!
       });
 
+      if (onStudentLogin) {
+        onStudentLogin(newCand);
+        onClose();
+        return;
+      }
+
       setActiveCandidate(newCand);
       setStep('briefing');
       setCountdown(6);

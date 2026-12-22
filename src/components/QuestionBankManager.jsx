@@ -3,7 +3,7 @@ import {
   Plus, Search, Filter, BookOpen, Trash2, Edit3, 
   FileUp, CheckCircle2, AlertCircle, X, Check, 
   Sparkles, Layers, Award, ChevronDown, ChevronUp, Copy,
-  Usb, HardDrive, Lock, Unlock, Monitor, Download, Upload, ShieldAlert
+  Usb, HardDrive, Lock, Unlock, Monitor, Download, Upload, ShieldAlert, Image as ImageIcon
 } from 'lucide-react';
 import { DIFFICULTIES } from '../data/questions';
 import { 
@@ -13,6 +13,7 @@ import {
   getAllSubjects 
 } from '../utils/storage';
 import { autoFormatLatexString } from '../utils/latexHelper';
+import { readDiagramFileAsDataUrl } from '../utils/imageHelper';
 import LatexEditorToolbar from './LatexEditorToolbar';
 import PDFQuestionUploader from './PDFQuestionUploader';
 import MathText from './MathText';
@@ -23,6 +24,8 @@ export default function QuestionBankManager() {
   const [allSubjects, setAllSubjects] = useState(() => getAllSubjects());
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState('all');
   const [selectedDiffFilter, setSelectedDiffFilter] = useState('All');
+  const [selectedStandardFilter, setSelectedStandardFilter] = useState('All'); // 'All' | 'UTME' | 'WASSCE'
+  const [selectedFormatFilter, setSelectedFormatFilter] = useState('All'); // 'All' | 'objective' | 'theory'
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
   const [isImporterOpen, setIsImporterOpen] = useState(false);
@@ -96,6 +99,10 @@ export default function QuestionBankManager() {
   const [formCorrectKey, setFormCorrectKey] = useState('A');
   const [formHint, setFormHint] = useState('');
   const [formExplanation, setFormExplanation] = useState('');
+  const [formExamStandard, setFormExamStandard] = useState('UTME'); // 'UTME' | 'WASSCE' | 'ALL'
+  const [formQuestionFormat, setFormQuestionFormat] = useState('objective'); // 'objective' | 'theory'
+  const [formMarks, setFormMarks] = useState(10);
+  const [formDiagramUrl, setFormDiagramUrl] = useState('');
   const [formError, setFormError] = useState('');
 
   // Load question bank on mount
@@ -132,6 +139,10 @@ export default function QuestionBankManager() {
     setFormCorrectKey('A');
     setFormHint('');
     setFormExplanation('');
+    setFormExamStandard('UTME');
+    setFormQuestionFormat('objective');
+    setFormMarks(10);
+    setFormDiagramUrl('');
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -151,8 +162,25 @@ export default function QuestionBankManager() {
     setFormCorrectKey(q.correctOption || 'A');
     setFormHint(q.hint || '');
     setFormExplanation(q.explanation || '');
+    setFormExamStandard(q.examStandard || 'UTME');
+    setFormQuestionFormat(q.questionFormat || 'objective');
+    setFormMarks(q.marks || 10);
+    setFormDiagramUrl(q.diagramUrl || q.imageUrl || '');
     setFormError('');
     setIsCreatorOpen(true);
+  };
+
+  const handleDiagramUpload = async (e) => {
+    const imgFile = e.target.files?.[0];
+    if (!imgFile) return;
+    try {
+      const dataUrl = await readDiagramFileAsDataUrl(imgFile);
+      setFormDiagramUrl(dataUrl);
+    } catch (err) {
+      setFormError('Could not load diagram image: ' + err.message);
+    } finally {
+      e.target.value = '';
+    }
   };
 
   const handleSaveQuestion = (e) => {
@@ -161,24 +189,30 @@ export default function QuestionBankManager() {
       setFormError('Please enter the question text.');
       return;
     }
-    if (!formOptA.trim() || !formOptB.trim()) {
-      setFormError('Options A and B are mandatory.');
+    if (formQuestionFormat === 'objective' && (!formOptA.trim() || !formOptB.trim())) {
+      setFormError('Options A and B are mandatory for Objective (MCQ) questions.');
       return;
     }
 
     const payload = {
       subject: formSubject,
       difficulty: formDifficulty,
+      examStandard: formExamStandard,
+      questionFormat: formQuestionFormat,
+      marks: formQuestionFormat === 'theory' ? (Number(formMarks) || 10) : 1,
       topic: formTopic.trim(),
       passage: formPassage.trim(),
+      diagramUrl: formDiagramUrl || '',
       question: formQuestion.trim(),
-      options: [
-        { label: 'A', text: formOptA.trim() },
-        { label: 'B', text: formOptB.trim() },
-        { label: 'C', text: formOptC.trim() || 'Option C' },
-        { label: 'D', text: formOptD.trim() || 'Option D' },
-      ],
-      correctOption: formCorrectKey,
+      options: formQuestionFormat === 'theory'
+        ? []
+        : [
+            { label: 'A', text: formOptA.trim() },
+            { label: 'B', text: formOptB.trim() },
+            { label: 'C', text: formOptC.trim() || 'Option C' },
+            { label: 'D', text: formOptD.trim() || 'Option D' },
+          ],
+      correctOption: formQuestionFormat === 'theory' ? null : formCorrectKey,
       hint: formHint.trim(),
       explanation: formExplanation.trim() || 'Official PrepCBT explanation.'
     };
@@ -246,14 +280,18 @@ export default function QuestionBankManager() {
     return allQuestions.filter(q => {
       const matchSubject = selectedSubjectFilter === 'all' || q.subject === selectedSubjectFilter;
       const matchDiff = selectedDiffFilter === 'All' || q.difficulty === selectedDiffFilter;
+      const qStd = q.examStandard || 'ALL';
+      const matchStandard = selectedStandardFilter === 'All' || qStd === selectedStandardFilter || qStd === 'ALL';
+      const qFmt = q.questionFormat || 'objective';
+      const matchFormat = selectedFormatFilter === 'All' || qFmt === selectedFormatFilter;
       const matchQuery = !searchQuery.trim() || 
         q.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
         q.explanation?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         q.topic?.toLowerCase().includes(searchQuery.toLowerCase());
 
-      return matchSubject && matchDiff && matchQuery;
+      return matchSubject && matchDiff && matchStandard && matchFormat && matchQuery;
     });
-  }, [allQuestions, selectedSubjectFilter, selectedDiffFilter, searchQuery]);
+  }, [allQuestions, selectedSubjectFilter, selectedDiffFilter, selectedStandardFilter, selectedFormatFilter, searchQuery]);
 
   // Statistics
   const totalQuestions = allQuestions.length;
@@ -447,7 +485,7 @@ export default function QuestionBankManager() {
           </div>
 
           {/* Difficulty Filter */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-400 font-medium shrink-0">Difficulty:</span>
             <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
               {DIFFICULTIES.map(diff => (
@@ -464,6 +502,49 @@ export default function QuestionBankManager() {
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+
+        {/* Standard (UTME / WASSCE) & Format (Objective / Theory) Filters */}
+        <div className="flex flex-wrap items-center gap-4 pt-2 border-t border-slate-800/80 text-xs">
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400 font-medium">Exam Standard:</span>
+            {['All', 'UTME', 'WASSCE'].map(std => (
+              <button
+                key={std}
+                type="button"
+                onClick={() => setSelectedStandardFilter(std)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                  selectedStandardFilter === std
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                {std === 'All' ? 'All Standards' : std}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400 font-medium">Format:</span>
+            {[
+              { id: 'All', label: 'All Formats' },
+              { id: 'objective', label: 'Objective (MCQ)' },
+              { id: 'theory', label: 'Theory / Essay' }
+            ].map(fmt => (
+              <button
+                key={fmt.id}
+                type="button"
+                onClick={() => setSelectedFormatFilter(fmt.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                  selectedFormatFilter === fmt.id
+                    ? 'bg-amber-600 text-white'
+                    : 'bg-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                {fmt.label}
+              </button>
+            ))}
           </div>
         </div>
 
@@ -594,6 +675,20 @@ export default function QuestionBankManager() {
                       {subObj.name}
                     </span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                      (q.examStandard || 'ALL') === 'WASSCE'
+                        ? 'bg-purple-500/15 text-purple-300 border border-purple-500/30'
+                        : (q.examStandard || 'ALL') === 'UTME'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-slate-800 text-slate-300 border border-slate-700'
+                    }`}>
+                      {q.examStandard === 'WASSCE' ? 'WASSCE' : q.examStandard === 'UTME' ? 'UTME' : 'UTME & WASSCE'}
+                    </span>
+                    {q.questionFormat === 'theory' && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                        Theory ({q.marks || 10} Marks)
+                      </span>
+                    )}
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                       q.difficulty === 'Beginner'
                         ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                         : q.difficulty === 'Advanced'
@@ -708,6 +803,109 @@ export default function QuestionBankManager() {
                 </div>
               </div>
 
+              {/* Row 1b: Exam Standard & Question Format */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-slate-950/60 border border-slate-800">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                    Exam Standard
+                  </label>
+                  <select
+                    value={formExamStandard}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setFormExamStandard(next);
+                      if (next === 'UTME' && formQuestionFormat === 'theory') {
+                        setFormQuestionFormat('objective');
+                      }
+                    }}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
+                  >
+                    <option value="UTME">JAMB UTME Only</option>
+                    <option value="WASSCE">WASSCE Only</option>
+                    <option value="ALL">Both UTME &amp; WASSCE</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                    Question Format
+                  </label>
+                  <select
+                    value={formQuestionFormat}
+                    onChange={(e) => {
+                      const fmt = e.target.value;
+                      setFormQuestionFormat(fmt);
+                      if (fmt === 'theory') setFormExamStandard('WASSCE');
+                    }}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
+                  >
+                    <option value="objective">Objective (MCQ A–D)</option>
+                    <option value="theory">Theory / Essay (WASSCE)</option>
+                  </select>
+                </div>
+
+                {formQuestionFormat === 'theory' && (
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                      Theory Marks
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="50"
+                      value={formMarks}
+                      onChange={(e) => setFormMarks(e.target.value)}
+                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-amber-300 font-mono font-bold"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Optional Question Diagram Upload */}
+              <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                    <ImageIcon size={14} className="text-sky-400" />
+                    <span>Question Diagram / Figure (Optional)</span>
+                  </label>
+                  {formDiagramUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setFormDiagramUrl('')}
+                      className="text-xs text-rose-400 hover:text-rose-300 font-semibold"
+                    >
+                      Remove Diagram
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-sky-300 cursor-pointer inline-flex items-center gap-2 transition">
+                    <Upload size={14} />
+                    <span>{formDiagramUrl ? 'Replace Diagram Image' : 'Upload Diagram (PNG/JPG/SVG)'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleDiagramUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <span className="text-[11px] text-slate-400">
+                    For circuits, geometry, graphs, biology diagrams, etc.
+                  </span>
+                </div>
+
+                {formDiagramUrl && (
+                  <div className="mt-2 p-2 bg-white rounded-xl border border-slate-700 inline-block max-w-full">
+                    <img
+                      src={formDiagramUrl}
+                      alt="Question diagram preview"
+                      className="max-h-48 object-contain rounded"
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Optional Passage */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
@@ -758,96 +956,102 @@ export default function QuestionBankManager() {
                 />
               </div>
 
-              {/* Options A, B, C, D */}
-              <div className="space-y-3">
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Multiple Choice Options
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">A</span>
-                    <input
-                      type="text"
-                      value={formOptA}
-                      onChange={(e) => setFormOptA(e.target.value)}
-                      placeholder="Option A text"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                      required
-                    />
+              {/* Options A, B, C, D (Only for Objective MCQ) */}
+              {formQuestionFormat !== 'theory' && (
+                <>
+                  <div className="space-y-3">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                      Multiple Choice Options
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">A</span>
+                        <input
+                          type="text"
+                          value={formOptA}
+                          onChange={(e) => setFormOptA(e.target.value)}
+                          placeholder="Option A text"
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                          required={formQuestionFormat !== 'theory'}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">B</span>
+                        <input
+                          type="text"
+                          value={formOptB}
+                          onChange={(e) => setFormOptB(e.target.value)}
+                          placeholder="Option B text"
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                          required={formQuestionFormat !== 'theory'}
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">C</span>
+                        <input
+                          type="text"
+                          value={formOptC}
+                          onChange={(e) => setFormOptC(e.target.value)}
+                          placeholder="Option C text"
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">D</span>
+                        <input
+                          type="text"
+                          value={formOptD}
+                          onChange={(e) => setFormOptD(e.target.value)}
+                          placeholder="Option D text"
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                        />
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">B</span>
-                    <input
-                      type="text"
-                      value={formOptB}
-                      onChange={(e) => setFormOptB(e.target.value)}
-                      placeholder="Option B text"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                      required
-                    />
+                  {/* Correct Key and Hint */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                        Correct Option Key
+                      </label>
+                      <select
+                        value={formCorrectKey}
+                        onChange={(e) => setFormCorrectKey(e.target.value)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-emerald-400 font-bold"
+                      >
+                        <option value="A">Option A</option>
+                        <option value="B">Option B</option>
+                        <option value="C">Option C</option>
+                        <option value="D">Option D</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                        Exam Hint (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={formHint}
+                        onChange={(e) => setFormHint(e.target.value)}
+                        placeholder="e.g. Formula: P = V × I"
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
+                      />
+                    </div>
                   </div>
+                </>
+              )}
 
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">C</span>
-                    <input
-                      type="text"
-                      value={formOptC}
-                      onChange={(e) => setFormOptC(e.target.value)}
-                      placeholder="Option C text"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                    />
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="w-7 h-7 rounded-lg bg-sky-500/20 text-sky-400 font-mono font-bold flex items-center justify-center shrink-0">D</span>
-                    <input
-                      type="text"
-                      value={formOptD}
-                      onChange={(e) => setFormOptD(e.target.value)}
-                      placeholder="Option D text"
-                      className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Correct Key and Hint */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                    Correct Option Key
-                  </label>
-                  <select
-                    value={formCorrectKey}
-                    onChange={(e) => setFormCorrectKey(e.target.value)}
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-emerald-400 font-bold"
-                  >
-                    <option value="A">Option A</option>
-                    <option value="B">Option B</option>
-                    <option value="C">Option C</option>
-                    <option value="D">Option D</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                    Exam Hint (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={formHint}
-                    onChange={(e) => setFormHint(e.target.value)}
-                    placeholder="e.g. Formula: P = V × I"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white"
-                  />
-                </div>
-              </div>
-
-              {/* Explanation */}
+              {/* Explanation / Theory Marking Guide */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Teacher Explanation & Step-by-Step Solution
+                  {formQuestionFormat === 'theory'
+                    ? 'Model Answer & Marking Scheme (WASSCE Theory)'
+                    : 'Teacher Explanation & Step-by-Step Solution'}
                 </label>
                 <textarea
                   rows={2}

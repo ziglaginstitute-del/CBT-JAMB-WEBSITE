@@ -55,10 +55,12 @@ export default function Question({
   }
 
   // Fallbacks
+  const isTheory = question.questionFormat === 'theory';
+  const diagramSrc = question.diagramUrl || question.imageUrl || '';
   const options = question.options || [];
   const correctOption = question.correctOption;
   const activeSelection = mode === 'review' ? studentAnswer : selectedOption;
-  const isCorrectReview = studentAnswer === correctOption;
+  const isCorrectReview = !isTheory && studentAnswer === correctOption;
   const isSkippedReview = mode === 'review' && !studentAnswer;
 
   return (
@@ -132,7 +134,11 @@ export default function Question({
 
           {mode === 'review' && (
             <div>
-              {isCorrectReview ? (
+              {isTheory ? (
+                <span className="px-2.5 py-1 rounded-md font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30 text-xs">
+                  WASSCE Theory ({question.marks || 10} Marks)
+                </span>
+              ) : isCorrectReview ? (
                 <span className="px-2.5 py-1 rounded-md font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-xs flex items-center gap-1">
                   <CheckCircle2 size={13} />
                   <span>Correct (+1)</span>
@@ -176,7 +182,49 @@ export default function Question({
         <MathText text={question.question} />
       </div>
 
-      {/* 5. Options List (LaTeX Supported) */}
+      {/* 4b. Question Diagram / Figure (If Attached) */}
+      {diagramSrc && (
+        <div className="p-3 bg-white rounded-2xl border border-slate-700/80 inline-block max-w-full shadow-md">
+          <img
+            src={diagramSrc}
+            alt="Question figure or diagram"
+            className="max-h-72 w-auto object-contain rounded-lg mx-auto"
+          />
+        </div>
+      )}
+
+      {/* 5. Theory Response Box OR Objective Options List */}
+      {isTheory ? (
+        <div className="space-y-3 pt-1">
+          {mode === 'exam' || mode === 'practice' ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold uppercase tracking-wider text-amber-400">
+                  Your Theory / Essay Response ({question.marks || 10} Marks)
+                </span>
+                <span className="text-slate-400 text-[11px]">Show clear steps, formulas, or explanations</span>
+              </div>
+              <textarea
+                rows={6}
+                disabled={disabled || (mode === 'practice' && isAnswerChecked)}
+                value={typeof activeSelection === 'string' ? activeSelection : ''}
+                onChange={(e) => onSelectOption && onSelectOption(e.target.value)}
+                placeholder="Type your full theory answer and workings here..."
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl p-4 text-sm text-white focus:outline-none focus:border-amber-500 leading-relaxed select-text"
+              />
+            </div>
+          ) : mode === 'review' ? (
+            <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-1.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
+                Your Submitted Response:
+              </span>
+              <p className="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">
+                {studentAnswer ? studentAnswer : <span className="italic text-slate-500">No response typed.</span>}
+              </p>
+            </div>
+          ) : null}
+        </div>
+      ) : (
       <div className="space-y-3 pt-1">
         {options.map((opt) => {
           const isSelected = activeSelection === opt.label;
@@ -266,6 +314,7 @@ export default function Question({
           );
         })}
       </div>
+      )}
 
       {/* 6. Step-by-Step Solution & Official Explanation (LaTeX Supported) */}
       {((mode === 'practice' && isAnswerChecked) || (mode === 'review') || showExplanationByDefault) && question.explanation && (
@@ -273,9 +322,9 @@ export default function Question({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-400">
               <Sparkles size={16} />
-              <span>Official Solution & Explanation</span>
+              <span>{isTheory ? 'Model Answer & Marking Scheme' : 'Official Solution & Explanation'}</span>
             </div>
-            {correctOption && (
+            {!isTheory && correctOption && (
               <span className="text-xs text-slate-300">
                 Correct Option: <strong className="text-emerald-400 font-mono font-bold text-sm">[{correctOption}]</strong>
               </span>

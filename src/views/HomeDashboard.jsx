@@ -69,13 +69,11 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
       return;
     }
 
-    // If onStudentLogin is available and candidate already completed an exam or has no batch lock,
-    // immediately log them into their personal Student Dashboard to take more exams and track progress!
+    // Always route authenticated students (old or new) to their personal Student Dashboard first!
+    // From their dashboard, they can choose to take a regular exam, untimed practice, or scheduled mock.
     if (onStudentLogin) {
-      if (candidate.status === 'Completed' || (!candidate.scheduledExamId && candidate.isSelfRegistered)) {
-        onStudentLogin(candidate);
-        return;
-      }
+      onStudentLogin(candidate);
+      return;
     }
 
     // Check if candidate already completed their CBT examination
