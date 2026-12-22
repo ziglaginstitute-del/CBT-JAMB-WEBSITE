@@ -160,28 +160,6 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
             </button>
           </div>
 
-          {/* Light / Dark Mode Switch */}
-          {onToggleTheme && (
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition shadow-sm"
-              title={theme === 'dark' ? 'Switch Admin Console to Light Mode' : 'Switch Admin Console to Dark Mode'}
-            >
-              {theme === 'dark' ? (
-                <>
-                  <Sun size={15} className="text-amber-400" />
-                  <span>Light Mode</span>
-                </>
-              ) : (
-                <>
-                  <Moon size={15} className="text-sky-600" />
-                  <span>Dark Mode</span>
-                </>
-              )}
-            </button>
-          )}
-
           <button
             type="button"
             onClick={handleExportFlashDrive}

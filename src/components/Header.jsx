@@ -19,32 +19,6 @@ export default function Header({
 }) {
   return (
     <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 shadow-md">
-      {/* High-Security Admin Active Banner */}
-      {isAdminAuthenticated && (
-        <div className="bg-gradient-to-r from-amber-500/20 via-sky-500/20 to-amber-500/20 border-b border-amber-500/30 px-4 py-1.5 text-xs text-amber-200">
-          <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
-              </span>
-              <span className="font-mono font-bold tracking-wider text-amber-300 uppercase text-[11px] sm:text-xs">
-                [ADMINISTRATOR SESSION ACTIVE — PRIVILEGED ACCESS GRANTED]
-              </span>
-            </div>
-
-            <button
-              onClick={onLockAdminSession}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-rose-500 hover:text-white border border-amber-500/40 hover:border-rose-500 text-amber-300 font-bold text-[11px] transition shadow-sm"
-              title="Immediately lock the admin portal and return to public candidate view"
-            >
-              <Lock size={12} />
-              <span>LOCK / EXIT ADMIN SESSION</span>
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Main Top Navigation */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
@@ -226,20 +200,6 @@ export default function Header({
                 >
                   <Calendar size={16} />
                   <span className="hidden lg:inline">Mocks Scheduler</span>
-                </button>
-
-                {/* Preview Candidate Portal */}
-                <button
-                  onClick={() => setActiveTab('login')}
-                  className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all ${
-                    activeTab === 'login'
-                      ? 'bg-sky-500/20 text-sky-400 border border-sky-500/40'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-                  }`}
-                  title="Preview Candidate CBT Login Portal"
-                >
-                  <Key size={14} />
-                  <span>Student View</span>
                 </button>
 
                 {/* Theme Toggle (Light / Dark Mode) */}

@@ -256,6 +256,22 @@ export const deleteCandidateRecord = async (id) => {
 // Table: 'questions'
 // ============================================================================
 
+const packOptionsWithMeta = (q) => {
+  const cleanOptions = Array.isArray(q.options) ? q.options.filter(o => !o?.__meta) : [];
+  const hasMeta = Boolean(q.diagramUrl || q.imageUrl || q.examStandard || q.questionFormat || q.marks);
+  if (!hasMeta) return cleanOptions;
+  return [
+    ...cleanOptions,
+    {
+      __meta: true,
+      diagramUrl: q.diagramUrl || q.imageUrl || '',
+      examStandard: q.examStandard || 'ALL',
+      questionFormat: q.questionFormat || 'objective',
+      marks: q.marks || 1
+    }
+  ];
+};
+
 /**
  * Load all questions from Supabase grouped into subjects
  */
@@ -278,6 +294,10 @@ export const fetchQuestions = async () => {
     data.forEach(row => {
       const sub = (row.subject || 'english').toLowerCase();
       if (!bank[sub]) bank[sub] = [];
+      const rawOpts = Array.isArray(row.options) ? row.options : [];
+      const metaEntry = rawOpts.find(o => o && o.__meta);
+      const cleanOpts = rawOpts.filter(o => !o?.__meta);
+
       bank[sub].push({
         id: row.id,
         subject: row.subject,
@@ -285,11 +305,15 @@ export const fetchQuestions = async () => {
         difficulty: row.difficulty,
         question: row.question_text,
         passage: row.passage,
-        options: row.options || [],
+        options: cleanOpts,
         correctOption: row.correct_option,
         hint: row.hint,
         explanation: row.explanation,
-        year: row.year
+        year: row.year,
+        diagramUrl: row.diagram_url || metaEntry?.diagramUrl || '',
+        examStandard: row.exam_standard || metaEntry?.examStandard || 'ALL',
+        questionFormat: row.question_format || metaEntry?.questionFormat || 'objective',
+        marks: row.marks || metaEntry?.marks || 1
       });
     });
 
@@ -312,7 +336,7 @@ export const createQuestion = async (q) => {
       difficulty: q.difficulty || 'Intermediate',
       question_text: q.question,
       passage: q.passage || null,
-      options: q.options || [],
+      options: packOptionsWithMeta(q),
       correct_option: q.correctOption,
       hint: q.hint || null,
       explanation: q.explanation || null,
@@ -347,7 +371,9 @@ export const updateQuestionRecord = async (id, fields) => {
     if (fields.difficulty !== undefined) updates.difficulty = fields.difficulty;
     if (fields.question !== undefined) updates.question_text = fields.question;
     if (fields.passage !== undefined) updates.passage = fields.passage;
-    if (fields.options !== undefined) updates.options = fields.options;
+    if (fields.options !== undefined || fields.diagramUrl !== undefined || fields.examStandard !== undefined || fields.questionFormat !== undefined || fields.marks !== undefined) {
+      updates.options = packOptionsWithMeta(fields);
+    }
     if (fields.correctOption !== undefined) updates.correct_option = fields.correctOption;
     if (fields.hint !== undefined) updates.hint = fields.hint;
     if (fields.explanation !== undefined) updates.explanation = fields.explanation;

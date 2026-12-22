@@ -434,10 +434,42 @@ export const syncFromSupabase = async () => {
       }
     }
 
-    // 2. Sync Questions
+    // 2. Sync Questions safely (preserve diagramUrl, examStandard, questionFormat, marks)
     const remoteQuestions = await fetchQuestions();
     if (remoteQuestions && Object.keys(remoteQuestions).length > 0) {
-      saveQuestionBank(remoteQuestions);
+      const localQuestions = getQuestionBank();
+      const localById = new Map();
+      Object.values(localQuestions).flat().forEach(lq => {
+        if (lq?.id) localById.set(lq.id, lq);
+      });
+
+      const mergedBank = {};
+      Object.entries(remoteQuestions).forEach(([sub, list]) => {
+        mergedBank[sub] = (list || []).map(rq => {
+          const lq = localById.get(rq.id);
+          if (!lq) return rq;
+          return {
+            ...rq,
+            diagramUrl: rq.diagramUrl || lq.diagramUrl || '',
+            examStandard: rq.examStandard && rq.examStandard !== 'ALL' ? rq.examStandard : (lq.examStandard || rq.examStandard || 'ALL'),
+            questionFormat: rq.questionFormat && rq.questionFormat !== 'objective' ? rq.questionFormat : (lq.questionFormat || rq.questionFormat || 'objective'),
+            marks: rq.marks || lq.marks || 1
+          };
+        });
+      });
+
+      // Keep any locally added questions not yet in remote
+      Object.entries(localQuestions).forEach(([sub, list]) => {
+        if (!mergedBank[sub]) mergedBank[sub] = [];
+        const remoteIds = new Set(mergedBank[sub].map(q => q.id));
+        (list || []).forEach(lq => {
+          if (lq?.id && !remoteIds.has(lq.id)) {
+            mergedBank[sub].push(lq);
+          }
+        });
+      });
+
+      saveQuestionBank(mergedBank);
     }
 
     // 3. Sync Scheduled Exams safely by merging
@@ -566,9 +598,9 @@ export const updateQuestion = (id, updatedFields) => {
   }
   if (found) {
     saveQuestionBank(bank);
-    // Sync to Supabase in real-time
+    // Sync to Supabase in real-time (send full targetQ so diagramUrl & metadata stay intact)
     if (targetQ) {
-      updateQuestionRecord(id, updatedFields).catch(e => console.warn('Supabase question update error', e));
+      updateQuestionRecord(id, targetQ).catch(e => console.warn('Supabase question update error', e));
     }
   }
   return found;

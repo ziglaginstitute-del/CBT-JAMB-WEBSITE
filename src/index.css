@@ -122,48 +122,25 @@ html.theme-light ::-webkit-scrollbar-thumb {
   background: #94a3b8;
 }
 
-/* Canvas & Nested Surface Hierarchy */
-html.theme-light .bg-slate-950,
-html.theme-light .bg-slate-950\/95,
-html.theme-light .bg-slate-950\/90,
-html.theme-light .bg-slate-950\/85,
-html.theme-light .bg-slate-950\/80,
-html.theme-light .bg-slate-950\/70,
-html.theme-light .bg-slate-950\/60,
-html.theme-light .bg-slate-950\/50,
-html.theme-light .bg-slate-950\/40 {
+/* Canvas & Nested Surface Hierarchy (covers all opacity variants like /70, /30, etc.) */
+html.theme-light [class*="bg-slate-950"] {
   background-color: #f1f5f9 !important;
 }
 
-html.theme-light .bg-slate-900,
-html.theme-light .bg-slate-900\/95,
-html.theme-light .bg-slate-900\/90,
-html.theme-light .bg-slate-900\/80,
-html.theme-light .bg-slate-900\/70,
-html.theme-light .bg-slate-900\/60,
-html.theme-light .bg-slate-900\/50,
+html.theme-light [class*="bg-slate-900"],
 html.theme-light .bg-slate-850 {
   background-color: #ffffff !important;
 }
 
-/* Secondary interactive surfaces (tabs, pills, table headers, neutral buttons) */
-html.theme-light .bg-slate-800,
-html.theme-light .bg-slate-800\/90,
-html.theme-light .bg-slate-800\/80,
-html.theme-light .bg-slate-800\/60,
-html.theme-light .bg-slate-800\/50,
-html.theme-light .bg-slate-800\/40 {
-  background-color: #e2e8f0 !important;
+/* Secondary interactive surfaces (tabs, pills, table headers, candidate cards, neutral buttons) */
+html.theme-light [class*="bg-slate-800"],
+html.theme-light [class*="bg-slate-700"] {
+  background-color: #f8fafc !important;
 }
 
-html.theme-light .hover\:bg-slate-800:hover,
-html.theme-light .hover\:bg-slate-800\/60:hover,
-html.theme-light .hover\:bg-slate-800\/50:hover,
-html.theme-light .hover\:bg-slate-800\/40:hover,
-html.theme-light .hover\:bg-slate-700:hover,
-html.theme-light .hover\:bg-slate-700\/80:hover,
-html.theme-light .hover\:bg-slate-700\/60:hover {
-  background-color: #cbd5e1 !important;
+html.theme-light [class*="hover:bg-slate-800"]:hover,
+html.theme-light [class*="hover:bg-slate-700"]:hover {
+  background-color: #e2e8f0 !important;
 }
 
 /* Tinted dark surfaces -> soft academic pastel cards */
@@ -191,19 +168,14 @@ html.theme-light [class*="from-slate-900"] {
 }
 
 /* Borders & Dividers */
-html.theme-light .border-slate-900,
-html.theme-light .border-slate-800,
-html.theme-light .border-slate-800\/80,
-html.theme-light .border-slate-800\/60,
-html.theme-light .border-slate-700,
-html.theme-light .border-slate-700\/90,
-html.theme-light .border-slate-700\/80,
-html.theme-light .border-slate-700\/70,
-html.theme-light .border-slate-700\/60,
-html.theme-light .border-slate-600 {
+html.theme-light [class*="border-slate-900"],
+html.theme-light [class*="border-slate-800"],
+html.theme-light [class*="border-slate-700"],
+html.theme-light [class*="border-slate-600"] {
   border-color: #cbd5e1 !important;
 }
-html.theme-light [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]) {
+html.theme-light [class*="divide-slate-800"] > :not([hidden]) ~ :not([hidden]),
+html.theme-light [class*="divide-slate-700"] > :not([hidden]) ~ :not([hidden]) {
   border-color: #e2e8f0 !important;
 }
 
