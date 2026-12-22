@@ -378,20 +378,60 @@ export const toggleCandidateResultsReleased = (candidateId) => {
 // ============================================================================
 export const syncFromSupabase = async () => {
   try {
-    // 1. Sync Candidates safely by merging
+    // 1. Sync Candidates safely by merging (preserve full multi-attempt examHistory)
     const remoteCandidates = await fetchCandidates();
     if (remoteCandidates && remoteCandidates.length > 0) {
       const localCandidates = getCandidates();
+      const localMap = new Map(localCandidates.map(c => [c.id, c]));
       const candidateMap = new Map();
-      // Add remote candidates
-      remoteCandidates.forEach(c => candidateMap.set(c.id, c));
-      // Keep any local candidate that isn't on remote yet (e.g. pending sync)
+
+      const mergeHistory = (localHist = [], remoteHist = []) => {
+        const seen = new Set();
+        const combined = [];
+        [...localHist, ...remoteHist].forEach(att => {
+          if (!att) return;
+          const key = att.id || att.submittedAt;
+          if (key && seen.has(key)) return;
+          if (key) seen.add(key);
+          combined.push(att);
+        });
+        return combined.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
+      };
+
+      // Merge remote candidates with any local history
+      remoteCandidates.forEach(remote => {
+        const local = localMap.get(remote.id);
+        if (local) {
+          const localHist = Array.isArray(local.examHistory) && local.examHistory.length > 0
+            ? local.examHistory
+            : (local.examResult?.submittedAt ? [local.examResult] : []);
+          const remoteHist = Array.isArray(remote.examHistory) && remote.examHistory.length > 0
+            ? remote.examHistory
+            : (remote.examResult?.submittedAt ? [remote.examResult] : []);
+          const mergedHistory = mergeHistory(localHist, remoteHist);
+          candidateMap.set(remote.id, {
+            ...remote,
+            examHistory: mergedHistory,
+            examResult: mergedHistory[0] || remote.examResult || local.examResult
+          });
+        } else {
+          candidateMap.set(remote.id, remote);
+        }
+      });
+
+      // Keep any local candidate that isn't on remote yet
       localCandidates.forEach(c => {
         if (!candidateMap.has(c.id)) {
           candidateMap.set(c.id, c);
         }
       });
       saveCandidates(Array.from(candidateMap.values()));
+
+      // Refresh active student session if logged in
+      const activeSess = getActiveStudentSession();
+      if (activeSess && candidateMap.has(activeSess.id)) {
+        setActiveStudentSession(candidateMap.get(activeSess.id));
+      }
     }
 
     // 2. Sync Questions
@@ -692,6 +732,78 @@ export const addScheduledExam = (exam) => {
   return newExam;
 };
 
+export const updateScheduledExam = (id, updates) => {
+  const exams = getScheduledExams();
+  const idx = exams.findIndex(e => e.id === id);
+  if (idx === -1) return null;
+
+  const updated = {
+    ...exams[idx],
+    ...updates,
+    updatedAt: new Date().toISOString()
+  };
+  exams[idx] = updated;
+  saveScheduledExams(exams);
+
+  updateScheduledExamRecord(id, updates).catch(e =>
+    console.warn('Supabase scheduled exam update error', e)
+  );
+
+  return updated;
+};
+
+/**
+ * Resolve fresh, up-to-date questions from the Question Bank for a scheduled mock
+ * so any additions, edits, or replacements in the Question Bank are reflected immediately.
+ */
+export const resolveLiveScheduledExamQuestions = (exam) => {
+  if (!exam) return {};
+  const bank = getQuestionBank();
+  const subjectIds = exam.subjectIds || Object.keys(exam.questionsBySubject || {});
+  const strategy = exam.selectionStrategy || 'jamb_standard';
+  const storedBySub = exam.questionsBySubject || {};
+  const counts = exam.questionCounts || {};
+  const selectedTopics = exam.selectedTopics || {};
+  const resolved = {};
+
+  subjectIds.forEach(subId => {
+    const livePool = bank[subId] || [];
+
+    if (strategy === 'manual_pick') {
+      const picked = storedBySub[subId] || [];
+      if (picked.length > 0 && livePool.length > 0) {
+        const liveById = new Map(livePool.map(q => [q.id, q]));
+        resolved[subId] = picked.map(oldQ => liveById.get(oldQ.id) || oldQ);
+      } else {
+        resolved[subId] = picked;
+      }
+      return;
+    }
+
+    if (livePool.length === 0) {
+      resolved[subId] = storedBySub[subId] || [];
+      return;
+    }
+
+    let pool = [...livePool];
+    const topicsForSub = selectedTopics[subId];
+    if (strategy === 'topic_filter' && Array.isArray(topicsForSub) && topicsForSub.length > 0) {
+      const filtered = pool.filter(q => q.topic && topicsForSub.includes(q.topic));
+      if (filtered.length > 0) pool = filtered;
+    }
+
+    if (strategy === 'all') {
+      resolved[subId] = pool;
+      return;
+    }
+
+    const targetCount = Number(counts[subId]) || (subId === 'english' ? 60 : (counts.defaultOther || 40));
+    resolved[subId] = pool.slice(0, targetCount);
+  });
+
+  return resolved;
+};
+
 export const deleteScheduledExam = (id) => {
   const exams = getScheduledExams();
   const filtered = exams.filter(e => e.id !== id);
@@ -802,7 +914,8 @@ export const approveScheduledExamResults = (examId, targetCandidateRegOrId = nul
       };
       updateCandidateRecord(c.id, {
         resultsReleased: true,
-        examResult
+        examResult,
+        examHistory: history
       }).catch(e => console.warn('Supabase candidate approval sync error', e));
 
       // Update active session if currently signed in
@@ -820,6 +933,37 @@ export const approveScheduledExamResults = (examId, targetCandidateRegOrId = nul
   }
 
   return approvedCount;
+};
+
+/**
+ * Compute a student's own rank within a scheduled mock (returns only rank & total count)
+ */
+export const getStudentScheduledRank = (scheduledExamId, candidateReg, candidateRecordId = null) => {
+  if (!scheduledExamId) return null;
+  const exams = getScheduledExams();
+  const exam = exams.find(e => e.id === scheduledExamId);
+  if (!exam || !Array.isArray(exam.submissions) || exam.submissions.length === 0) return null;
+
+  const ranked = [...exam.submissions].sort((a, b) => {
+    const scoreDiff = (Number(b.totalScore) || 0) - (Number(a.totalScore) || 0);
+    if (scoreDiff !== 0) return scoreDiff;
+    const pctDiff = (Number(b.percentage) || 0) - (Number(a.percentage) || 0);
+    if (pctDiff !== 0) return pctDiff;
+    return (Number(a.timeSpentSeconds) || 999999) - (Number(b.timeSpentSeconds) || 999999);
+  });
+
+  const regLower = candidateReg ? String(candidateReg).toLowerCase() : null;
+  const idx = ranked.findIndex(sub =>
+    (candidateRecordId && sub.candidateRecordId === candidateRecordId) ||
+    (regLower && sub.candidateId && String(sub.candidateId).toLowerCase() === regLower)
+  );
+
+  if (idx === -1) return null;
+  return {
+    rank: idx + 1,
+    totalCandidates: ranked.length,
+    examTitle: exam.title
+  };
 };
 
 // ============================================================================
@@ -1204,10 +1348,11 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
       setActiveStudentSession(candidate);
     }
 
-    // Sync to Supabase in real-time
+    // Sync to Supabase in real-time (including full examHistory!)
     updateCandidateRecord(candidate.id, { 
       status: 'Completed', 
-      examResult: finalResultData 
+      examResult: finalResultData,
+      examHistory: candidate.examHistory
     }).catch(e => console.warn('Supabase candidate submission update error', e));
 
     return candidate;

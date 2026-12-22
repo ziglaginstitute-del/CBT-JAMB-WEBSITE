@@ -3,7 +3,7 @@ import {
   Key, Clock, User, ShieldAlert, CheckCircle2, 
   AlertTriangle, ArrowRight, X, Sparkles, BookOpen, Calendar 
 } from 'lucide-react';
-import { findExamByPin, getScheduledExams, getAllSubjects } from '../utils/storage';
+import { findExamByPin, getScheduledExams, getAllSubjects, resolveLiveScheduledExamQuestions } from '../utils/storage';
 
 export default function ScheduledExamEntry({ isOpen, onClose, onLaunchExam }) {
   const [pin, setPin] = useState('');
@@ -73,7 +73,7 @@ export default function ScheduledExamEntry({ isOpen, onClose, onLaunchExam }) {
       return;
     }
 
-    // Launch official CBT exam loaded with scheduled exam questions
+    // Launch official CBT exam loaded with live scheduled exam questions
     onLaunchExam({
       examType: matchedExam.examType.toUpperCase(),
       candidateName: candidateName.trim(),
@@ -82,7 +82,8 @@ export default function ScheduledExamEntry({ isOpen, onClose, onLaunchExam }) {
       durationMinutes: matchedExam.durationMinutes,
       isScheduled: true,
       scheduledExamId: matchedExam.id,
-      questionsBySubject: matchedExam.questionsBySubject
+      scheduledExamTitle: matchedExam.title,
+      questionsBySubject: resolveLiveScheduledExamQuestions(matchedExam)
     });
   };
 

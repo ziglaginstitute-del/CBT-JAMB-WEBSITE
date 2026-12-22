@@ -5,7 +5,7 @@ import {
   GraduationCap
 } from 'lucide-react';
 import { getWassceGrade } from '../data/questions';
-import { getAllSubjects } from '../utils/storage';
+import { getAllSubjects, getStudentScheduledRank } from '../utils/storage';
 import MathText from './MathText';
 import Question from './Question';
 
@@ -63,6 +63,9 @@ export default function ResultAnalytics({
   const totalCorrect = subjectScores.reduce((acc, curr) => acc + curr.correct, 0);
   const totalQuestions = subjectScores.reduce((acc, curr) => acc + curr.totalQuestions, 0);
   const overallPercentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
+  const studentRank = examConfig?.scheduledExamId
+    ? getStudentScheduledRank(examConfig.scheduledExamId, candidateReg, examConfig.candidateId)
+    : null;
 
   // Format time spent
   const formatTimeSpent = (secs) => {
@@ -90,9 +93,9 @@ export default function ResultAnalytics({
   });
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8 space-y-8 animate-in fade-in duration-300">
+    <div className="printable-transcript max-w-6xl mx-auto px-4 py-8 space-y-8 animate-in fade-in duration-300 print:p-0 print:space-y-5">
       {/* Top Banner / Scorecard */}
-      <div className="bg-gradient-to-br from-slate-900 via-slate-850 to-slate-900 border border-slate-700/80 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden">
+      <div className="bg-gradient-to-br from-slate-900 via-slate-850 to-slate-900 border border-slate-700/80 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden print:bg-white print:border print:border-slate-300 print:shadow-none print:p-6">
         {/* Decorative background glow */}
         <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 bg-sky-500/10 rounded-full blur-3xl pointer-events-none"></div>
 
@@ -160,7 +163,7 @@ export default function ResultAnalytics({
         </div>
 
         {/* Action Buttons */}
-        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
+        <div className="mt-8 pt-6 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4 print:hidden">
           <div className="flex flex-wrap items-center gap-3">
             {onGoToDashboard && (
               <button
@@ -192,14 +195,54 @@ export default function ResultAnalytics({
         </div>
       </div>
 
-      {/* Subject-by-Subject Score Breakdown Cards */}
+      {/* Subject-by-Subject Score Breakdown Cards (Screen) & Structured Table (Print PDF) */}
       <div className="space-y-4">
-        <h2 className="text-xl font-bold text-white flex items-center gap-2">
-          <Award className="text-sky-400" size={20} />
+        {studentRank && (
+          <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 print:bg-slate-100 print:border-slate-300 flex items-center justify-between text-xs sm:text-sm">
+            <span className="font-bold uppercase tracking-wider text-amber-300 print:text-black">
+              Official Scheduled Mock Ranking{studentRank.examTitle ? ` (${studentRank.examTitle})` : ''}
+            </span>
+            <span className="font-mono font-black text-base text-amber-400 print:text-black">
+              Rank #{studentRank.rank} <span className="text-xs font-semibold text-slate-400 print:text-slate-600">of {studentRank.totalCandidates} Candidates</span>
+            </span>
+          </div>
+        )}
+
+        <h2 className="text-xl font-bold text-white print:text-black flex items-center gap-2">
+          <Award className="text-sky-400 print:hidden" size={20} />
           <span>Subject Performance & Grades</span>
         </h2>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Print-only clean breakdown table */}
+        <div className="hidden print:block">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-100">
+                <th className="p-2.5 font-bold">Subject</th>
+                <th className="p-2.5 font-bold text-center">Correct / Total</th>
+                <th className="p-2.5 font-bold text-center">Accuracy</th>
+                <th className="p-2.5 font-bold text-right">{examType === 'WASSCE' ? 'Grade' : 'Score (/100)'}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {subjectScores.map(sub => (
+                <tr key={sub.subId}>
+                  <td className="p-2.5 font-semibold">{sub.name}</td>
+                  <td className="p-2.5 text-center font-mono">{sub.correct} / {sub.totalQuestions}</td>
+                  <td className="p-2.5 text-center font-mono">{sub.percentage}%</td>
+                  <td className="p-2.5 text-right font-mono font-bold">
+                    {examType === 'WASSCE' ? sub.wassce.grade : sub.scaledScore}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="text-[10px] text-slate-500 mt-4 text-right">
+            Generated by PrepCBT Official Result Portal • {new Date().toLocaleDateString()}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
           {subjectScores.map(sub => (
             <div
               key={sub.subId}
@@ -253,8 +296,8 @@ export default function ResultAnalytics({
         </div>
       </div>
 
-      {/* Comprehensive Question-by-Question Solution Review */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl space-y-6">
+      {/* Comprehensive Question-by-Question Solution Review (Screen Only - Excluded from Printed PDF) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl space-y-6 print:hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-slate-800">
           <div>
             <h2 className="text-xl font-bold text-white flex items-center gap-2">

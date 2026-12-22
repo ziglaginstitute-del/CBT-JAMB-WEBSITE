@@ -4,7 +4,7 @@ import {
   Clock, Check, X, ChevronRight, AlertCircle, ArrowLeft,
   Sparkles, ShieldCheck, Filter
 } from 'lucide-react';
-import { getAllSubjects } from '../utils/storage';
+import { getAllSubjects, getStudentScheduledRank } from '../utils/storage';
 import { openMailClientForResult, sendResultEmail } from '../services/emailService';
 import MathText from './MathText';
 
@@ -27,6 +27,10 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
   const [copiedSuccess, setCopiedSuccess] = useState(false);
 
   const minutesSpent = Math.round(timeSpentSeconds / 60);
+  const scheduledExamId = result?.scheduledExamId || candidate?.scheduledExamId || null;
+  const studentRank = scheduledExamId
+    ? getStudentScheduledRank(scheduledExamId, candidate?.username, candidate?.id)
+    : null;
 
   const handlePrint = () => {
     window.print();
@@ -81,8 +85,8 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
     .filter(q => answers[q.id] !== q.correctOption).length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto print:p-0 print:bg-white">
-      <div className="printable-transcript bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8 print:border-none print:shadow-none print:bg-white print:text-black print:my-0 flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto print:p-0 print:bg-white print:overflow-visible">
+      <div className="printable-transcript bg-slate-900 border border-slate-700/80 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8 print:border-none print:shadow-none print:bg-white print:text-black print:my-0 print:max-h-none print:overflow-visible flex flex-col max-h-[92vh]">
         
         {/* Top Header Controls (Hidden in Print) */}
         <div className="bg-slate-950 px-6 py-4 border-b border-slate-800 flex items-center justify-between text-xs print:hidden shrink-0">
@@ -122,7 +126,7 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
         </div>
 
         {/* Modal Scrollable Body */}
-        <div className="overflow-y-auto p-6 sm:p-8 space-y-6 flex-1 print:p-6 print:text-black">
+        <div className="overflow-y-auto p-6 sm:p-8 space-y-6 flex-1 print:p-6 print:text-black print:overflow-visible">
           
           {/* Candidate Profile Summary Header */}
           <div className="bg-slate-950/70 border border-slate-800 rounded-2xl p-5 print:border-slate-300 print:bg-slate-50">
@@ -176,16 +180,55 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
                 </p>
               </div>
             </div>
+
+            {studentRank && (
+              <div className="mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 print:bg-slate-100 print:border-slate-300 flex items-center justify-between text-xs">
+                <span className="font-bold uppercase tracking-wider text-amber-300 print:text-black">
+                  Official Scheduled Mock Ranking{studentRank.examTitle ? ` (${studentRank.examTitle})` : ''}
+                </span>
+                <span className="font-mono font-black text-base text-amber-400 print:text-black">
+                  Rank #{studentRank.rank} <span className="text-xs font-semibold text-slate-400 print:text-slate-600">of {studentRank.totalCandidates} Candidates</span>
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Subject-by-Subject Score Cards */}
+          {/* Subject-by-Subject Score Cards (Screen) & Clean Breakdown Table (Print PDF) */}
           <div className="space-y-3">
-            <h3 className="text-xs uppercase font-extrabold tracking-wider text-slate-400 flex items-center gap-2">
-              <BookOpen size={14} className="text-sky-400" />
+            <h3 className="text-xs uppercase font-extrabold tracking-wider text-slate-400 print:text-black flex items-center gap-2">
+              <BookOpen size={14} className="text-sky-400 print:hidden" />
               <span>Subject Performance Breakdown</span>
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* Print-friendly structured breakdown table */}
+            <div className="hidden print:block">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="p-2.5 font-bold">Subject</th>
+                    <th className="p-2.5 font-bold text-center">Questions Correct</th>
+                    <th className="p-2.5 font-bold text-right">Score (%)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(subjectScores).map(([subId, stats]) => {
+                    const subMeta = getSubjectMeta(subId);
+                    return (
+                      <tr key={subId}>
+                        <td className="p-2.5 font-semibold">{subMeta.name}</td>
+                        <td className="p-2.5 text-center font-mono">{stats.correct} / {stats.total}</td>
+                        <td className="p-2.5 text-right font-mono font-bold">{stats.score}%</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="text-[10px] text-slate-500 mt-4 text-right">
+                Generated by PrepCBT Official Result Portal • {new Date().toLocaleDateString()}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
               {Object.entries(subjectScores).map(([subId, stats]) => {
                 const subMeta = getSubjectMeta(subId);
                 return (
@@ -213,8 +256,8 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
             </div>
           </div>
 
-          {/* Detailed Question Review & Missed Questions Section */}
-          <div className="space-y-4 pt-2">
+          {/* Detailed Question Review & Missed Questions Section (Screen Only - Excluded from Printed PDF) */}
+          <div className="space-y-4 pt-2 print:hidden">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800 print:border-slate-300">
               <div>
                 <h3 className="text-base font-extrabold text-white print:text-black flex items-center gap-2">

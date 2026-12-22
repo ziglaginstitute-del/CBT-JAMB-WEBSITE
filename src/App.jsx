@@ -20,7 +20,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { 
   recordExamSubmission, recordCandidateSubmission, 
   updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
-  getScheduledExams, syncFromSupabase,
+  getScheduledExams, syncFromSupabase, resolveLiveScheduledExamQuestions,
   initElectronStorage,
   getActiveStudentSession, setActiveStudentSession, clearActiveStudentSession
 } from './utils/storage';
@@ -339,7 +339,8 @@ export default function App() {
       durationMinutes: exam.durationMinutes,
       isScheduled: true,
       scheduledExamId: exam.id,
-      questionsBySubject: exam.questionsBySubject
+      scheduledExamTitle: exam.title,
+      questionsBySubject: resolveLiveScheduledExamQuestions(exam)
     });
   };
 
@@ -349,7 +350,9 @@ export default function App() {
     setActiveStudent(candidate);
     setActiveStudentSession(candidate);
 
-    const isScheduledExam = Boolean(assignedExam || customConfig?.isScheduled || candidate.scheduledExamId);
+    const isScheduledExam = customConfig
+      ? Boolean(customConfig.isScheduled || customConfig.scheduledExamId)
+      : Boolean(assignedExam || candidate.scheduledExamId);
     const isSelfReg = !isScheduledExam && (
       candidate.isSelfRegistered || 
       candidate.category === 'Online Self-Service' || 
@@ -373,9 +376,9 @@ export default function App() {
         ? assignedExam.durationMinutes 
         : (candidate.durationMinutes || (candidate.examType === 'WASSCE' ? 150 : 120))),
       isScheduled: isScheduledExam,
-      scheduledExamId: assignedExam ? assignedExam.id : (customConfig?.scheduledExamId || candidate.scheduledExamId || null),
-      scheduledExamTitle: assignedExam?.title || customConfig?.scheduledExamTitle || null,
-      questionsBySubject: customConfig?.questionsBySubject || assignedExam?.questionsBySubject || candidate.questionsBySubject || null
+      scheduledExamId: isScheduledExam ? (assignedExam ? assignedExam.id : (customConfig?.scheduledExamId || candidate.scheduledExamId || null)) : null,
+      scheduledExamTitle: isScheduledExam ? (assignedExam?.title || customConfig?.scheduledExamTitle || null) : null,
+      questionsBySubject: customConfig?.questionsBySubject || (assignedExam ? resolveLiveScheduledExamQuestions(assignedExam) : candidate.questionsBySubject) || null
     });
   };
 

@@ -65,23 +65,35 @@ export const fetchCandidates = async () => {
     // Map database snake_case fields to application camelCase and ignore any ping test rows
     return (data || [])
       .filter(row => !row.full_name?.toLowerCase().includes('ping') && !row.username?.toLowerCase().includes('ping'))
-      .map(row => ({
-        id: row.id,
-        fullName: row.full_name,
-        examType: row.exam_type,
-        category: row.category,
-        username: row.username,
-        password: row.password,
-        email: row.email || row.exam_result?.email || '',
-        resultsReleased: row.results_released ?? row.exam_result?.resultsReleased ?? false,
-        registeredSubjects: row.registered_subjects || [],
-        center: row.center,
-        seatNumber: row.seat_number,
-        scheduledExamId: row.scheduled_exam_id,
-        status: row.status,
-        examResult: row.exam_result,
-        registeredAt: row.created_at
-      }));
+      .map(row => {
+        const rawResult = row.exam_result || null;
+        const cleanResult = rawResult ? (() => {
+          const { examHistory: _ignored, ...rest } = rawResult;
+          return rest;
+        })() : null;
+        const restoredHistory = Array.isArray(rawResult?.examHistory) && rawResult.examHistory.length > 0
+          ? rawResult.examHistory
+          : (cleanResult && cleanResult.submittedAt ? [cleanResult] : []);
+
+        return {
+          id: row.id,
+          fullName: row.full_name,
+          examType: row.exam_type,
+          category: row.category,
+          username: row.username,
+          password: row.password,
+          email: row.email || rawResult?.email || '',
+          resultsReleased: row.results_released ?? rawResult?.resultsReleased ?? false,
+          registeredSubjects: row.registered_subjects || [],
+          center: row.center,
+          seatNumber: row.seat_number,
+          scheduledExamId: row.scheduled_exam_id,
+          status: row.status,
+          examResult: cleanResult,
+          examHistory: restoredHistory,
+          registeredAt: row.created_at
+        };
+      });
   } catch (err) {
     console.warn('Supabase network error in fetchCandidates:', err);
   }
@@ -110,10 +122,12 @@ export const createCandidate = async (candidate) => {
       exam_result: candidate.examResult ? {
         ...candidate.examResult,
         email: candidateEmail,
-        resultsReleased: isReleased
+        resultsReleased: isReleased,
+        examHistory: Array.isArray(candidate.examHistory) ? candidate.examHistory : undefined
       } : {
         email: candidateEmail,
-        resultsReleased: isReleased
+        resultsReleased: isReleased,
+        examHistory: Array.isArray(candidate.examHistory) ? candidate.examHistory : undefined
       }
     };
 
@@ -189,7 +203,13 @@ export const updateCandidateRecord = async (id, fields) => {
     if (fields.seatNumber !== undefined) updates.seat_number = fields.seatNumber;
     if (fields.scheduledExamId !== undefined) updates.scheduled_exam_id = fields.scheduledExamId;
     if (fields.status !== undefined) updates.status = fields.status;
-    if (fields.examResult !== undefined) updates.exam_result = fields.examResult;
+    if (fields.examResult !== undefined || fields.examHistory !== undefined) {
+      const baseResult = fields.examResult ? { ...fields.examResult } : {};
+      if (Array.isArray(fields.examHistory)) {
+        baseResult.examHistory = fields.examHistory.map(({ examHistory: _nested, ...att }) => att);
+      }
+      updates.exam_result = baseResult;
+    }
     updates.updated_at = new Date().toISOString();
 
     const { data, error } = await supabase

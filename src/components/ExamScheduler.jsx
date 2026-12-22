@@ -3,12 +3,12 @@ import {
   Calendar, Clock, Key, Plus, Users, Award, 
   Trash2, Eye, Copy, CheckCircle2, AlertTriangle, 
   Sparkles, Check, X, FileText, ChevronRight, Play, BookOpen, Layers, Filter, Search,
-  Trophy, Lock, Unlock, ShieldCheck
+  Trophy, Lock, Unlock, ShieldCheck, Edit3, RefreshCw
 } from 'lucide-react';
 import MathText from './MathText';
 import { 
-  getScheduledExams, addScheduledExam, 
-  deleteScheduledExam, getQuestionBank,
+  getScheduledExams, addScheduledExam, updateScheduledExam,
+  deleteScheduledExam, getQuestionBank, resolveLiveScheduledExamQuestions,
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { SUBJECTS } from '../data/questions';
@@ -18,6 +18,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [exams, setExams] = useState(() => getScheduledExams());
   const [allSubjects, setAllSubjects] = useState(() => getAllSubjects());
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
+  const [editingExamId, setEditingExamId] = useState(null);
   const [viewingSubmissionsExam, setViewingSubmissionsExam] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
 
@@ -78,6 +79,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   };
 
   const handleOpenCreate = () => {
+    setEditingExamId(null);
     setTitle('Statewide UTME Mock - Batch ' + String.fromCharCode(65 + Math.floor(Math.random() * 6)));
     generateRandomPin();
     initDefaultDates();
@@ -94,6 +96,39 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerTopicFilter('all');
     setFormError('');
     setIsCreatorOpen(true);
+  };
+
+  const handleOpenEdit = (exam) => {
+    setEditingExamId(exam.id);
+    setTitle(exam.title || '');
+    setExamType(exam.examType || 'jamb');
+    setAccessCode(exam.accessCode || '');
+    setDurationMinutes(exam.durationMinutes || 120);
+    setStartsAt(exam.startsAt ? new Date(exam.startsAt).toISOString().slice(0, 16) : '');
+    setEndsAt(exam.endsAt ? new Date(exam.endsAt).toISOString().slice(0, 16) : '');
+    const subs = exam.subjectIds || ['english', 'mathematics', 'physics', 'chemistry'];
+    setSelectedSubjects(subs);
+    setSubjectQuestionCounts(exam.questionCounts || { english: 60, defaultOther: 40 });
+    setQuestionSelectionMode(exam.selectionStrategy || 'jamb_standard');
+    setSelectedTopics(exam.selectedTopics || {});
+
+    const pickedMap = {};
+    Object.entries(exam.questionsBySubject || {}).forEach(([sid, list]) => {
+      pickedMap[sid] = (list || []).map(q => q.id).filter(Boolean);
+    });
+    setSelectedQuestionIds(pickedMap);
+    setPickerSubject(subs[0] || 'english');
+    setPickerSearch('');
+    setPickerTopicFilter('all');
+    setFormError('');
+    setIsCreatorOpen(true);
+  };
+
+  const handleSyncExamQuestions = (exam) => {
+    const freshQuestions = resolveLiveScheduledExamQuestions(exam);
+    updateScheduledExam(exam.id, { questionsBySubject: freshQuestions });
+    loadExams();
+    showToast(`Refreshed "${exam.title}" with the latest questions from the Question Bank!`);
   };
 
   const toggleSubject = (subId) => {
@@ -237,15 +272,23 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       startsAt: new Date(startsAt).toISOString(),
       endsAt: new Date(endsAt).toISOString(),
       questionCounts: subjectQuestionCounts,
+      selectedTopics,
       selectionStrategy: questionSelectionMode,
-      questionsBySubject,
-      submissions: []
+      questionsBySubject
     };
 
-    addScheduledExam(newExamPayload);
-    loadExams();
-    setIsCreatorOpen(false);
-    showToast(`Batch Exam "${title}" scheduled successfully!`);
+    if (editingExamId) {
+      updateScheduledExam(editingExamId, newExamPayload);
+      loadExams();
+      setIsCreatorOpen(false);
+      setEditingExamId(null);
+      showToast(`Scheduled Exam "${title}" updated with latest questions!`);
+    } else {
+      addScheduledExam({ ...newExamPayload, submissions: [] });
+      loadExams();
+      setIsCreatorOpen(false);
+      showToast(`Batch Exam "${title}" scheduled successfully!`);
+    }
   };
 
   const handleDelete = (id) => {
@@ -551,6 +594,26 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   </span>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSyncExamQuestions(exam)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-sky-300 rounded-xl font-semibold border border-slate-700 transition"
+                      title="Pull latest updated questions from the Question Bank into this scheduled mock"
+                    >
+                      <RefreshCw size={13} />
+                      <span>Sync Latest Qs</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(exam)}
+                      className="flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-semibold border border-slate-700 transition"
+                      title="Edit exam details or pick different questions for this scheduled mock"
+                    >
+                      <Edit3 size={13} className="text-amber-400" />
+                      <span>Edit Questions</span>
+                    </button>
+
                     {(exam.submissions || []).some(s => !s.resultsReleased) && (
                       <button
                         type="button"
@@ -852,7 +915,9 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
             <div className="bg-gradient-to-r from-sky-600 to-sky-700 px-6 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-2">
                 <Calendar size={20} />
-                <h3 className="font-extrabold text-lg">Schedule New Mock Examination</h3>
+                <h3 className="font-extrabold text-lg">
+                  {editingExamId ? 'Edit Scheduled Mock & Update Questions' : 'Schedule New Mock Examination'}
+                </h3>
               </div>
               <button
                 onClick={() => setIsCreatorOpen(false)}
@@ -1338,7 +1403,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-sky-600/30 flex items-center gap-2"
                 >
                   <Check size={16} />
-                  <span>Schedule & Publish Exam</span>
+                  <span>{editingExamId ? 'Save & Update Scheduled Exam' : 'Schedule & Publish Exam'}</span>
                 </button>
               </div>
             </form>

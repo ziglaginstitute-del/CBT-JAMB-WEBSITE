@@ -12,7 +12,8 @@ import {
   getScheduledExams, 
   getAvailableTopicsForSubject,
   getCandidates,
-  syncFromSupabase
+  syncFromSupabase,
+  resolveLiveScheduledExamQuestions
 } from '../utils/storage';
 import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
@@ -196,7 +197,7 @@ export default function StudentDashboard({
       isScheduled: true,
       scheduledExamId: exam.id,
       scheduledExamTitle: exam.title,
-      questionsBySubject: exam.questionsBySubject || null
+      questionsBySubject: resolveLiveScheduledExamQuestions(exam)
     };
 
     onStartExam(config);
@@ -1179,7 +1180,7 @@ export default function StudentDashboard({
       {selectedReviewAttempt && (
         <StudentResultReviewModal
           candidate={{
-            ...student,
+            ...liveStudent,
             examResult: selectedReviewAttempt
           }}
           onClose={() => setSelectedReviewAttempt(null)}
