@@ -378,6 +378,30 @@ export const toggleCandidateResultsReleased = (candidateId) => {
 // ============================================================================
 export const syncFromSupabase = async () => {
   try {
+    // 0. Flush any pending offline/failed candidate submissions before pulling remote state
+    try {
+      const pendingRaw = localStorage.getItem('prepcbt_pending_candidate_sync');
+      const pendingIds = pendingRaw ? JSON.parse(pendingRaw) : [];
+      if (Array.isArray(pendingIds) && pendingIds.length > 0) {
+        const localAll = getCandidates();
+        const remaining = [];
+        for (const pid of pendingIds) {
+          const cand = localAll.find(c => c.id === pid);
+          if (cand) {
+            const ok = await syncCandidateToCloud(cand, true);
+            if (!ok) remaining.push(pid);
+          }
+        }
+        if (remaining.length > 0) {
+          localStorage.setItem('prepcbt_pending_candidate_sync', JSON.stringify(remaining));
+        } else {
+          localStorage.removeItem('prepcbt_pending_candidate_sync');
+        }
+      }
+    } catch {
+      // Ignore pending queue flush errors
+    }
+
     // 1. Sync Candidates safely by merging (preserve full multi-attempt examHistory)
     const remoteCandidates = await fetchCandidates();
     if (remoteCandidates && remoteCandidates.length > 0) {
@@ -1215,6 +1239,60 @@ export const clearActiveStudentSession = () => {
   } catch {}
 };
 
+const PENDING_CANDIDATE_SYNC_KEY = 'prepcbt_pending_candidate_sync';
+
+const stripHeavyExamFields = (att) => {
+  if (!att || typeof att !== 'object') return att;
+  const { examQuestionsBySubject: _qbs, examHistory: _nested, examConfig, ...rest } = att;
+  if (examConfig && typeof examConfig === 'object') {
+    const { questionsBySubject: _cfgQbs, ...restCfg } = examConfig;
+    return { ...rest, examConfig: restCfg };
+  }
+  return rest;
+};
+
+export const syncCandidateToCloud = async (candidate, skipQueueOnFail = false) => {
+  if (!candidate || !candidate.id) return false;
+  const compactResultForCloud = candidate.examResult ? stripHeavyExamFields(candidate.examResult) : null;
+  const compactHistoryForCloud = Array.isArray(candidate.examHistory)
+    ? candidate.examHistory.map(stripHeavyExamFields)
+    : [];
+
+  try {
+    const updated = await updateCandidateRecord(candidate.id, {
+      status: candidate.status || 'Completed',
+      resultsReleased: candidate.resultsReleased,
+      email: candidate.email || '',
+      examResult: compactResultForCloud,
+      examHistory: compactHistoryForCloud
+    });
+
+    if (updated) return true;
+
+    // Fallback to upsert in case initial createCandidate had not landed yet
+    const upserted = await createCandidate({
+      ...candidate,
+      examResult: compactResultForCloud,
+      examHistory: compactHistoryForCloud
+    });
+    if (upserted?.success) return true;
+  } catch (e) {
+    console.warn('Supabase candidate cloud sync error:', e);
+  }
+
+  if (!skipQueueOnFail) {
+    try {
+      const raw = localStorage.getItem(PENDING_CANDIDATE_SYNC_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(list) && !list.includes(candidate.id)) {
+        list.push(candidate.id);
+        localStorage.setItem(PENDING_CANDIDATE_SYNC_KEY, JSON.stringify(list));
+      }
+    } catch {}
+  }
+  return false;
+};
+
 export const recordCandidateSubmission = (candidateId, resultData) => {
   const candidates = getCandidates();
   const candidate = candidates.find(c => c.id === candidateId || c.username === candidateId);
@@ -1262,21 +1340,6 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
     if (currentSession && (currentSession.id === candidate.id || currentSession.username === candidate.username)) {
       setActiveStudentSession(candidate);
     }
-
-    // Sync to Supabase in real-time (strip heavy question payloads so Supabase update never exceeds size limits)
-    const compactResultForCloud = (() => {
-      const { examQuestionsBySubject: _qbs, ...rest } = finalResultData;
-      return rest;
-    })();
-    const compactHistoryForCloud = candidate.examHistory.map(({ examQuestionsBySubject: _qbs, examHistory: _nested, ...att }) => att);
-
-    updateCandidateRecord(candidate.id, { 
-      status: 'Completed', 
-      resultsReleased: isReleased,
-      email: candidate.email || '',
-      examResult: compactResultForCloud,
-      examHistory: compactHistoryForCloud
-    }).catch(e => console.warn('Supabase candidate submission update error', e));
 
     return candidate;
   }

@@ -220,13 +220,22 @@ export const updateCandidateRecord = async (id, fields) => {
     if (fields.scheduledExamId !== undefined) updates.scheduled_exam_id = fields.scheduledExamId;
     if (fields.status !== undefined) updates.status = fields.status;
     if (fields.examResult !== undefined || fields.examHistory !== undefined) {
+      const stripCfg = (cfg) => {
+        if (!cfg || typeof cfg !== 'object') return cfg;
+        const { questionsBySubject: _qbsCfg, ...restCfg } = cfg;
+        return restCfg;
+      };
       const baseResult = fields.examResult ? { ...fields.examResult } : {};
       if (fields.email !== undefined) baseResult.email = fields.email;
       if (fields.resultsReleased !== undefined) baseResult.resultsReleased = fields.resultsReleased;
-      if (Array.isArray(fields.examHistory)) {
-        baseResult.examHistory = fields.examHistory.map(({ examHistory: _nested, examQuestionsBySubject: _qbs, ...att }) => att);
-      }
+      if (baseResult.examConfig) baseResult.examConfig = stripCfg(baseResult.examConfig);
       delete baseResult.examQuestionsBySubject;
+      if (Array.isArray(fields.examHistory)) {
+        baseResult.examHistory = fields.examHistory.map(({ examHistory: _nested, examQuestionsBySubject: _qbs, examConfig, ...att }) => ({
+          ...att,
+          ...(examConfig ? { examConfig: stripCfg(examConfig) } : {})
+        }));
+      }
       updates.exam_result = baseResult;
     }
     updates.updated_at = new Date().toISOString();

@@ -22,7 +22,7 @@ const QuestionBankManager = lazy(() => import('./components/QuestionBankManager'
 const ExamScheduler = lazy(() => import('./components/ExamScheduler'));
 const SubjectManager = lazy(() => import('./components/SubjectManager'));
 import { 
-  recordExamSubmission, recordCandidateSubmission, 
+  recordExamSubmission, recordCandidateSubmission, syncCandidateToCloud,
   updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
   getScheduledExams, syncFromSupabase, resolveLiveScheduledExamQuestions,
   initElectronStorage,
@@ -194,7 +194,7 @@ export default function App() {
     setCurrentView('exam');
   };
 
-  const handleFinishExam = (completedData) => {
+  const handleFinishExam = async (completedData) => {
     const { examConfig, answers, examQuestionsBySubject, timeSpentSeconds } = completedData;
 
     let totalScore = 0;
@@ -283,6 +283,7 @@ export default function App() {
       setActiveExamConfig(prev => prev ? { ...prev, candidateId: effectiveCandidateId, candidatePasscode: effectivePasscode } : prev);
     }
 
+    let syncedCandidate = null;
     if ((examConfig.isCandidateSession && examConfig.candidateId) || effectiveCandidateId) {
       const targetId = examConfig.candidateId || effectiveCandidateId;
       const updatedCand = recordCandidateSubmission(targetId, {
@@ -303,6 +304,7 @@ export default function App() {
       });
 
       if (updatedCand) {
+        syncedCandidate = updatedCand;
         effectivePasscode = effectivePasscode || updatedCand.password;
         setActiveStudent(updatedCand);
         setActiveStudentSession(updatedCand);
@@ -325,7 +327,23 @@ export default function App() {
     }
 
     saveToHistory(historyRecord);
-    createExamHistoryRecord(historyRecord).catch(e => console.warn('Supabase history write error:', e));
+
+    // Strip heavy question objects before writing to Supabase exam_history
+    const { questionsBySubject: _cfgQbs, ...compactConfig } = examConfig || {};
+    const compactHistoryRecord = { ...historyRecord, examConfig: compactConfig };
+
+    // Await cloud persistence (with a 6s safety timeout so offline terminals never hang)
+    try {
+      await Promise.race([
+        Promise.allSettled([
+          syncedCandidate ? syncCandidateToCloud(syncedCandidate) : Promise.resolve(true),
+          createExamHistoryRecord(compactHistoryRecord)
+        ]),
+        new Promise(resolve => setTimeout(resolve, 6000))
+      ]);
+    } catch (e) {
+      console.warn('Cloud submission sync notice:', e);
+    }
     setExamResult({
       ...completedData,
       examConfig: {
