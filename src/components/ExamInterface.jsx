@@ -29,11 +29,21 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   }, [draftKey]);
 
   const isSubmittedRef = useRef(false);
-  const endTimestampRef = useRef(
-    savedDraft?.endTimestamp && Number.isFinite(savedDraft.endTimestamp)
-      ? savedDraft.endTimestamp
-      : Date.now() + (durationMinutes || 60) * 60 * 1000
-  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const computeInitialEndTimestamp = () => {
+    const durationEnd =
+      savedDraft?.endTimestamp && Number.isFinite(savedDraft.endTimestamp)
+        ? savedDraft.endTimestamp
+        : Date.now() + (durationMinutes || 60) * 60 * 1000;
+    const scheduledEnd = examConfig.endsAt ? new Date(examConfig.endsAt).getTime() : NaN;
+    if (!Number.isNaN(scheduledEnd)) {
+      return Math.min(durationEnd, scheduledEnd);
+    }
+    return durationEnd;
+  };
+
+  const endTimestampRef = useRef(computeInitialEndTimestamp());
 
   // Active Subject ID
   const [activeSubject, setActiveSubject] = useState(() =>
@@ -123,9 +133,13 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const currentQIndex = subjectQuestionIndices[activeSubject] || 0;
   const currentQuestion = currentSubjectQuestions[currentQIndex];
 
-  const handleAutoSubmit = useCallback((submissionType = 'auto') => {
+  const isLocked = isSubmitting || isSubmittedRef.current || (!isUntimed && timeLeft <= 0);
+
+  const handleAutoSubmit = useCallback(async (submissionType = 'auto') => {
     if (isSubmittedRef.current) return;
     isSubmittedRef.current = true;
+    setIsSubmitting(true);
+    setShowSubmitConfirm(false);
 
     try {
       localStorage.removeItem(draftKey);
@@ -133,7 +147,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       // Ignore storage errors
     }
 
-    onFinishExam({
+    await onFinishExam({
       examConfig,
       answers,
       flagged,
@@ -197,20 +211,20 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   }, [isUntimed]);
 
   const handleSelectOption = useCallback((optionLabel) => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || isLocked) return;
     setAnswers(prev => ({
       ...prev,
       [currentQuestion.id]: optionLabel
     }));
-  }, [currentQuestion]);
+  }, [currentQuestion, isLocked]);
 
   const handleToggleFlag = useCallback(() => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || isLocked) return;
     setFlagged(prev => ({
       ...prev,
       [currentQuestion.id]: !prev[currentQuestion.id]
     }));
-  }, [currentQuestion]);
+  }, [currentQuestion, isLocked]);
 
   const handleNext = useCallback(() => {
     if (currentQIndex < currentSubjectQuestions.length - 1) {
@@ -251,7 +265,8 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   // Global Keyboard Shortcuts handler (A, B, C, D, N, P, R, S)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // If user is focused on an input or calculator, ignore
+      // If user is focused on an input or calculator, or exam is locked, ignore
+      if (isLocked) return;
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
 
       const key = e.key.toUpperCase();
@@ -279,7 +294,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleSelectOption, handleNext, handlePrev, handleToggleFlag]);
+  }, [handleSelectOption, handleNext, handlePrev, handleToggleFlag, isLocked]);
 
   // Time format: HH:MM:SS
   const formatTime = (secs) => {
@@ -527,6 +542,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
               selectedOption={answers[currentQuestion.id]}
               onSelectOption={handleSelectOption}
               mode="exam"
+              disabled={isLocked}
               isFlagged={!!flagged[currentQuestion.id]}
               onToggleFlag={handleToggleFlag}
               subjectName={SUBJECTS.find(s => s.id === activeSubject)?.name}
@@ -675,6 +691,21 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
           </div>
         </div>
       </main>
+
+      {/* Submitting Overlay */}
+      {isSubmitting && (
+        <div className="fixed inset-0 z-50 bg-[#102A43]/60 backdrop-blur-[2px] flex items-center justify-center p-4" role="status" aria-live="polite">
+          <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 rounded-xl px-6 py-5 shadow-xl text-center space-y-2 max-w-sm w-full">
+            <div className="w-8 h-8 border-2 border-[#159A9C] border-t-transparent rounded-full animate-spin mx-auto" />
+            <p className="text-sm font-semibold text-[#102A43] dark:text-white">
+              Submitting Examination...
+            </p>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Saving your responses and updating your record.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Floating Jamb Calculator */}
       {isCalculatorOpen && (

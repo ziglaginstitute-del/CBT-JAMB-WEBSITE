@@ -61,8 +61,12 @@ export default function App() {
   // Active student candidate session
   const [activeStudent, setActiveStudent] = useState(() => getActiveStudentSession());
 
-  // Primary view defaults strictly to candidate CBT login portal or student dashboard
+  // Primary view defaults strictly to candidate CBT login portal or student dashboard (or active exam on refresh)
   const [currentView, setCurrentView] = useState(() => {
+    try {
+      const savedExam = sessionStorage.getItem('prepcbt_active_exam_config');
+      if (savedExam) return 'exam';
+    } catch {}
     const student = getActiveStudentSession();
     return student ? 'student-dashboard' : 'login';
   });
@@ -82,8 +86,15 @@ export default function App() {
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false);
 
-  // Active exam configuration
-  const [activeExamConfig, setActiveExamConfig] = useState(null);
+  // Active exam configuration (restored from sessionStorage if page refreshed mid-exam)
+  const [activeExamConfig, setActiveExamConfig] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('prepcbt_active_exam_config');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
 
   // Completed exam result data
   const [examResult, setExamResult] = useState(null);
@@ -151,6 +162,10 @@ export default function App() {
 
   const handleStudentLogout = () => {
     setActiveStudent(null);
+    setActiveExamConfig(null);
+    try {
+      sessionStorage.removeItem('prepcbt_active_exam_config');
+    } catch {}
     clearActiveStudentSession();
     setCurrentView('login');
   };
@@ -189,7 +204,14 @@ export default function App() {
   };
 
   const handleStartExam = (config) => {
-    setActiveExamConfig(config);
+    const enrichedConfig = {
+      ...config,
+      attemptId: config.attemptId || `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    };
+    setActiveExamConfig(enrichedConfig);
+    try {
+      sessionStorage.setItem('prepcbt_active_exam_config', JSON.stringify(enrichedConfig));
+    } catch {}
     setIsSetupOpen(false);
     setCurrentView('exam');
   };
@@ -242,13 +264,14 @@ export default function App() {
     const percentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
 
     const historyRecord = {
-      id: Date.now().toString(),
+      id: examConfig.attemptId || Date.now().toString(),
       timestamp: new Date().toISOString(),
       examConfig,
       score: finalScore,
       maxScore,
       percentage,
-      timeSpentSeconds
+      timeSpentSeconds,
+      submissionType: completedData.submissionType || 'manual'
     };
 
     const isScheduledExam = Boolean(examConfig?.isScheduled || examConfig?.scheduledExamId);
@@ -287,6 +310,7 @@ export default function App() {
     if ((examConfig.isCandidateSession && examConfig.candidateId) || effectiveCandidateId) {
       const targetId = examConfig.candidateId || effectiveCandidateId;
       const updatedCand = recordCandidateSubmission(targetId, {
+        attemptId: examConfig.attemptId,
         totalScore: finalScore,
         maxScore,
         percentage,
@@ -353,6 +377,10 @@ export default function App() {
       }
     });
 
+    try {
+      sessionStorage.removeItem('prepcbt_active_exam_config');
+    } catch {}
+
     // Scheduled mock results are NEVER released automatically — they require admin approval.
     if (isSelfReg) {
       setCurrentView('result');
@@ -372,6 +400,7 @@ export default function App() {
       candidateReg: `2026/UTME/${Math.floor(100000 + Math.random() * 900000)}`,
       subjects: exam.subjectIds,
       durationMinutes: exam.durationMinutes,
+      endsAt: exam.endsAt || null,
       isScheduled: true,
       scheduledExamId: exam.id,
       scheduledExamTitle: exam.title,
@@ -410,6 +439,7 @@ export default function App() {
       durationMinutes: customConfig?.durationMinutes || (assignedExam 
         ? assignedExam.durationMinutes 
         : (candidate.durationMinutes || (candidate.examType === 'WASSCE' ? 150 : 120))),
+      endsAt: customConfig?.endsAt || assignedExam?.endsAt || null,
       isScheduled: isScheduledExam,
       scheduledExamId: isScheduledExam ? (assignedExam ? assignedExam.id : (customConfig?.scheduledExamId || candidate.scheduledExamId || null)) : null,
       scheduledExamTitle: isScheduledExam ? (assignedExam?.title || customConfig?.scheduledExamTitle || null) : null,
@@ -528,7 +558,13 @@ export default function App() {
             <ExamInterface
               examConfig={activeExamConfig}
               onFinishExam={handleFinishExam}
-              onExitExam={() => setCurrentView('login')}
+              onExitExam={() => {
+                try {
+                  sessionStorage.removeItem('prepcbt_active_exam_config');
+                } catch {}
+                setActiveExamConfig(null);
+                setCurrentView(activeStudent ? 'student-dashboard' : 'login');
+              }}
             />
           )}
 
@@ -537,7 +573,8 @@ export default function App() {
             <ExamSubmissionSuccess
               examConfig={activeExamConfig}
               candidateEmail={activeExamConfig.candidateEmail}
-              onExitToLogin={() => setCurrentView('login')}
+              submissionType={examResult?.submissionType}
+              onExitToLogin={() => setCurrentView(activeStudent ? 'student-dashboard' : 'login')}
             />
           )}
 

@@ -1309,8 +1309,16 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
       ? false
       : (isSelfReg ? true : (candidate.resultsReleased ?? getGlobalResultsReleased()));
 
+    const attemptId = resultData.attemptId || `attempt-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`;
+
+    // Idempotent check: if this exact attemptId was already recorded, return existing candidate without duplicating
+    const existingHistory = Array.isArray(candidate.examHistory) ? candidate.examHistory : [];
+    if (existingHistory.some(h => h && h.id === attemptId)) {
+      return candidate;
+    }
+
     const finalResultData = {
-      id: `attempt-${Date.now()}-${Math.random().toString(36).substr(2, 5)}`,
+      id: attemptId,
       ...resultData,
       isScheduled,
       scheduledExamId: resultData.scheduledExamId || null,

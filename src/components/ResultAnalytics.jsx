@@ -94,6 +94,15 @@ export default function ResultAnalytics({
 
   return (
     <div className="printable-transcript max-w-6xl mx-auto px-4 py-8 space-y-8 animate-in fade-in duration-300 print:p-0 print:space-y-5">
+      {resultData?.submissionType === 'auto' && (
+        <div
+          className="p-4 rounded-xl bg-[#D97706]/10 border border-[#D97706]/30 text-[#D97706] dark:bg-amber-950/50 dark:text-amber-200 text-sm font-semibold flex items-center gap-2.5 print:hidden"
+          role="status"
+        >
+          <Clock size={18} className="shrink-0" />
+          <span>Your examination time has expired. Your answers have been submitted automatically.</span>
+        </div>
+      )}
       {/* Top Banner / Scorecard */}
       <div className="bg-gradient-to-br from-slate-900 via-slate-850 to-slate-900 border border-slate-700/80 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden print:bg-white print:border print:border-slate-300 print:shadow-none print:p-6">
         {/* Decorative background glow */}

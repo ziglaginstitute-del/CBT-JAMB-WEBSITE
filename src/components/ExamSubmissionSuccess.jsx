@@ -1,7 +1,7 @@
 import React from 'react';
 import { ShieldCheck, CheckCircle2, Clock, Mail, Lock, User, LogOut, FileText } from 'lucide-react';
 
-export default function ExamSubmissionSuccess({ examConfig, candidateEmail, onExitToLogin }) {
+export default function ExamSubmissionSuccess({ examConfig, candidateEmail, submissionType, onExitToLogin }) {
   const now = new Date();
   const formattedDate = now.toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -13,6 +13,15 @@ export default function ExamSubmissionSuccess({ examConfig, candidateEmail, onEx
   return (
     <div className="min-h-[85vh] flex flex-col justify-center items-center px-4 py-8 max-w-3xl mx-auto">
       <div className="w-full bg-slate-900 border border-slate-700/80 rounded-3xl p-6 sm:p-10 shadow-2xl backdrop-blur-md space-y-8 animate-in fade-in zoom-in-95 duration-200">
+        {submissionType === 'auto' && (
+          <div
+            className="p-4 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs sm:text-sm font-semibold flex items-center gap-2.5"
+            role="status"
+          >
+            <Clock size={18} className="text-amber-400 shrink-0" />
+            <span>Your examination time has expired. Your answers have been submitted automatically.</span>
+          </div>
+        )}
         
         {/* Top Verified Shield */}
         <div className="text-center space-y-3">

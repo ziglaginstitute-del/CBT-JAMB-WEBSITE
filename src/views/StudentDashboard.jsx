@@ -261,6 +261,7 @@ export default function StudentDashboard({
       showImmediateResult: false, // Scheduled mocks require admin approval before result release
       subjects: exam.subjectIds || ['english', 'mathematics', 'physics', 'chemistry'],
       durationMinutes: exam.durationMinutes || 120,
+      endsAt: exam.endsAt || null,
       isScheduled: true,
       scheduledExamId: exam.id,
       scheduledExamTitle: exam.title,
