@@ -1,12 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import Header from './components/Header';
 import HomeDashboard from './views/HomeDashboard';
 import StudentDashboard from './views/StudentDashboard';
 import AdminAuthModal from './components/AdminAuthModal';
-import CandidateManager from './components/CandidateManager';
-import CandidateResultsTable from './components/CandidateResultsTable';
-import QuestionBankManager from './components/QuestionBankManager';
-import ExamScheduler from './components/ExamScheduler';
 import ExamInterface from './components/ExamInterface';
 import ResultAnalytics from './components/ResultAnalytics';
 import PracticeMode from './components/PracticeMode';
@@ -14,10 +10,17 @@ import PastHistory from './components/PastHistory';
 import ExamSetupModal from './components/ExamSetupModal';
 import InstructionsModal from './components/InstructionsModal';
 import ExamSubmissionSuccess from './components/ExamSubmissionSuccess';
-import AdminPortal from './views/AdminPortal';
-import AdminLayout from './components/AdminLayout';
-import SubjectManager from './components/SubjectManager';
 import ErrorBoundary from './components/ErrorBoundary';
+import LoadingSpinner from './components/ui/LoadingSpinner';
+
+// Code-split Admin Console modules so candidates download a lean initial bundle
+const AdminPortal = lazy(() => import('./views/AdminPortal'));
+const AdminLayout = lazy(() => import('./components/AdminLayout'));
+const CandidateManager = lazy(() => import('./components/CandidateManager'));
+const CandidateResultsTable = lazy(() => import('./components/CandidateResultsTable'));
+const QuestionBankManager = lazy(() => import('./components/QuestionBankManager'));
+const ExamScheduler = lazy(() => import('./components/ExamScheduler'));
+const SubjectManager = lazy(() => import('./components/SubjectManager'));
 import { 
   recordExamSubmission, recordCandidateSubmission, 
   updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
@@ -203,14 +206,14 @@ export default function App() {
       const questions = examQuestionsBySubject[subId] || [];
       let subCorrect = 0;
       let objectiveCount = 0;
+      let theoryCount = 0;
+      let theoryAnswered = 0;
       questions.forEach(q => {
         if (q.questionFormat === 'theory') {
-          // Theory questions are self-assessed against the marking scheme
+          theoryCount++;
           if (typeof answers[q.id] === 'string' && answers[q.id].trim().length > 0) {
-            subCorrect++;
-            totalCorrect++;
+            theoryAnswered++;
           }
-          objectiveCount++;
         } else {
           objectiveCount++;
           if (answers[q.id] === q.correctOption) {
@@ -225,7 +228,8 @@ export default function App() {
       subjectScores[subId] = {
         correct: subCorrect,
         total: objectiveCount,
-        score: subScaled
+        score: subScaled,
+        ...(theoryCount > 0 ? { theoryCount, theoryAnswered, pendingTheoryReview: true } : {})
       };
     });
 
@@ -434,7 +438,13 @@ export default function App() {
 
           {/* ================= ADMIN PROTECTED VIEWS ================= */}
           {isAdminAuthenticated && (
-            <>
+            <Suspense
+              fallback={
+                <div className="flex-1 flex items-center justify-center py-20">
+                  <LoadingSpinner label="Loading Administration Module..." />
+                </div>
+              }
+            >
               {(currentView === 'admin-portal' || currentView === 'admin-dashboard') && (
                 <AdminPortal
                   onDirectLoginCandidate={(cand) => handleLaunchCandidateSession(cand)}
@@ -491,7 +501,7 @@ export default function App() {
                   onReviewAttempt={handleReviewPastAttempt}
                 />
               )}
-            </>
+            </Suspense>
           )}
 
           {/* Live Examination Interface */}

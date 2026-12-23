@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { 
   Clock, Flag, ChevronLeft, ChevronRight, Calculator, CheckCircle2, 
   AlertTriangle, User, HelpCircle, Send, GraduationCap, Grid, ChevronDown, ChevronUp
@@ -13,25 +13,65 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const { examType, candidateName, candidateReg, subjects, durationMinutes } = examConfig;
   const isUntimed = Boolean(examConfig.isUntimed);
 
+  const draftKey = useMemo(() => {
+    const candKey = examConfig.candidateId || examConfig.candidateReg || 'anon';
+    const examKey = examConfig.scheduledExamId || examConfig.examType || 'mock';
+    return `prepcbt_exam_draft_${candKey}_${examKey}`;
+  }, [examConfig.candidateId, examConfig.candidateReg, examConfig.scheduledExamId, examConfig.examType]);
+
+  const savedDraft = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(draftKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, [draftKey]);
+
+  const isSubmittedRef = useRef(false);
+  const endTimestampRef = useRef(
+    savedDraft?.endTimestamp && Number.isFinite(savedDraft.endTimestamp)
+      ? savedDraft.endTimestamp
+      : Date.now() + (durationMinutes || 60) * 60 * 1000
+  );
+
   // Active Subject ID
-  const [activeSubject, setActiveSubject] = useState(subjects[0] || 'english');
+  const [activeSubject, setActiveSubject] = useState(() =>
+    savedDraft?.activeSubject && subjects.includes(savedDraft.activeSubject)
+      ? savedDraft.activeSubject
+      : (subjects[0] || 'english')
+  );
 
   // Answers Map: { [questionId]: 'A' | 'B' | 'C' | 'D' }
-  const [answers, setAnswers] = useState({});
+  const [answers, setAnswers] = useState(() =>
+    savedDraft?.answers && typeof savedDraft.answers === 'object' ? savedDraft.answers : {}
+  );
 
   // Flagged Map: { [questionId]: boolean }
-  const [flagged, setFlagged] = useState({});
+  const [flagged, setFlagged] = useState(() =>
+    savedDraft?.flagged && typeof savedDraft.flagged === 'object' ? savedDraft.flagged : {}
+  );
 
   // Active question index within current subject
   const [subjectQuestionIndices, setSubjectQuestionIndices] = useState(() => {
     const initial = {};
-    subjects.forEach(s => { initial[s] = 0; });
+    subjects.forEach(s => {
+      const savedIdx = savedDraft?.subjectQuestionIndices?.[s];
+      initial[s] = typeof savedIdx === 'number' && savedIdx >= 0 ? savedIdx : 0;
+    });
     return initial;
   });
 
   // Timer: durationMinutes * 60 seconds (or elapsedSeconds when untimed)
-  const [timeLeft, setTimeLeft] = useState((durationMinutes || 60) * 60);
-  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(() => {
+    if (isUntimed) return (durationMinutes || 60) * 60;
+    return Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000));
+  });
+  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
+    typeof savedDraft?.elapsedSeconds === 'number' && savedDraft.elapsedSeconds >= 0
+      ? savedDraft.elapsedSeconds
+      : 0
+  );
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showHotkeysHelp, setShowHotkeysHelp] = useState(false);
@@ -83,6 +123,51 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const currentQIndex = subjectQuestionIndices[activeSubject] || 0;
   const currentQuestion = currentSubjectQuestions[currentQIndex];
 
+  const handleAutoSubmit = useCallback(() => {
+    if (isSubmittedRef.current) return;
+    isSubmittedRef.current = true;
+
+    try {
+      localStorage.removeItem(draftKey);
+    } catch {
+      // Ignore storage errors
+    }
+
+    onFinishExam({
+      examConfig,
+      answers,
+      flagged,
+      examQuestionsBySubject,
+      timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
+    });
+  }, [draftKey, examConfig, answers, flagged, examQuestionsBySubject, durationMinutes, timeLeft, elapsedSeconds, isUntimed, onFinishExam]);
+
+  // Keep latest auto-submit reference so timer interval never invokes a stale closure
+  const latestAutoSubmitRef = useRef(handleAutoSubmit);
+  useEffect(() => {
+    latestAutoSubmitRef.current = handleAutoSubmit;
+  }, [handleAutoSubmit]);
+
+  // Persist active exam draft to localStorage so refreshes do not lose answers or timer
+  useEffect(() => {
+    if (isSubmittedRef.current) return;
+    try {
+      localStorage.setItem(
+        draftKey,
+        JSON.stringify({
+          answers,
+          flagged,
+          activeSubject,
+          subjectQuestionIndices,
+          endTimestamp: endTimestampRef.current,
+          elapsedSeconds
+        })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [draftKey, answers, flagged, activeSubject, subjectQuestionIndices, elapsedSeconds]);
+
   // Countdown timer effect (or elapsed time counter when untimed)
   useEffect(() => {
     if (isUntimed) {
@@ -92,29 +177,23 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       return () => clearInterval(interval);
     }
 
+    // If restored draft already expired, submit immediately on next tick
+    if (endTimestampRef.current <= Date.now()) {
+      latestAutoSubmitRef.current();
+      return undefined;
+    }
+
     const interval = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(interval);
-          handleAutoSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
+      const remaining = Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) {
+        clearInterval(interval);
+        latestAutoSubmitRef.current();
+      }
     }, 1000);
 
     return () => clearInterval(interval);
   }, [isUntimed]);
-
-  const handleAutoSubmit = useCallback(() => {
-    onFinishExam({
-      examConfig,
-      answers,
-      flagged,
-      examQuestionsBySubject,
-      timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
-    });
-  }, [examConfig, answers, flagged, examQuestionsBySubject, durationMinutes, timeLeft, elapsedSeconds, isUntimed, onFinishExam]);
 
   const handleSelectOption = useCallback((optionLabel) => {
     if (!currentQuestion) return;

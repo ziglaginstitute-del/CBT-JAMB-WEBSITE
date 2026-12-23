@@ -102,9 +102,13 @@ export default function StudentDashboard({
     ? Math.round(releasedHistory.reduce((acc, curr) => acc + (Number(curr.percentage) || 0), 0) / totalAttempts)
     : 0;
 
-  const highestScore = totalAttempts > 0
-    ? Math.max(...releasedHistory.map(h => Number(h.totalScore) || 0))
-    : 0;
+  const bestAttempt = totalAttempts > 0
+    ? releasedHistory.reduce((best, curr) =>
+        (Number(curr.totalScore) || 0) >= (Number(best.totalScore) || 0) ? curr : best
+      , releasedHistory[0])
+    : null;
+  const highestScore = bestAttempt ? (Number(bestAttempt.totalScore) || 0) : 0;
+  const highestMaxScore = bestAttempt ? (Number(bestAttempt.maxScore) || 400) : 400;
 
   const latestAttempt = releasedHistory[0] || null;
 
@@ -439,7 +443,7 @@ export default function StudentDashboard({
                   totalAttempts > 0 ? (
                     <>
                       {highestScore}
-                      <span className="text-sm font-normal text-[#64748B] dark:text-slate-400"> / 400</span>
+                      <span className="text-sm font-normal text-[#64748B] dark:text-slate-400"> / {highestMaxScore}</span>
                     </>
                   ) : hasPendingOnly ? (
                     'Pending'

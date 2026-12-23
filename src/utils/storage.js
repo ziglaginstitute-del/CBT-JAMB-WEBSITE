@@ -815,6 +815,15 @@ export const recordExamSubmission = (examId, submission) => {
   const exam = exams.find(e => e.id === examId);
   if (exam) {
     if (!exam.submissions) exam.submissions = [];
+    // Prevent duplicate submission for the same candidate in the same scheduled exam
+    const regLower = submission.candidateId ? String(submission.candidateId).toLowerCase() : null;
+    const isDuplicate = exam.submissions.some(s =>
+      (submission.id && s.id === submission.id) ||
+      (submission.candidateRecordId && s.candidateRecordId === submission.candidateRecordId) ||
+      (regLower && s.candidateId && String(s.candidateId).toLowerCase() === regLower)
+    );
+    if (isDuplicate) return true;
+
     const newSubmission = {
       id: submission.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       ...submission,
