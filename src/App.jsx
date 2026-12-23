@@ -395,7 +395,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-[#172B4D] dark:bg-slate-900 dark:text-slate-100 flex flex-col selection:bg-[#159A9C] selection:text-white">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#172B4D] dark:bg-slate-900 dark:text-slate-100 flex flex-col overflow-x-hidden selection:bg-[#159A9C] selection:text-white">
       {/* Header with high-security Admin Active banner & zero-admin public interface */}
       {currentView !== 'exam' && (
         <Header

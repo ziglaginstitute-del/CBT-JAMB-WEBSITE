@@ -118,7 +118,7 @@ export default function ResultAnalytics({
             </p>
 
             <div className="mt-4">
-              {examType === 'JAMB' ? (
+              {String(examType || '').toUpperCase().includes('JAMB') ? (
                 <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold ${getJambRemark(totalScaledJambScore).color}`}>
                   <Award size={16} />
                   <span>{getJambRemark(totalScaledJambScore).label}</span>
@@ -134,7 +134,7 @@ export default function ResultAnalytics({
 
           {/* Big Score Card */}
           <div className="bg-slate-950/70 border border-slate-700/80 rounded-2xl p-6 text-center shrink-0 min-w-[240px] shadow-xl backdrop-blur-md">
-            {examType === 'JAMB' ? (
+            {String(examType || '').toUpperCase().includes('JAMB') ? (
               <div>
                 <span className="text-xs uppercase font-extrabold tracking-wider text-slate-400 font-mono">
                   Aggregate JAMB Score

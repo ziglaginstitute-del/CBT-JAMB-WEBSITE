@@ -179,7 +179,7 @@ export default function Question({
       )}
 
       {/* 4. Main Question Prompt (LaTeX Supported) */}
-      <div className="text-[16px] sm:text-[17px] font-medium text-[#172B4D] dark:text-white leading-relaxed max-w-full overflow-x-auto">
+      <div className="text-[16px] sm:text-[17px] font-medium text-[#172B4D] dark:text-white leading-relaxed max-w-full min-w-0 break-words overflow-x-auto">
         <MathText text={question.question} />
       </div>
 
@@ -297,7 +297,7 @@ export default function Question({
               </span>
 
               {/* Option Content with KaTeX Math Formatting */}
-              <span className="text-[14px] sm:text-[15px] pt-1 flex-1 leading-relaxed overflow-x-auto">
+              <span className="text-[14px] sm:text-[15px] pt-1 flex-1 min-w-0 break-words leading-relaxed overflow-x-auto">
                 <MathText text={opt.text} />
               </span>
 

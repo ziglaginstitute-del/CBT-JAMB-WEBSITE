@@ -249,14 +249,14 @@ html.theme-light button.text-white:not([class*="bg-sky-"]):not([class*="bg-emera
 }
 
 /* Solid colored buttons & modal headers always keep crisp white text */
-html.theme-light button[class*="bg-[#102A43]"],
-html.theme-light button[class*="bg-[#159A9C]"],
-html.theme-light button[class*="bg-[#F28C28]"],
-html.theme-light button[class*="bg-navy"],
-html.theme-light button[class*="bg-[#102A43]"] span,
-html.theme-light button[class*="bg-[#159A9C]"] span,
-html.theme-light button[class*="bg-[#F28C28]"] span,
-html.theme-light button[class*="bg-navy"] span,
+html.theme-light button[class*="bg-[#102A43]"]:not([class*="/"]),
+html.theme-light button[class*="bg-[#159A9C]"]:not([class*="/"]),
+html.theme-light button[class*="bg-[#F28C28]"]:not([class*="/"]),
+html.theme-light button[class*="bg-navy"]:not([class*="/"]),
+html.theme-light button[class*="bg-[#102A43]"]:not([class*="/"]) span,
+html.theme-light button[class*="bg-[#159A9C]"]:not([class*="/"]) span,
+html.theme-light button[class*="bg-[#F28C28]"]:not([class*="/"]) span,
+html.theme-light button[class*="bg-navy"]:not([class*="/"]) span,
 html.theme-light .preserve-white,
 html.theme-light .preserve-white * {
   color: #ffffff !important;

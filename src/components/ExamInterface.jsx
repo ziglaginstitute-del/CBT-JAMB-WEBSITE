@@ -232,7 +232,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   }, [allQuestions, flagged]);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-[#172B4D] dark:text-slate-100 flex flex-col select-none">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-[#172B4D] dark:text-slate-100 flex flex-col select-none overflow-x-hidden">
       {/* Official CBT Top Bar */}
       <header className="bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -419,7 +419,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       {/* Main Examination Body */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Left Column: Question Area */}
-        <div className="lg:col-span-3 flex flex-col justify-between bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 sm:p-8 shadow-sm">
+        <div className="lg:col-span-3 min-w-0 flex flex-col justify-between bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 sm:p-8 shadow-sm">
           {currentQuestion ? (
             <Question
               question={currentQuestion}
@@ -463,9 +463,9 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
         </div>
 
         {/* Right Column: Palette Grid & Candidate Summary */}
-        <div className="space-y-5">
-          {/* Palette Grid Container */}
-          <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
+        <div className="space-y-5 min-w-0 lg:sticky lg:top-4 lg:self-start">
+          {/* Palette Grid Container (Desktop; mobile uses collapsible top navigator) */}
+          <div className="hidden lg:block bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-slate-800">
               <h3 className="font-semibold text-[#172B4D] dark:text-white text-sm">
                 Question Navigator
@@ -551,17 +551,17 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
               </span>
             </div>
             <div className="grid grid-cols-3 gap-2 text-center">
-              <div className="p-2.5 bg-[#F8FAFC] dark:bg-slate-800/60 rounded-lg border border-[#E2E8F0] dark:border-slate-800">
+              <div className="px-1.5 py-2.5 bg-[#F8FAFC] dark:bg-slate-800/60 rounded-lg border border-[#E2E8F0] dark:border-slate-800 min-w-0">
                 <div className="text-base font-bold text-[#159A9C] font-mono">{totalAnswered}</div>
-                <div className="text-[11px] text-[#64748B] dark:text-slate-400">Answered</div>
+                <div className="text-[10px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">Answered</div>
               </div>
-              <div className="p-2.5 bg-[#F8FAFC] dark:bg-slate-800/60 rounded-lg border border-[#E2E8F0] dark:border-slate-800">
+              <div className="px-1.5 py-2.5 bg-[#F8FAFC] dark:bg-slate-800/60 rounded-lg border border-[#E2E8F0] dark:border-slate-800 min-w-0">
                 <div className="text-base font-bold text-[#D97706] font-mono">{totalFlagged}</div>
-                <div className="text-[11px] text-[#64748B] dark:text-slate-400">Flagged</div>
+                <div className="text-[10px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">Flagged</div>
               </div>
-              <div className="p-2.5 bg-[#F8FAFC] dark:bg-slate-800/60 rounded-lg border border-[#E2E8F0] dark:border-slate-800">
+              <div className="px-1.5 py-2.5 bg-[#F8FAFC] dark:bg-slate-800/60 rounded-lg border border-[#E2E8F0] dark:border-slate-800 min-w-0">
                 <div className="text-base font-bold text-[#172B4D] dark:text-slate-300 font-mono">{allQuestions.length - totalAnswered}</div>
-                <div className="text-[11px] text-[#64748B] dark:text-slate-400">Unanswered</div>
+                <div className="text-[10px] sm:text-[11px] text-[#64748B] dark:text-slate-400 truncate">Remaining</div>
               </div>
             </div>
 

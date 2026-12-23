@@ -23,24 +23,24 @@ export default function Header({
           <button
             type="button"
             onClick={() => setActiveTab(isAdminAuthenticated ? 'candidates' : 'login')}
-            className="flex items-center gap-3 text-left group focus:outline-none"
+            className="flex items-center gap-2.5 sm:gap-3 text-left group focus:outline-none min-w-0 shrink-0"
           >
             <div
-              className={`w-10 h-10 rounded-lg flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-[1.03] ${
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-lg flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-[1.03] shrink-0 ${
                 isAdminAuthenticated
                   ? 'bg-[#102A43] ring-2 ring-[#F28C28]/40'
                   : 'bg-[#102A43] dark:bg-[#159A9C]'
               }`}
             >
-              <GraduationCap size={20} className="stroke-[2.2]" />
+              <GraduationCap size={19} className="stroke-[2.2]" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-[19px] font-bold tracking-tight text-[#102A43] dark:text-white font-display">
+                <span className="text-[17px] sm:text-[19px] font-bold tracking-tight text-[#102A43] dark:text-white font-display">
                   Prep<span className={isAdminAuthenticated ? 'text-[#F28C28]' : 'text-[#159A9C]'}>CBT</span>
                 </span>
                 <span
-                  className={`px-2 py-0.5 text-[11px] font-semibold tracking-wide rounded-full border ${
+                  className={`hidden sm:inline-flex px-2 py-0.5 text-[11px] font-semibold tracking-wide rounded-full border ${
                     isAdminAuthenticated
                       ? 'bg-[#F28C28]/10 text-[#D97706] border-[#F28C28]/30 dark:text-amber-300'
                       : 'bg-[#159A9C]/10 text-[#159A9C] border-[#159A9C]/25 dark:text-teal-300'
@@ -58,7 +58,7 @@ export default function Header({
           </button>
 
           {/* Navigation Controls */}
-          <nav className="flex items-center gap-1.5 sm:gap-2" aria-label="Primary Navigation">
+          <nav className="flex items-center gap-1.5 sm:gap-2 shrink-0" aria-label="Primary Navigation">
             {!isAdminAuthenticated ? (
               <>
                 {activeStudent ? (
@@ -66,18 +66,19 @@ export default function Header({
                     <button
                       type="button"
                       onClick={() => setActiveTab('student-dashboard')}
-                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-[12px] sm:text-[13px] font-semibold transition-colors ${
                         activeTab === 'student-dashboard'
                           ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
                           : 'bg-[#F8FAFC] text-[#172B4D] border border-[#E2E8F0] hover:bg-[#F1F5F9] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
                       }`}
+                      title="My Dashboard"
                     >
                       <GraduationCap size={15} />
-                      <span>My Dashboard</span>
+                      <span className="hidden xs:inline sm:inline">Dashboard</span>
                     </button>
 
-                    <div className="flex items-center gap-2 pl-2 border-l border-[#E2E8F0] dark:border-slate-700">
-                      <div className="flex items-center gap-2 text-[13px] text-[#172B4D] dark:text-slate-200">
+                    <div className="flex items-center gap-1.5 sm:gap-2 pl-1.5 sm:pl-2 border-l border-[#E2E8F0] dark:border-slate-700">
+                      <div className="hidden sm:flex items-center gap-2 text-[13px] text-[#172B4D] dark:text-slate-200">
                         <div className="w-7 h-7 rounded-full bg-[#159A9C]/15 text-[#159A9C] font-semibold flex items-center justify-center text-xs">
                           {activeStudent.fullName?.charAt(0)?.toUpperCase() || 'S'}
                         </div>
@@ -90,6 +91,7 @@ export default function Header({
                         onClick={onStudentLogout}
                         className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#FEF2F2] hover:text-[#DC2626] hover:border-[#FECACA] text-[#64748B] text-[12px] font-medium transition-colors dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-rose-950/50 dark:hover:text-rose-300"
                         title="Sign Out"
+                        aria-label="Sign Out"
                       >
                         <LogOut size={14} />
                         <span className="hidden sm:inline">Sign Out</span>
@@ -100,14 +102,15 @@ export default function Header({
                   <button
                     type="button"
                     onClick={() => setActiveTab('login')}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-lg text-[12px] sm:text-[13px] font-semibold transition-colors ${
                       activeTab === 'login'
                         ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
                         : 'bg-[#F8FAFC] text-[#172B4D] border border-[#E2E8F0] hover:bg-[#F1F5F9] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
                     }`}
+                    title="Candidate Portal"
                   >
                     <Key size={14} />
-                    <span>Candidate Portal</span>
+                    <span className="hidden sm:inline">Candidate Portal</span>
                   </button>
                 )}
 
@@ -115,7 +118,7 @@ export default function Header({
                   <button
                     type="button"
                     onClick={onToggleTheme}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-[12px] font-medium bg-white hover:bg-[#F8FAFC] text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] transition-colors dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700"
+                    className="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-2 rounded-lg text-[12px] font-medium bg-white hover:bg-[#F8FAFC] text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] transition-colors dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700"
                     title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                     aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                   >
@@ -131,8 +134,9 @@ export default function Header({
                 <button
                   type="button"
                   onClick={onOpenInstructions}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] rounded-lg transition-colors dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-2 text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] rounded-lg transition-colors dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800"
                   title="Keyboard Shortcuts & Examination Guidelines"
+                  aria-label="Help"
                 >
                   <HelpCircle size={15} />
                   <span className="hidden sm:inline">Help</span>
