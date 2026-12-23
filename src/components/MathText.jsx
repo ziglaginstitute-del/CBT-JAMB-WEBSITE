@@ -48,7 +48,7 @@ export default function MathText({ text, className = '' }) {
           return [
             <span
               key="bare-full"
-              className="inline-block px-0.5 text-sky-300 align-middle"
+              className="inline-block px-0.5 text-[#102A43] dark:text-sky-300 align-middle max-w-full overflow-x-auto"
               dangerouslySetInnerHTML={{ __html: fullRender }}
             />
           ];
@@ -77,12 +77,12 @@ export default function MathText({ text, className = '' }) {
           return (
             <span
               key={index}
-              className="my-2 block overflow-x-auto py-1 text-sky-300 text-center"
+              className="my-2 block overflow-x-auto py-1 text-[#102A43] dark:text-sky-300 text-center"
               dangerouslySetInnerHTML={{ __html: html }}
             />
           );
         }
-        return <span key={index} className="font-mono text-sky-400">{part}</span>;
+        return <span key={index} className="font-mono text-[#102A43] dark:text-sky-400">{part}</span>;
       }
 
       // 2. Display math \[...\]
@@ -93,12 +93,12 @@ export default function MathText({ text, className = '' }) {
           return (
             <span
               key={index}
-              className="my-2 block overflow-x-auto py-1 text-sky-300 text-center"
+              className="my-2 block overflow-x-auto py-1 text-[#102A43] dark:text-sky-300 text-center"
               dangerouslySetInnerHTML={{ __html: html }}
             />
           );
         }
-        return <span key={index} className="font-mono text-sky-400">{part}</span>;
+        return <span key={index} className="font-mono text-[#102A43] dark:text-sky-400">{part}</span>;
       }
 
       // 3. Inline math $...$
@@ -109,12 +109,12 @@ export default function MathText({ text, className = '' }) {
           return (
             <span
               key={index}
-              className="inline-block px-0.5 text-sky-300 align-baseline"
+              className="inline-block px-0.5 text-[#102A43] dark:text-sky-300 align-baseline"
               dangerouslySetInnerHTML={{ __html: html }}
             />
           );
         }
-        return <span key={index} className="font-mono text-sky-400">{part}</span>;
+        return <span key={index} className="font-mono text-[#102A43] dark:text-sky-400">{part}</span>;
       }
 
       // 4. Inline math \(...\)

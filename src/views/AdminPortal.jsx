@@ -115,48 +115,48 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
       )}
 
       {/* Admin Executive Header Bar */}
-      <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
+      <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-6 shadow-sm flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
         <div>
-          <div className="flex items-center gap-2 mb-1.5">
-            <span className="px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1.5">
-              <ShieldCheck size={14} />
-              <span>PrepCBT Master Administration Suite</span>
+          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-[#102A43]/10 text-[#102A43] dark:bg-amber-500/15 dark:text-amber-300 border border-[#102A43]/20 dark:border-amber-500/30 flex items-center gap-1.5">
+              <ShieldCheck size={13} className="text-[#159A9C]" />
+              <span>PrepCBT Master Administration</span>
             </span>
             {isElectron ? (
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#159A9C]/10 text-[#159A9C] border border-[#159A9C]/25">
                 Offline Windows Desktop Engine
               </span>
             ) : (
-              <span className="px-2.5 py-1 rounded-full text-xs font-mono font-bold bg-slate-800 text-slate-400 border border-slate-700">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono font-medium bg-[#F1F5F9] text-[#64748B] border border-[#E2E8F0] dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700">
                 Web Edition
               </span>
             )}
           </div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+          <h1 className="text-[24px] sm:text-[28px] font-bold text-[#102A43] dark:text-white tracking-tight font-display">
             Institutional Exam Center Controller
           </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1 max-w-2xl">
-            Manage question banks with offline USB sync, authorize candidate re-sits, configure scheduled mock windows, and lock workstations into tamper-proof Kiosk mode.
+          <p className="text-[13px] sm:text-[14px] text-[#64748B] dark:text-slate-400 mt-1 max-w-2xl">
+            Manage question banks with offline USB sync, authorize candidate re-sits, configure scheduled mock windows, and lock workstations into Kiosk mode.
           </p>
         </div>
 
         {/* Global Hardware & Lockdown Quick Controls */}
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Multi-Admin Live Concurrent Sync Status */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-xs text-slate-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-semibold hidden sm:inline">Multi-Admin Sync:</span>
-            <span className="text-slate-400 font-mono text-[11px]">
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#F8FAFC] dark:bg-slate-950/80 border border-[#E2E8F0] dark:border-slate-800 text-xs text-[#172B4D] dark:text-slate-300">
+            <span className="w-2 h-2 rounded-full bg-[#16A34A]" />
+            <span className="font-medium hidden sm:inline">Live Sync:</span>
+            <span className="text-[#64748B] dark:text-slate-400 font-mono text-[11px]">
               {lastSyncTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
             </span>
             <button
               type="button"
               onClick={handleManualCloudSync}
               disabled={isSyncingLive}
-              className="p-1 text-slate-400 hover:text-sky-400 transition"
+              className="p-1 text-[#64748B] hover:text-[#159A9C] transition"
               title="Manual cloud sync from Supabase"
             >
-              <RefreshCw size={13} className={isSyncingLive ? 'animate-spin text-sky-400' : ''} />
+              <RefreshCw size={13} className={isSyncingLive ? 'animate-spin text-[#159A9C]' : ''} />
             </button>
           </div>
 
@@ -164,10 +164,10 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
             type="button"
             onClick={handleExportFlashDrive}
             disabled={isExporting}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition shadow-sm disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-[#F8FAFC] text-[#172B4D] border border-[#E2E8F0] transition shadow-sm disabled:opacity-50 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700"
             title="Export full question bank to USB drive"
           >
-            <Usb size={15} className="text-sky-400" />
+            <Usb size={15} className="text-[#159A9C]" />
             <span>{isExporting ? 'Exporting...' : 'Export USB'}</span>
           </button>
 
@@ -175,20 +175,20 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
             type="button"
             onClick={handleImportFlashDrive}
             disabled={isImporting}
-            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition shadow-sm disabled:opacity-50"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-[#F8FAFC] text-[#172B4D] border border-[#E2E8F0] transition shadow-sm disabled:opacity-50 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 dark:border-slate-700"
             title="Import questions from USB drive"
           >
-            <HardDrive size={15} className="text-amber-400" />
+            <HardDrive size={15} className="text-[#F28C28]" />
             <span>{isImporting ? 'Importing...' : 'Import USB'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleToggleKiosk}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black transition shadow-lg shrink-0 ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition shadow-sm shrink-0 ${
               isKioskMode 
-                ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-rose-600/30' 
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/30'
+                ? 'bg-[#DC2626] hover:bg-[#B91C1C] text-white' 
+                : 'bg-[#102A43] hover:bg-[#1D3B58] text-white dark:bg-[#159A9C]'
             }`}
           >
             {isKioskMode ? <Unlock size={15} /> : <Lock size={15} />}
@@ -198,13 +198,13 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto text-xs sm:text-sm font-bold">
+      <div className="flex items-center gap-2 border-b border-[#E2E8F0] dark:border-slate-800 pb-3 overflow-x-auto text-xs sm:text-sm font-semibold">
         <button
           onClick={() => setActiveAdminTab('question-bank')}
-          className={`px-4 py-2 rounded-xl flex items-center gap-2 transition ${
+          className={`px-4 py-2 rounded-lg flex items-center gap-2 transition ${
             activeAdminTab === 'question-bank'
-              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+              : 'bg-white text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
           }`}
         >
           <BookOpen size={16} />
@@ -213,10 +213,10 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
 
         <button
           onClick={() => setActiveAdminTab('subjects')}
-          className={`px-4 py-2 rounded-xl flex items-center gap-2 transition ${
+          className={`px-4 py-2 rounded-lg flex items-center gap-2 transition ${
             activeAdminTab === 'subjects'
-              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+              : 'bg-white text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
           }`}
         >
           <Layers size={16} />
@@ -225,10 +225,10 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
 
         <button
           onClick={() => setActiveAdminTab('candidates')}
-          className={`px-4 py-2 rounded-xl flex items-center gap-2 transition ${
+          className={`px-4 py-2 rounded-lg flex items-center gap-2 transition ${
             activeAdminTab === 'candidates'
-              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+              : 'bg-white text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
           }`}
         >
           <Users size={16} />
@@ -237,10 +237,10 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
 
         <button
           onClick={() => setActiveAdminTab('gradebook')}
-          className={`px-4 py-2 rounded-xl flex items-center gap-2 transition ${
+          className={`px-4 py-2 rounded-lg flex items-center gap-2 transition ${
             activeAdminTab === 'gradebook'
-              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+              : 'bg-white text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
           }`}
         >
           <BarChart3 size={16} />
@@ -249,10 +249,10 @@ export default function AdminPortal({ onDirectLoginCandidate, onDirectLaunchExam
 
         <button
           onClick={() => setActiveAdminTab('scheduler')}
-          className={`px-4 py-2 rounded-xl flex items-center gap-2 transition ${
+          className={`px-4 py-2 rounded-lg flex items-center gap-2 transition ${
             activeAdminTab === 'scheduler'
-              ? 'bg-sky-600 text-white shadow-md shadow-sky-600/25'
-              : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+              : 'bg-white text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
           }`}
         >
           <Calendar size={16} />

@@ -15,6 +15,7 @@ import ExamSetupModal from './components/ExamSetupModal';
 import InstructionsModal from './components/InstructionsModal';
 import ExamSubmissionSuccess from './components/ExamSubmissionSuccess';
 import AdminPortal from './views/AdminPortal';
+import AdminLayout from './components/AdminLayout';
 import SubjectManager from './components/SubjectManager';
 import ErrorBoundary from './components/ErrorBoundary';
 import { 
@@ -394,7 +395,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 flex flex-col selection:bg-sky-500 selection:text-white">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#172B4D] dark:bg-slate-900 dark:text-slate-100 flex flex-col selection:bg-[#159A9C] selection:text-white">
       {/* Header with high-security Admin Active banner & zero-admin public interface */}
       {currentView !== 'exam' && (
         <Header
@@ -443,28 +444,36 @@ export default function App() {
                 />
               )}
 
-              {currentView === 'candidates' && (
-                <CandidateManager
-                  onDirectLoginCandidate={(cand) => handleLaunchCandidateSession(cand)}
-                />
-              )}
+              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams'].includes(currentView) && (
+                <AdminLayout
+                  activeView={currentView}
+                  onNavigate={handleNavigate}
+                  onLockAdminSession={handleLockAdminSession}
+                >
+                  {currentView === 'candidates' && (
+                    <CandidateManager
+                      onDirectLoginCandidate={(cand) => handleLaunchCandidateSession(cand)}
+                    />
+                  )}
 
-              {currentView === 'candidate-results' && (
-                <CandidateResultsTable />
-              )}
+                  {currentView === 'candidate-results' && (
+                    <CandidateResultsTable />
+                  )}
 
-              {currentView === 'question-bank' && (
-                <QuestionBankManager />
-              )}
+                  {currentView === 'question-bank' && (
+                    <QuestionBankManager />
+                  )}
 
-              {currentView === 'subjects' && (
-                <SubjectManager />
-              )}
+                  {currentView === 'subjects' && (
+                    <SubjectManager />
+                  )}
 
-              {currentView === 'scheduled-exams' && (
-                <ExamScheduler
-                  onDirectLaunchExam={handleDirectLaunchScheduledExam}
-                />
+                  {currentView === 'scheduled-exams' && (
+                    <ExamScheduler
+                      onDirectLaunchExam={handleDirectLaunchScheduledExam}
+                    />
+                  )}
+                </AdminLayout>
               )}
 
               {currentView === 'practice' && (
@@ -540,23 +549,23 @@ export default function App() {
 
       {/* Footer when not taking an exam */}
       {currentView !== 'exam' && (
-        <footer className="mt-auto border-t border-slate-800/80 bg-slate-950/70 py-6 text-center text-xs text-slate-400">
+        <footer className="mt-auto border-t border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-950/70 py-5 text-center text-xs text-[#64748B] dark:text-slate-400">
           <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <p className="text-slate-400">
-              PrepCBT • High-Standard JAMB UTME & WASSCE Computer-Based Test Simulator
+            <p>
+              PrepCBT by Ziglag Institute • JAMB UTME &amp; WASSCE Examination Portal
             </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-4 text-slate-400">
+            <div className="flex flex-wrap items-center justify-center gap-4">
               <button 
                 onClick={() => setCurrentView('login')} 
-                className="hover:text-sky-400 transition font-medium text-sky-400"
+                className="hover:text-[#102A43] dark:hover:text-teal-300 transition font-medium text-[#159A9C]"
               >
                 Candidate Login
               </button>
 
               <button 
                 onClick={() => setIsInstructionsOpen(true)} 
-                className="hover:text-sky-400 transition"
+                className="hover:text-[#102A43] dark:hover:text-slate-200 transition"
               >
                 Shortcuts Guide
               </button>
@@ -564,21 +573,21 @@ export default function App() {
               {/* Privilege Admin Links: Shown ONLY if Admin Session is Active */}
               {isAdminAuthenticated ? (
                 <>
-                  <button onClick={() => setCurrentView('candidates')} className="hover:text-amber-400 text-amber-300 font-semibold transition">
+                  <button onClick={() => setCurrentView('candidates')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
                     Candidates Roster
                   </button>
-                  <button onClick={() => setCurrentView('candidate-results')} className="hover:text-amber-400 text-amber-300 font-semibold transition">
+                  <button onClick={() => setCurrentView('candidate-results')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
                     Gradebook
                   </button>
-                  <button onClick={() => setCurrentView('question-bank')} className="hover:text-amber-400 text-amber-300 font-semibold transition">
+                  <button onClick={() => setCurrentView('question-bank')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
                     Question Bank
                   </button>
-                  <button onClick={() => setCurrentView('scheduled-exams')} className="hover:text-amber-400 text-amber-300 font-semibold transition">
+                  <button onClick={() => setCurrentView('scheduled-exams')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
                     Mocks Scheduler
                   </button>
                   <button 
                     onClick={handleLockAdminSession}
-                    className="text-rose-400 hover:text-rose-300 font-bold transition flex items-center gap-1"
+                    className="text-[#DC2626] hover:underline font-semibold transition flex items-center gap-1"
                   >
                     <Lock size={12} />
                     <span>Lock Admin Session</span>
@@ -589,11 +598,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setIsAdminAuthModalOpen(true)}
-                  className="p-1.5 text-slate-600 hover:text-slate-400 transition rounded-md hover:bg-slate-800/50"
+                  className="p-1.5 text-[#94A3B8] hover:text-[#102A43] dark:text-slate-500 dark:hover:text-slate-300 transition rounded-md hover:bg-[#F1F5F9] dark:hover:bg-slate-800/50"
                   title="Staff Portal (Ctrl + Shift + A)"
                   aria-label="Staff Portal"
                 >
-                  <Lock size={13} className="opacity-60 hover:opacity-100" />
+                  <Lock size={13} className="opacity-70 hover:opacity-100" />
                 </button>
               )}
             </div>

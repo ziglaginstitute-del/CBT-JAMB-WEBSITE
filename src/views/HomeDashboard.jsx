@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Key, Lock, User, ShieldCheck, 
-  CheckCircle2, ArrowRight, Eye, EyeOff, 
-  AlertCircle, Mail, Clock, Award, UserPlus, Sparkles 
+import {
+  Key, Lock, User, ShieldCheck, CheckCircle2, ArrowRight,
+  Eye, EyeOff, AlertCircle, UserPlus
 } from 'lucide-react';
-import { 
-  findCandidateByCredentials, 
+import {
+  findCandidateByCredentials,
   getScheduledExams,
   syncFromSupabase,
   getGlobalResultsReleased
@@ -14,6 +13,7 @@ import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
 import StudentSelfRegistration from '../components/StudentSelfRegistration';
 import GoogleExamAuthModal from '../components/GoogleExamAuthModal';
+import { Button, Input, Card, Modal, Tabs, StatusBadge } from '../components/ui';
 
 export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
@@ -21,9 +21,10 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [showForgotHelp, setShowForgotHelp] = useState(false);
-  
+
   // Verification Modal state
   const [verifiedCandidate, setVerifiedCandidate] = useState(null);
   const [assignedExam, setAssignedExam] = useState(null);
@@ -43,10 +44,15 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
     if (!username.trim() || !password.trim()) {
-      setErrorMessage('Please enter both your Registration Number and Passcode.');
+      setErrorMessage('Please enter both your Registration Number (or Email) and Examination Passcode.');
       return;
     }
-    await verifyCandidateCredentials(username, password);
+    setIsLoggingIn(true);
+    try {
+      await verifyCandidateCredentials(username, password);
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
   const verifyCandidateCredentials = async (userVal, passVal) => {
@@ -54,7 +60,6 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
     let candidate = findCandidateByCredentials(userVal, passVal);
 
     if (!candidate) {
-      // Sync from Supabase in case candidate was created remotely
       try {
         await syncFromSupabase();
         candidate = findCandidateByCredentials(userVal, passVal);
@@ -64,23 +69,24 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
     }
 
     if (!candidate) {
-      setErrorMessage('Invalid Registration Number or Passcode. Please check your docket credentials or report to the center invigilator.');
+      setErrorMessage(
+        'Invalid Registration Number/Email or Passcode. Please check your credentials or contact your center invigilator.'
+      );
       setVerifiedCandidate(null);
       return;
     }
 
-    // Always route authenticated students (old or new) to their personal Student Dashboard first!
-    // From their dashboard, they can choose to take a regular exam, untimed practice, or scheduled mock.
+    // Route authenticated students directly to their Student Dashboard
     if (onStudentLogin) {
       onStudentLogin(candidate);
       return;
     }
 
-    // Check if candidate already completed their CBT examination
     if (candidate.status === 'Completed') {
-      const isSelfReg = candidate.isSelfRegistered || 
-                        candidate.category === 'Online Self-Service' || 
-                        candidate.category === 'Targeted Topic Practice';
+      const isSelfReg =
+        candidate.isSelfRegistered ||
+        candidate.category === 'Online Self-Service' ||
+        candidate.category === 'Targeted Topic Practice';
       const isReleased = isSelfReg || candidate.resultsReleased || getGlobalResultsReleased();
       if (isReleased) {
         setReviewCandidate(candidate);
@@ -90,13 +96,12 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
       return;
     }
 
-    // Check if assigned to a scheduled exam time window
     let scheduledExam = null;
     let windowCheck = { valid: true, message: '' };
 
     if (candidate.scheduledExamId) {
       const allExams = getScheduledExams();
-      scheduledExam = allExams.find(e => e.id === candidate.scheduledExamId);
+      scheduledExam = allExams.find((e) => e.id === candidate.scheduledExamId);
 
       if (scheduledExam) {
         const now = new Date();
@@ -124,66 +129,51 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
 
   const handleConfirmStartExam = () => {
     if (!verifiedCandidate) return;
-
     if (!timeWindowStatus.valid) {
       setErrorMessage(timeWindowStatus.message);
       return;
     }
-
-    // Launch official personalized CBT engine
     onLoginSuccess(verifiedCandidate, assignedExam);
   };
 
   return (
-    <div className="min-h-[85vh] flex flex-col justify-center items-center px-4 py-8 max-w-5xl mx-auto">
-      
-      {/* Official CBT Top Seal */}
-      <div className="w-full text-center space-y-2 mb-6">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-800 border border-slate-700/80 text-sky-400 text-xs font-semibold shadow-md">
-          <ShieldCheck size={15} />
-          <span>PrepCBT Accredited Examination Portal • Federal Standard</span>
+    <div className="flex-1 flex flex-col justify-center items-center px-4 py-8 sm:py-10 max-w-5xl mx-auto w-full">
+      {/* Compact Portal Header */}
+      <div className="w-full max-w-2xl text-center space-y-2 mb-6">
+        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-[#102A43] dark:text-teal-300 text-[12px] font-medium">
+          <ShieldCheck size={14} className="text-[#159A9C]" />
+          <span>PrepCBT by Ziglag Institute • JAMB UTME &amp; WASSCE</span>
         </div>
-        <h1 className="text-3xl sm:text-4xl lg:text-5xl font-black text-white tracking-tight">
-          {authMode === 'login' ? 'Candidate CBT Login Terminal' : 'Student Self-Service Registration'}
+
+        <h1 className="text-[28px] sm:text-[32px] font-bold text-[#102A43] dark:text-white tracking-tight font-display">
+          {authMode === 'login' ? 'Welcome to PrepCBT' : 'Create Your Candidate Account'}
         </h1>
-        <p className="text-xs sm:text-sm text-slate-400 max-w-xl mx-auto">
+
+        <p className="text-[14px] text-[#64748B] dark:text-slate-400 max-w-xl mx-auto">
           {authMode === 'login'
-            ? 'Enter your official registration number or email address and passcode to verify your docket and begin.'
-            : 'Register your examination profile, select your preferred exam category (JAMB, WASSCE, or Topic Drills), filter topics, and commence testing immediately.'}
+            ? 'Sign in with your registration number or email address and examination passcode to open your dashboard.'
+            : 'Register your candidate profile to access practice tests, scheduled mock examinations, and performance tracking.'}
         </p>
       </div>
 
-      {/* Mode Switcher Tabs */}
-      <div className="flex items-center justify-center gap-2 p-1.5 bg-slate-900/90 border border-slate-700/80 rounded-2xl w-full max-w-md mx-auto mb-8 shadow-xl backdrop-blur-md">
-        <button
-          type="button"
-          onClick={() => { setAuthMode('login'); setErrorMessage(''); }}
-          className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-            authMode === 'login'
-              ? 'bg-sky-500 text-white shadow-md shadow-sky-500/25 scale-[1.02]'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-          }`}
-        >
-          <Key size={15} />
-          <span>Candidate Login</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => { setAuthMode('register'); setErrorMessage(''); }}
-          className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-bold transition-all ${
-            authMode === 'register'
-              ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25 scale-[1.02]'
-              : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-          }`}
-        >
-          <UserPlus size={15} />
-          <span>New Student Registration</span>
-        </button>
+      {/* Mode Switcher */}
+      <div className="mb-6">
+        <Tabs
+          activeTab={authMode}
+          onChange={(mode) => {
+            setAuthMode(mode);
+            setErrorMessage('');
+          }}
+          tabs={[
+            { id: 'login', label: 'Candidate Login', icon: Key },
+            { id: 'register', label: 'New Student Registration', icon: UserPlus }
+          ]}
+        />
       </div>
 
-      {/* Main Content Area based on authMode */}
+      {/* Auth Content */}
       {authMode === 'register' ? (
-        <div className="w-full max-w-3xl mx-auto">
+        <div className="w-full max-w-2xl mx-auto">
           <StudentSelfRegistration
             onRegistrationSuccess={(cand) => {
               if (onStudentLogin) {
@@ -199,148 +189,141 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           />
         </div>
       ) : (
-        <div className="w-full max-w-lg mx-auto">
-          
-          {/* Candidate CBT Login Form */}
-          <div className="bg-slate-800/90 border border-slate-700/80 rounded-2xl p-6 sm:p-8 shadow-2xl backdrop-blur-md">
-            <div className="flex items-center gap-3 pb-5 border-b border-slate-700/80 mb-6">
-              <div className="w-12 h-12 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-center text-sky-400 shadow-inner">
-                <Key size={24} className="stroke-[2.2]" />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-white tracking-tight">Student Candidate Authentication</h2>
-                <p className="text-xs text-slate-400">Accredited Terminal • Computer-Based Testing Session</p>
-              </div>
+        <div className="w-full max-w-md mx-auto">
+          <Card padding="p-6 sm:p-7">
+            <div className="mb-5">
+              <h2 className="text-[18px] font-semibold text-[#172B4D] dark:text-slate-100">
+                Candidate Sign In
+              </h2>
+              <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                Enter your examination docket details or continue with Google.
+              </p>
             </div>
 
-            {/* Google Fast-Track Sign In Button */}
-            <div className="mb-6">
-              <button
-                type="button"
-                onClick={() => setShowGoogleModal(true)}
-                className="w-full py-3.5 px-4 rounded-xl border border-slate-700 bg-slate-900/90 hover:bg-slate-700/60 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-3 transition-all shadow-md hover:border-slate-500 hover:scale-[1.01] active:scale-[0.99]"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
-                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                </svg>
-                <span>Continue with Google Account</span>
-              </button>
+            {/* Google Sign-In */}
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
+              onClick={() => setShowGoogleModal(true)}
+              className="w-full"
+            >
+              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+              </svg>
+              <span>Continue with Google Account</span>
+            </Button>
 
-              <div className="relative flex items-center justify-center mt-5">
-                <div className="border-t border-slate-700/80 w-full"></div>
-                <span className="bg-slate-800 px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
-                  Or manual registration sign-in
-                </span>
-              </div>
+            <div className="relative flex items-center justify-center my-5">
+              <div className="border-t border-[#E2E8F0] dark:border-slate-700 w-full" />
+              <span className="bg-white dark:bg-slate-800 px-3 text-[11px] font-medium text-[#64748B] dark:text-slate-400 uppercase tracking-wider shrink-0">
+                Or sign in manually
+              </span>
             </div>
 
-            <form onSubmit={handleLoginSubmit} className="space-y-5">
-              {/* Error Banner */}
+            <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
               {errorMessage && (
-                <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-start gap-2.5 animate-fadeIn">
-                  <AlertCircle size={16} className="shrink-0 mt-0.5 text-rose-400" />
-                  <span className="leading-relaxed">{errorMessage}</span>
+                <div
+                  className="p-3 rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/25 text-[#DC2626] dark:text-rose-300 text-[13px] flex items-start gap-2"
+                  role="alert"
+                >
+                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <span>{errorMessage}</span>
                 </div>
               )}
 
-              {/* Registration Number or Email Input */}
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-300 tracking-wide uppercase">
-                  Registration Number or Email Address
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <User size={18} />
-                  </div>
-                  <input
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="e.g. 2026/UTME/014 or student@gmail.com"
-                    className="w-full pl-10 pr-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition"
-                    required
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Enter your official examination slip code or your registered email address
-                </p>
-              </div>
+              <Input
+                label="Registration Number or Email Address"
+                required
+                type="text"
+                value={username}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (errorMessage) setErrorMessage('');
+                }}
+                placeholder="e.g. 2026/UTME/014 or student@gmail.com"
+                leftIcon={User}
+                helperText="Enter your examination slip number or registered email"
+                autoComplete="username"
+              />
 
-              {/* Password / Passcode Input */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-300 tracking-wide uppercase">
-                  Candidate Passcode
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <Lock size={18} />
-                  </div>
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="e.g. PASS-XXXX"
-                    className="w-full pl-10 pr-12 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:border-sky-500 focus:ring-1 focus:ring-sky-500 transition font-mono"
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-200"
-                  >
-                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
-                </div>
-                
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mt-1">
+                <Input
+                  label="Examination Passcode"
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (errorMessage) setErrorMessage('');
+                  }}
+                  placeholder="e.g. PASS-XXXX"
+                  leftIcon={Lock}
+                  inputClassName="font-mono"
+                  autoComplete="current-password"
+                  rightElement={
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide passcode' : 'Show passcode'}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-700 transition-colors"
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                      <span>{showPassword ? 'Hide' : 'Show'}</span>
+                    </button>
+                  }
+                />
+                <div className="flex items-center justify-between text-[12px] text-[#64748B] dark:text-slate-400">
                   <span>Case-sensitive candidate access code</span>
                   <button
                     type="button"
                     onClick={() => setShowForgotHelp(true)}
-                    className="text-sky-400 hover:text-sky-300 underline font-medium"
+                    className="text-[#159A9C] hover:underline font-medium"
                   >
-                    Forgot Passcode?
+                    Forgot passcode?
                   </button>
                 </div>
               </div>
 
-              {/* Submit Button */}
-              <div className="pt-2">
-                <button
-                  type="submit"
-                  className="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-sky-500 to-sky-600 hover:from-sky-400 hover:to-sky-500 text-white shadow-lg shadow-sky-500/25 transition-all hover:scale-[1.01] active:scale-[0.99] flex items-center justify-center gap-2"
-                >
-                  <span>Login to Dashboard</span>
-                  <ArrowRight size={18} />
-                </button>
-              </div>
+              <Button
+                type="submit"
+                variant="primary"
+                size="lg"
+                loading={isLoggingIn}
+                className="w-full mt-2"
+              >
+                <span>{isLoggingIn ? 'Verifying Credentials...' : 'Login to Dashboard'}</span>
+                {!isLoggingIn && <ArrowRight size={16} />}
+              </Button>
 
-              {/* Switch to self-registration */}
               <div className="pt-2 text-center">
                 <button
                   type="button"
-                  onClick={() => { setAuthMode('register'); setErrorMessage(''); }}
-                  className="text-xs text-sky-400 hover:text-sky-300 font-medium inline-flex items-center gap-1.5 transition"
+                  onClick={() => {
+                    setAuthMode('register');
+                    setErrorMessage('');
+                  }}
+                  className="text-[13px] text-[#64748B] dark:text-slate-400 hover:text-[#102A43] dark:hover:text-white transition-colors"
                 >
-                  <span>New student or want to select specific topics? Register here</span>
-                  <ArrowRight size={13} />
+                  New student?{' '}
+                  <span className="text-[#159A9C] font-semibold hover:underline">
+                    Register here
+                  </span>
                 </button>
               </div>
             </form>
 
-            {/* Biometric & System Security Notice */}
-            <div className="mt-6 pt-5 border-t border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
+            <div className="mt-5 pt-4 border-t border-[#E2E8F0] dark:border-slate-700 flex items-center justify-between text-[12px] text-[#64748B] dark:text-slate-400">
               <span className="flex items-center gap-1.5">
-                <CheckCircle2 size={13} className="text-emerald-400" />
-                Accredited Anti-Malpractice Sandbox
+                <CheckCircle2 size={14} className="text-[#16A34A]" />
+                Secure CBT Environment
               </span>
-              <span>Version 2026.4</span>
+              <span>PrepCBT 2026</span>
             </div>
-          </div>
-
+          </Card>
         </div>
       )}
 
@@ -357,58 +340,35 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
       )}
 
       {/* Candidate Credential Recovery Guidance Modal */}
-      {showForgotHelp && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-700/90 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center">
-                  <Key size={18} />
-                </div>
-                <div>
-                  <h3 className="font-bold text-white text-sm">Passcode Recovery Guide</h3>
-                  <p className="text-[11px] text-slate-400">Candidate Credential Support</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowForgotHelp(false)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg"
-              >
-                ✕
-              </button>
+      <Modal
+        isOpen={showForgotHelp}
+        onClose={() => setShowForgotHelp(false)}
+        title="Passcode Recovery Guide"
+        description="Candidate credential support"
+        size="sm"
+        footer={
+          <Button variant="primary" onClick={() => setShowForgotHelp(false)}>
+            Return to Login
+          </Button>
+        }
+      >
+        <div className="space-y-3 text-[13px] text-[#64748B] dark:text-slate-300 leading-relaxed">
+          <p>
+            Candidate passcodes are issued on your official examination docket or created during self-registration.
+          </p>
+          <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 space-y-2">
+            <div className="font-semibold text-[#172B4D] dark:text-slate-100 flex items-center gap-1.5">
+              <ShieldCheck size={15} className="text-[#159A9C]" />
+              <span>How to recover your passcode</span>
             </div>
-
-            <div className="text-xs text-slate-300 space-y-3 leading-relaxed">
-              <p>
-                Under official CBT regulations, candidate passcodes are strictly issued on physical examination dockets.
-              </p>
-
-              <div className="bg-slate-800/80 p-3.5 rounded-xl border border-slate-700 space-y-2 text-slate-300">
-                <div className="font-semibold text-white flex items-center gap-1.5 text-xs">
-                  <ShieldCheck size={14} className="text-sky-400" />
-                  <span>How to obtain or reset your passcode:</span>
-                </div>
-                <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-400">
-                  <li>Refer to your printed official <strong>Examination Slip / Photocard</strong>.</li>
-                  <li>If lost, report immediately to the <strong>Center Invigilator</strong> or School Exam Officer.</li>
-                  <li>The center administrator can instantly issue a new passcode from their secure terminal.</li>
-                </ul>
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setShowForgotHelp(false)}
-                className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold transition"
-              >
-                Understood, Return to Login
-              </button>
-            </div>
+            <ul className="list-disc pl-4 space-y-1 text-[12px]">
+              <li>Check your printed official Examination Slip / Photocard.</li>
+              <li>If lost, contact your Center Invigilator or School Exam Officer.</li>
+              <li>Center administrators can issue a replacement passcode from the Admin Console.</li>
+            </ul>
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Student Post-Exam Approved Result & Detailed Breakdown Review Modal */}
       {reviewCandidate && (
@@ -419,67 +379,42 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
       )}
 
       {/* Official Score Withheld / Results Under Audit Notice Modal */}
-      {withheldNoticeCandidate && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-amber-500/30 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-start gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
-                <Lock size={24} className="stroke-[2.2]" />
-              </div>
-              <div>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-500/15 border border-amber-500/30 text-amber-400">
-                  Examination Recorded • Scores Withheld
-                </span>
-                <h3 className="text-lg font-black text-white mt-1">Official Result Under Administrative Audit</h3>
-              </div>
-            </div>
-
-            <div className="p-4 bg-slate-950/70 border border-slate-800 rounded-2xl space-y-2 text-xs">
+      <Modal
+        isOpen={Boolean(withheldNoticeCandidate)}
+        onClose={() => setWithheldNoticeCandidate(null)}
+        title="Official Result Under Administrative Audit"
+        size="md"
+        footer={
+          <Button variant="primary" onClick={() => setWithheldNoticeCandidate(null)}>
+            Return to Portal
+          </Button>
+        }
+      >
+        {withheldNoticeCandidate && (
+          <div className="space-y-4">
+            <StatusBadge variant="warning">Examination Recorded • Scores Pending Release</StatusBadge>
+            <div className="p-4 bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 rounded-lg space-y-2 text-[13px]">
               <div className="flex justify-between">
-                <span className="text-slate-400">Candidate Name:</span>
-                <strong className="text-white font-bold">{withheldNoticeCandidate.fullName}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Registration Number:</span>
-                <strong className="text-sky-400 font-mono font-bold">{withheldNoticeCandidate.username}</strong>
+                <span className="text-[#64748B]">Candidate Name:</span>
+                <strong className="text-[#172B4D] dark:text-white">{withheldNoticeCandidate.fullName}</strong>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-400">Examination Track:</span>
-                <span className="text-slate-300 uppercase font-semibold">{withheldNoticeCandidate.examType || 'JAMB UTME'}</span>
+                <span className="text-[#64748B]">Registration Number:</span>
+                <strong className="text-[#102A43] dark:text-teal-300 font-mono">{withheldNoticeCandidate.username}</strong>
               </div>
-              <div className="flex justify-between pt-1 border-t border-slate-800/80">
-                <span className="text-slate-400">Target Delivery Email:</span>
-                <span className="text-sky-300 font-mono text-[11px] font-medium">
-                  {withheldNoticeCandidate.email || 'No email registered on docket'}
+              <div className="flex justify-between">
+                <span className="text-[#64748B]">Examination Track:</span>
+                <span className="font-medium text-[#172B4D] dark:text-slate-200">
+                  {withheldNoticeCandidate.examType || 'JAMB UTME'}
                 </span>
               </div>
             </div>
-
-            <div className="p-4 rounded-xl bg-slate-800/60 border border-slate-700/80 text-xs text-slate-300 space-y-2 leading-relaxed">
-              <p>
-                Your CBT examination answers have been securely submitted and logged. Under center anti-malpractice regulations, immediate scores are locked at the candidate terminal.
-              </p>
-              <p className="text-slate-400">
-                The center administration is compiling the official results sheet. As soon as the scores are approved by the examination board:
-              </p>
-              <ul className="list-disc pl-4 space-y-1 text-slate-300 text-[11px]">
-                <li>Your full scores and detailed question breakdown will be sent directly to your registered email.</li>
-                <li>You will be able to log back into this terminal to review your score, subject performance, and missed questions with explanations.</li>
-              </ul>
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setWithheldNoticeCandidate(null)}
-                className="w-full sm:w-auto px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-sky-600/30"
-              >
-                Understood, Return to Portal
-              </button>
-            </div>
+            <p className="text-[13px] text-[#64748B] dark:text-slate-300 leading-relaxed">
+              Your CBT examination answers have been securely logged. Once the center administrator approves and releases the results, you can sign back in to view your full score and breakdown.
+            </p>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
       {/* Google Fast-Track Examination Modal */}
       {showGoogleModal && (
@@ -487,9 +422,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           isOpen={true}
           onClose={() => setShowGoogleModal(false)}
           onStudentLogin={(cand) => {
-            if (onStudentLogin) {
-              onStudentLogin(cand);
-            }
+            if (onStudentLogin) onStudentLogin(cand);
           }}
           onStartExam={(cand) => {
             onLoginSuccess(cand, null);
@@ -504,7 +437,6 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           }}
         />
       )}
-
     </div>
   );
 }

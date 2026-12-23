@@ -1,237 +1,244 @@
 import React from 'react';
-import { 
-  GraduationCap, BookOpen, History, 
-  HelpCircle, Key, Layers, Calendar, Lock, LogOut, ShieldCheck, 
-  Users, BarChart3, ShieldAlert, Sun, Moon 
+import {
+  GraduationCap, BookOpen, HelpCircle, Key, Layers, Calendar,
+  LogOut, Users, BarChart3, Sun, Moon
 } from 'lucide-react';
 
-export default function Header({ 
-  activeTab, 
-  setActiveTab, 
-  onOpenInstructions, 
+export default function Header({
+  activeTab,
+  setActiveTab,
+  onOpenInstructions,
   isAdminAuthenticated = false,
   onLockAdminSession,
-  onOpenAdminAuth,
   activeStudent = null,
   onStudentLogout,
-  theme = 'dark',
+  theme = 'light',
   onToggleTheme
 }) {
   return (
-    <header className="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 shadow-md">
-      {/* Main Top Navigation */}
+    <header className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <div 
+        <div className="flex items-center justify-between h-16 gap-3">
+          {/* Brand Logo */}
+          <button
+            type="button"
             onClick={() => setActiveTab(isAdminAuthenticated ? 'candidates' : 'login')}
-            className="flex items-center gap-3 cursor-pointer group"
+            className="flex items-center gap-3 text-left group focus:outline-none"
           >
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-lg transition-transform group-hover:scale-105 ${
-              isAdminAuthenticated 
-                ? 'bg-gradient-to-tr from-amber-600 to-amber-400 shadow-amber-500/20 ring-1 ring-amber-400/50' 
-                : 'bg-gradient-to-tr from-sky-600 to-sky-400 shadow-sky-500/20'
-            }`}>
-              <GraduationCap size={22} className="stroke-[2.2]" />
+            <div
+              className={`w-10 h-10 rounded-lg flex items-center justify-center text-white shadow-sm transition-transform group-hover:scale-[1.03] ${
+                isAdminAuthenticated
+                  ? 'bg-[#102A43] ring-2 ring-[#F28C28]/40'
+                  : 'bg-[#102A43] dark:bg-[#159A9C]'
+              }`}
+            >
+              <GraduationCap size={20} className="stroke-[2.2]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xl font-extrabold tracking-tight text-white font-mono">
-                  Prep<span className={isAdminAuthenticated ? "text-amber-400" : "text-sky-400"}>CBT</span>
+                <span className="text-[19px] font-bold tracking-tight text-[#102A43] dark:text-white font-display">
+                  Prep<span className={isAdminAuthenticated ? 'text-[#F28C28]' : 'text-[#159A9C]'}>CBT</span>
                 </span>
-                <span className={`px-1.5 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded border ${
-                  isAdminAuthenticated
-                    ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                    : 'bg-sky-500/10 text-sky-400 border-sky-500/20'
-                }`}>
+                <span
+                  className={`px-2 py-0.5 text-[11px] font-semibold tracking-wide rounded-full border ${
+                    isAdminAuthenticated
+                      ? 'bg-[#F28C28]/10 text-[#D97706] border-[#F28C28]/30 dark:text-amber-300'
+                      : 'bg-[#159A9C]/10 text-[#159A9C] border-[#159A9C]/25 dark:text-teal-300'
+                  }`}
+                >
                   {isAdminAuthenticated ? 'Admin Console' : 'UTME & WASSCE'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 hidden sm:block">
-                {isAdminAuthenticated ? 'Institutional Control & Examination Management' : 'Accredited Computer-Based Test Portal'}
+              <p className="text-[12px] text-[#64748B] dark:text-slate-400 hidden sm:block">
+                {isAdminAuthenticated
+                  ? 'Institutional Control & Examination Management'
+                  : 'PrepCBT by Ziglag Institute'}
               </p>
             </div>
-          </div>
+          </button>
 
           {/* Navigation Controls */}
-          <nav className="flex items-center gap-1.5 sm:gap-2">
-            
-            {/* PUBLIC STUDENT VIEW: Candidate Login or Active Student Dashboard */}
+          <nav className="flex items-center gap-1.5 sm:gap-2" aria-label="Primary Navigation">
             {!isAdminAuthenticated ? (
               <>
                 {activeStudent ? (
                   <>
                     <button
+                      type="button"
                       onClick={() => setActiveTab('student-dashboard')}
-                      className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all shadow-sm ${
+                      className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                         activeTab === 'student-dashboard'
-                          ? 'bg-sky-500 text-white shadow-sky-500/30 ring-2 ring-sky-400'
-                          : 'bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25'
+                          ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                          : 'bg-[#F8FAFC] text-[#172B4D] border border-[#E2E8F0] hover:bg-[#F1F5F9] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
                       }`}
                     >
-                      <GraduationCap size={16} />
+                      <GraduationCap size={15} />
                       <span>My Dashboard</span>
                     </button>
 
-                    <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                        <div className="w-7 h-7 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-400 font-bold flex items-center justify-center text-xs">
+                    <div className="flex items-center gap-2 pl-2 border-l border-[#E2E8F0] dark:border-slate-700">
+                      <div className="flex items-center gap-2 text-[13px] text-[#172B4D] dark:text-slate-200">
+                        <div className="w-7 h-7 rounded-full bg-[#159A9C]/15 text-[#159A9C] font-semibold flex items-center justify-center text-xs">
                           {activeStudent.fullName?.charAt(0)?.toUpperCase() || 'S'}
                         </div>
-                        <span className="font-semibold hidden md:inline truncate max-w-[120px]">
+                        <span className="font-medium hidden md:inline truncate max-w-[140px]">
                           {activeStudent.fullName}
                         </span>
                       </div>
                       <button
+                        type="button"
                         onClick={onStudentLogout}
-                        className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 hover:text-rose-300 text-slate-400 text-xs font-semibold transition flex items-center gap-1"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-[#E2E8F0] bg-white hover:bg-[#FEF2F2] hover:text-[#DC2626] hover:border-[#FECACA] text-[#64748B] text-[12px] font-medium transition-colors dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-rose-950/50 dark:hover:text-rose-300"
                         title="Sign Out"
                       >
-                        <LogOut size={13} />
+                        <LogOut size={14} />
                         <span className="hidden sm:inline">Sign Out</span>
                       </button>
                     </div>
                   </>
                 ) : (
                   <button
+                    type="button"
                     onClick={() => setActiveTab('login')}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all shadow-sm ${
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                       activeTab === 'login'
-                        ? 'bg-sky-500 text-white shadow-sky-500/30 ring-2 ring-sky-400'
-                        : 'bg-sky-500/15 text-sky-400 border border-sky-500/30 hover:bg-sky-500/25'
+                        ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                        : 'bg-[#F8FAFC] text-[#172B4D] border border-[#E2E8F0] hover:bg-[#F1F5F9] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700'
                     }`}
                   >
-                    <Key size={15} />
+                    <Key size={14} />
                     <span>Candidate Portal</span>
                   </button>
                 )}
 
-                {/* Theme Toggle (Light / Dark Mode) for Public & Student Views */}
                 {onToggleTheme && (
                   <button
                     type="button"
                     onClick={onToggleTheme}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-[12px] font-medium bg-white hover:bg-[#F8FAFC] text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] transition-colors dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700"
                     title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                     aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                   >
-                    {theme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-sky-600" />}
+                    {theme === 'dark' ? (
+                      <Sun size={15} className="text-[#F28C28]" />
+                    ) : (
+                      <Moon size={15} className="text-[#102A43]" />
+                    )}
                     <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
                   </button>
                 )}
 
                 <button
+                  type="button"
                   onClick={onOpenInstructions}
-                  className="flex items-center gap-1.5 px-3 py-2 text-xs text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] rounded-lg transition-colors dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800"
                   title="Keyboard Shortcuts & Examination Guidelines"
                 >
-                  <HelpCircle size={16} />
-                  <span className="hidden sm:inline">Shortcuts</span>
+                  <HelpCircle size={15} />
+                  <span className="hidden sm:inline">Help</span>
                 </button>
               </>
             ) : (
-              /* PRIVILEGED ADMIN VIEW: Full administrative suite */
               <>
-                {/* Candidate Manager */}
                 <button
+                  type="button"
                   onClick={() => setActiveTab('candidates')}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                     activeTab === 'candidates' || activeTab === 'candidate-manager'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
                   }`}
-                  title="Register candidates, assign subjects, print slips & manage passwords"
                 >
-                  <Users size={16} />
+                  <Users size={15} />
                   <span className="hidden md:inline">Candidates</span>
                 </button>
 
-                {/* Subjects & Curriculum */}
                 <button
+                  type="button"
                   onClick={() => setActiveTab('subjects')}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                     activeTab === 'subjects'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
                   }`}
-                  title="Create and manage custom curriculum subjects"
                 >
-                  <BookOpen size={16} />
+                  <BookOpen size={15} />
                   <span className="hidden md:inline">Curriculum</span>
                 </button>
 
-                {/* Gradebook / Results Table */}
                 <button
+                  type="button"
                   onClick={() => setActiveTab('candidate-results')}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                     activeTab === 'candidate-results'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
                   }`}
-                  title="Master student gradebook & CSV exports"
                 >
-                  <BarChart3 size={16} />
+                  <BarChart3 size={15} />
                   <span className="hidden lg:inline">Gradebook</span>
                 </button>
 
-                {/* Question Bank */}
                 <button
+                  type="button"
                   onClick={() => setActiveTab('question-bank')}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                     activeTab === 'question-bank'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
                   }`}
-                  title="Manage questions, LaTeX equations & PDF Ingestion"
                 >
-                  <Layers size={16} />
+                  <Layers size={15} />
                   <span className="hidden md:inline">Question Bank</span>
                 </button>
 
-                {/* Scheduled Exams */}
                 <button
+                  type="button"
                   onClick={() => setActiveTab('scheduled-exams')}
-                  className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
                     activeTab === 'scheduled-exams' || activeTab === 'scheduler'
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
                   }`}
-                  title="Schedule Institutional Mocks & Time Windows"
                 >
-                  <Calendar size={16} />
+                  <Calendar size={15} />
                   <span className="hidden lg:inline">Mocks Scheduler</span>
                 </button>
 
-                {/* Theme Toggle (Light / Dark Mode) */}
                 {onToggleTheme && (
                   <button
                     type="button"
                     onClick={onToggleTheme}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700 transition"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-[12px] font-medium bg-white hover:bg-[#F8FAFC] text-[#64748B] hover:text-[#172B4D] border border-[#E2E8F0] transition-colors dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-300 dark:border-slate-700"
                     title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                     aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
                   >
-                    {theme === 'dark' ? <Sun size={15} className="text-amber-400" /> : <Moon size={15} className="text-sky-600" />}
+                    {theme === 'dark' ? (
+                      <Sun size={15} className="text-[#F28C28]" />
+                    ) : (
+                      <Moon size={15} className="text-[#102A43]" />
+                    )}
                     <span className="hidden xl:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
                   </button>
                 )}
 
-                {/* Instructions */}
                 <button
+                  type="button"
                   onClick={onOpenInstructions}
-                  className="p-2 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition"
+                  className="p-2 text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] rounded-lg transition-colors dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800"
                   title="Keyboard Shortcuts & Exam Instructions"
+                  aria-label="Help and shortcuts"
                 >
-                  <HelpCircle size={18} />
+                  <HelpCircle size={17} />
                 </button>
 
-                {/* Direct One-Click Lock */}
                 <button
+                  type="button"
                   onClick={onLockAdminSession}
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30 hover:bg-rose-500 hover:text-white transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] hover:bg-[#DC2626] hover:text-white transition-colors dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 dark:hover:bg-rose-600 dark:hover:text-white"
                   title="Lock and exit admin console"
                 >
-                  <LogOut size={15} />
+                  <LogOut size={14} />
                   <span className="hidden sm:inline">Lock</span>
                 </button>
               </>

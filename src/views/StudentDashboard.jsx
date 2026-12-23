@@ -17,6 +17,9 @@ import {
 } from '../utils/storage';
 import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
+import {
+  Button, Card, StatusBadge, MetricCard, EmptyState
+} from '../components/ui';
 
 const SUBJECT_PRESETS = [
   { name: 'Physical Sciences / Engineering', subjects: ['english', 'mathematics', 'physics', 'chemistry'] },
@@ -263,38 +266,37 @@ export default function StudentDashboard({
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-900 text-[#172B4D] dark:text-slate-100 flex flex-col">
       
-      {/* Top Student Navigation Bar */}
-      <div className="bg-slate-900 border-b border-slate-800 sticky top-0 z-30 shadow-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      {/* Top Student Identity Bar */}
+      <div className="bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 sticky top-0 z-30">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
           
-          {/* Identity & Portal Title */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-600 to-emerald-400 flex items-center justify-center text-white font-black text-lg shadow-md shadow-sky-500/20">
+          {/* Candidate Identity */}
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="w-11 h-11 rounded-full bg-[#102A43] dark:bg-[#159A9C] flex items-center justify-center text-white font-bold text-base shrink-0">
               {student.fullName?.charAt(0)?.toUpperCase() || 'S'}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-bold text-white tracking-tight">{student.fullName}</h1>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-sky-500/15 border border-sky-500/30 text-sky-400 flex items-center gap-1">
-                  <ShieldCheck size={11} />
-                  <span>Student Portal</span>
-                </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-[17px] sm:text-[18px] font-semibold text-[#172B4D] dark:text-white truncate">
+                  {student.fullName}
+                </h1>
+                <StatusBadge variant="navy" showIcon={false}>
+                  Candidate Portal
+                </StatusBadge>
                 {student.email && (
-                  <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                    Google Verified
-                  </span>
+                  <StatusBadge variant="success">Verified Email</StatusBadge>
                 )}
               </div>
-              <p className="text-xs text-slate-400 font-mono flex items-center gap-2 mt-0.5">
-                <span>Reg: <strong className="text-sky-300 font-bold">{student.username}</strong></span>
-                <span>•</span>
-                <span>Passcode: <strong className="text-amber-400 font-bold">{student.password}</strong></span>
+              <p className="text-[12px] text-[#64748B] dark:text-slate-400 flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
+                <span>
+                  Reg No: <strong className="font-mono text-[#102A43] dark:text-teal-300">{student.username}</strong>
+                </span>
                 {student.email && (
                   <>
-                    <span>•</span>
-                    <span className="text-slate-300 truncate max-w-[200px]">{student.email}</span>
+                    <span aria-hidden="true">•</span>
+                    <span className="truncate max-w-[220px]">{student.email}</span>
                   </>
                 )}
               </p>
@@ -302,48 +304,51 @@ export default function StudentDashboard({
           </div>
 
           {/* Quick Actions */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <button
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <Button
               type="button"
+              variant="secondary"
+              size="sm"
               onClick={() => setShowSlipModal(true)}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
               title="Print official candidate docket"
             >
               <Printer size={14} />
               <span className="hidden sm:inline">Exam Docket</span>
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="teal"
+              size="sm"
               onClick={() => {
                 setActiveTab('new-exam');
-                window.scrollTo({ top: 350, behavior: 'smooth' });
+                window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-emerald-500/25 transition hover:scale-[1.02]"
             >
-              <Play size={13} className="fill-white" />
-              <span>Take New Exam</span>
-            </button>
+              <Play size={14} />
+              <span>Choose an Examination</span>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="sm"
               onClick={onLogout}
-              className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border border-rose-500/30 hover:border-rose-500 text-xs font-bold flex items-center gap-1.5 transition"
+              className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626] dark:text-rose-400 dark:hover:bg-rose-950/40"
               title="Sign out of student account"
             >
-              <LogOut size={13} />
+              <LogOut size={14} />
               <span className="hidden sm:inline">Sign Out</span>
-            </button>
+            </Button>
           </div>
-
         </div>
 
         {/* View Switcher Tabs */}
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 border-t border-slate-800/80 pt-1 overflow-x-auto">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 border-t border-[#E2E8F0] dark:border-slate-800 overflow-x-auto">
           {[
-            { id: 'overview', label: 'Performance & Dashboard', icon: BarChart3 },
-            { id: 'new-exam', label: 'Take An Examination', icon: Play },
-            { id: 'history', label: `My Exam History (${totalAttempts})`, icon: Clock },
+            { id: 'overview', label: 'Overview & Analytics', icon: BarChart3 },
+            { id: 'new-exam', label: 'Choose an Examination', icon: Play },
+            { id: 'history', label: `Examination History (${examHistory.length})`, icon: Clock },
             { id: 'scheduled', label: `Scheduled Mocks (${allScheduledExams.length})`, icon: Calendar }
           ].map(tab => {
             const Icon = tab.icon;
@@ -351,14 +356,15 @@ export default function StudentDashboard({
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 whitespace-nowrap transition-all ${
+                className={`flex items-center gap-2 px-4 py-3 text-[13px] font-medium border-b-2 whitespace-nowrap transition-colors ${
                   isActive
-                    ? 'border-sky-400 text-sky-400 bg-sky-500/10'
-                    : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
+                    ? 'border-[#159A9C] text-[#102A43] dark:text-teal-300 font-semibold'
+                    : 'border-transparent text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                <Icon size={14} />
+                <Icon size={15} />
                 <span>{tab.label}</span>
               </button>
             );
@@ -367,205 +373,227 @@ export default function StudentDashboard({
       </div>
 
       {/* Main Content Area */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 flex-1 w-full space-y-6">
         
         {/* ========================================================================= */}
         {/* TAB 1: OVERVIEW & PERFORMANCE TRACKER                                     */}
         {/* ========================================================================= */}
         {activeTab === 'overview' && (
-          <div className="space-y-8 animate-in fade-in duration-200">
+          <div className="space-y-6">
             
-            {/* Welcome & Launch Banner */}
-            <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-sky-900/40 via-indigo-900/40 to-slate-900 border border-sky-500/30 p-6 sm:p-8 shadow-2xl">
-              <div className="max-w-3xl space-y-3">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/20 border border-sky-500/40 text-sky-300 text-xs font-bold">
-                  <Sparkles size={13} className="text-sky-400" />
-                  <span>Personalized Exam Portal</span>
+            {/* Main Action Area */}
+            <Card padding="p-6 sm:p-7" className="border-l-4 border-l-[#159A9C]">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+                <div className="space-y-1.5 max-w-2xl">
+                  <p className="text-[12px] font-semibold uppercase tracking-wider text-[#159A9C]">
+                    Examination Readiness
+                  </p>
+                  <h2 className="text-[22px] sm:text-[26px] font-bold text-[#102A43] dark:text-white tracking-tight font-display">
+                    Choose an Examination, {student.fullName.split(' ')[0]}
+                  </h2>
+                  <p className="text-[14px] text-[#64748B] dark:text-slate-400 leading-relaxed">
+                    Start an available practice test, WASSCE theory or objective paper, JAMB UTME simulation, or enter an open scheduled institutional mock.
+                  </p>
                 </div>
-                <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-                  Ready to test yourself, {student.fullName.split(' ')[0]}?
-                </h2>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  You can take unlimited JAMB UTME mock exams, practice custom topic drills, or join scheduled institutional sessions. All your scores, performance metrics, and question corrections are automatically recorded below.
-                </p>
-                <div className="pt-2 flex flex-wrap items-center gap-3">
-                  <button
+
+                <div className="flex flex-wrap items-center gap-3 shrink-0">
+                  <Button
                     type="button"
+                    variant="primary"
+                    size="lg"
                     onClick={() => setActiveTab('new-exam')}
-                    className="px-6 py-3 rounded-xl bg-gradient-to-r from-sky-500 to-emerald-400 hover:from-sky-400 hover:to-emerald-300 text-slate-950 font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg shadow-sky-500/30 transition hover:scale-[1.02]"
                   >
-                    <Play size={16} className="fill-slate-950" />
-                    <span>Choose an Exam to Start</span>
+                    <Play size={16} />
+                    <span>Choose an Examination</span>
                     <ArrowRight size={16} />
-                  </button>
+                  </Button>
 
                   {latestAttempt && (
-                    <button
+                    <Button
                       type="button"
+                      variant="secondary"
+                      size="lg"
                       onClick={() => setSelectedReviewAttempt(latestAttempt)}
-                      className="px-4 py-3 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center gap-2 transition"
                     >
-                      <Eye size={15} />
-                      <span>Review Latest Test Corrections ({latestAttempt.totalScore}/{latestAttempt.maxScore})</span>
-                    </button>
+                      <Eye size={16} />
+                      <span>Review Latest ({latestAttempt.totalScore}/{latestAttempt.maxScore})</span>
+                    </Button>
                   )}
                 </div>
               </div>
+            </Card>
+
+            {/* Performance Summary: 4 Metric Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <MetricCard
+                label="Examinations Completed"
+                value={totalAttempts}
+                subtitle="Released examination attempts"
+                icon={BookOpen}
+                tone="navy"
+              />
+              <MetricCard
+                label="Average Score"
+                value={`${averagePercentage}%`}
+                subtitle="Mean accuracy across released tests"
+                icon={TrendingUp}
+                tone="success"
+              />
+              <MetricCard
+                label="Personal Best"
+                value={
+                  <>
+                    {highestScore}
+                    <span className="text-sm font-normal text-[#64748B] dark:text-slate-400"> / 400</span>
+                  </>
+                }
+                subtitle="Highest aggregate score"
+                icon={Award}
+                tone="orange"
+              />
+              <MetricCard
+                label="Total Practice Time"
+                value={
+                  <>
+                    {totalHoursPracticed}
+                    <span className="text-sm font-normal text-[#64748B] dark:text-slate-400"> hrs</span>
+                  </>
+                }
+                subtitle="Cumulative examination duration"
+                icon={Clock}
+                tone="teal"
+              />
             </div>
 
-            {/* Performance KPI Cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              
-              <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-semibold">
-                  <span>Exams Completed</span>
-                  <BookOpen size={16} className="text-sky-400" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-white font-mono">
-                  {totalAttempts}
-                </div>
-                <p className="text-[11px] text-slate-400">Total mock sessions taken</p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-semibold">
-                  <span>Average Score</span>
-                  <TrendingUp size={16} className="text-emerald-400" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-emerald-400 font-mono">
-                  {averagePercentage}%
-                </div>
-                <p className="text-[11px] text-slate-400">Mean accuracy across all tests</p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-semibold">
-                  <span>Personal Best</span>
-                  <Award size={16} className="text-amber-400" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-amber-400 font-mono">
-                  {highestScore}
-                  <span className="text-xs font-normal text-slate-400"> / 400</span>
-                </div>
-                <p className="text-[11px] text-slate-400">Highest aggregate mark achieved</p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-slate-900 border border-slate-800 space-y-1">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-semibold">
-                  <span>Practice Time</span>
-                  <Clock size={16} className="text-indigo-400" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-indigo-300 font-mono">
-                  {totalHoursPracticed}
-                  <span className="text-xs font-normal text-slate-400"> hrs</span>
-                </div>
-                <p className="text-[11px] text-slate-400">Total CBT test seat time</p>
-              </div>
-
-            </div>
-
-            {/* Subject Mastery Matrix & Score Trend Grid */}
+            {/* Subject Mastery Matrix & Score Progression Grid */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               
-              {/* Left 2 Cols: Subject Mastery Breakdown */}
-              <div className="lg:col-span-2 p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                  <div className="flex items-center gap-2.5">
-                    <BarChart3 size={18} className="text-sky-400" />
-                    <h3 className="font-bold text-white text-sm sm:text-base">Subject Mastery & Accuracy Breakdown</h3>
+              {/* Subject Mastery Breakdown */}
+              <Card className="lg:col-span-2 space-y-5">
+                <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-slate-700">
+                  <div className="flex items-center gap-2">
+                    <BarChart3 size={18} className="text-[#159A9C]" />
+                    <h3 className="text-[16px] font-semibold text-[#172B4D] dark:text-white">
+                      Subject Mastery &amp; Accuracy Breakdown
+                    </h3>
                   </div>
-                  <span className="text-xs text-slate-400">Aggregated from all attempts</span>
+                  <span className="text-[12px] text-[#64748B] dark:text-slate-400">
+                    Released attempts
+                  </span>
                 </div>
 
                 {subjectMastery.length === 0 ? (
-                  <div className="py-12 text-center text-slate-400 text-xs">
-                    No subject history yet. Take your first mock exam above to see your mastery metrics!
-                  </div>
+                  <EmptyState
+                    icon={BarChart3}
+                    title="No subject analytics yet"
+                    description="Complete your first examination to view subject-by-subject accuracy and mastery progress."
+                  />
                 ) : (
                   <div className="space-y-4">
-                    {subjectMastery.map(sub => (
-                      <div key={sub.subId} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-slate-200">{sub.name}</span>
-                          <div className="flex items-center gap-2">
-                            <span className="text-slate-400 text-[11px] font-mono">
-                              {sub.correctCount} / {sub.totalAnswered} Correct ({sub.attemptsCount} tests)
+                    {subjectMastery.map(sub => {
+                      const barColor =
+                        sub.accuracy >= 70
+                          ? 'bg-[#16A34A]'
+                          : sub.accuracy >= 50
+                          ? 'bg-[#D97706]'
+                          : 'bg-[#DC2626]';
+                      const textColor =
+                        sub.accuracy >= 70
+                          ? 'text-[#16A34A]'
+                          : sub.accuracy >= 50
+                          ? 'text-[#D97706]'
+                          : 'text-[#DC2626]';
+                      return (
+                        <div key={sub.subId} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[13px]">
+                            <span className="font-medium text-[#172B4D] dark:text-slate-200">
+                              {sub.name}
                             </span>
-                            <span className={`font-mono font-bold text-xs ${
-                              sub.accuracy >= 70 ? 'text-emerald-400' :
-                              sub.accuracy >= 50 ? 'text-amber-400' : 'text-rose-400'
-                            }`}>
-                              {sub.accuracy}%
-                            </span>
+                            <div className="flex items-center gap-2.5">
+                              <span className="text-[#64748B] dark:text-slate-400 text-[12px] tabular-nums">
+                                {sub.correctCount} / {sub.totalAnswered} correct ({sub.attemptsCount} {sub.attemptsCount === 1 ? 'test' : 'tests'})
+                              </span>
+                              <span className={`font-semibold tabular-nums ${textColor}`}>
+                                {sub.accuracy}%
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="w-full h-2.5 bg-[#F1F5F9] dark:bg-slate-900 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                              style={{ width: `${Math.max(4, sub.accuracy)}%` }}
+                            />
                           </div>
                         </div>
+                      );
+                    })}
 
-                        {/* Progress Bar */}
-                        <div className="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-                          <div
-                            className={`h-full rounded-full transition-all duration-500 ${
-                              sub.accuracy >= 70 ? 'bg-gradient-to-r from-emerald-500 to-teal-400' :
-                              sub.accuracy >= 50 ? 'bg-gradient-to-r from-amber-500 to-yellow-400' :
-                              'bg-gradient-to-r from-rose-500 to-red-400'
-                            }`}
-                            style={{ width: `${Math.max(5, sub.accuracy)}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-
-                    {/* Insights Summary */}
-                    <div className="pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="pt-3 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
                       {bestSubject && (
-                        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 flex items-start gap-2">
-                          <CheckCircle2 size={16} className="text-emerald-400 shrink-0 mt-0.5" />
+                        <div className="p-3.5 rounded-lg bg-[#16A34A]/8 border border-[#16A34A]/20 flex items-start gap-2.5">
+                          <CheckCircle2 size={16} className="text-[#16A34A] shrink-0 mt-0.5" />
                           <div>
-                            <strong>Strongest Subject: {bestSubject.name}</strong>
-                            <p className="text-[11px] text-emerald-400/80 mt-0.5">High consistency with {bestSubject.accuracy}% accuracy.</p>
+                            <strong className="text-[#172B4D] dark:text-slate-100 block">
+                              Strongest Subject: {bestSubject.name}
+                            </strong>
+                            <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                              {bestSubject.accuracy}% overall accuracy across attempts.
+                            </p>
                           </div>
                         </div>
                       )}
                       {weakestSubject && weakestSubject.subId !== bestSubject?.subId && (
-                        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 flex items-start gap-2">
-                          <AlertCircle size={16} className="text-amber-400 shrink-0 mt-0.5" />
+                        <div className="p-3.5 rounded-lg bg-[#D97706]/8 border border-[#D97706]/20 flex items-start gap-2.5">
+                          <AlertCircle size={16} className="text-[#D97706] shrink-0 mt-0.5" />
                           <div>
-                            <strong>Focus Area: {weakestSubject.name}</strong>
-                            <p className="text-[11px] text-amber-400/80 mt-0.5">Focus topic drills on this subject to lift your aggregate score.</p>
+                            <strong className="text-[#172B4D] dark:text-slate-100 block">
+                              Recommended Focus: {weakestSubject.name}
+                            </strong>
+                            <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                              Target topic practice here to raise your aggregate score.
+                            </p>
                           </div>
                         </div>
                       )}
                     </div>
                   </div>
                 )}
-              </div>
+              </Card>
 
-              {/* Right Col: Score Progression & Quick Start Card */}
-              <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5 flex flex-col justify-between">
+              {/* Score Progression Log */}
+              <Card className="flex flex-col justify-between space-y-5">
                 <div>
-                  <div className="flex items-center gap-2 pb-3 border-b border-slate-800 text-white font-bold text-sm">
-                    <TrendingUp size={16} className="text-emerald-400" />
-                    <span>Score Progression Log</span>
+                  <div className="flex items-center gap-2 pb-3 border-b border-[#E2E8F0] dark:border-slate-700">
+                    <TrendingUp size={17} className="text-[#159A9C]" />
+                    <h3 className="text-[16px] font-semibold text-[#172B4D] dark:text-white">
+                      Score Progression
+                    </h3>
                   </div>
 
                   {releasedHistory.length === 0 ? (
-                    <div className="py-10 text-center text-slate-400 text-xs">
-                      Your score progression will appear here after taking your exams (scheduled mocks appear once approved by admin).
+                    <div className="py-10 text-center text-[13px] text-[#64748B] dark:text-slate-400">
+                      Your score progression will appear here after your first released examination.
                     </div>
                   ) : (
-                    <div className="divide-y divide-slate-800/80 mt-2 space-y-2">
+                    <div className="divide-y divide-[#E2E8F0] dark:divide-slate-700 mt-2">
                       {releasedHistory.slice(0, 5).map((att, idx) => (
-                        <div key={att.id || idx} className="pt-2 flex items-center justify-between text-xs">
+                        <div key={att.id || idx} className="py-3 flex items-center justify-between text-[13px]">
                           <div>
-                            <span className="font-bold text-white block">Attempt #{releasedHistory.length - idx}</span>
-                            <span className="text-[10px] text-slate-400 font-mono">
+                            <span className="font-medium text-[#172B4D] dark:text-slate-100 block">
+                              Attempt #{releasedHistory.length - idx}
+                            </span>
+                            <span className="text-[12px] text-[#64748B] dark:text-slate-400">
                               {att.submittedAt ? new Date(att.submittedAt).toLocaleDateString() : 'Recent'} • {att.examType || 'JAMB UTME'}
                             </span>
                           </div>
-                          <div className="text-right">
-                            <span className="font-mono font-bold text-sky-400 text-sm">
-                              {att.totalScore} <span className="text-[10px] text-slate-400">/ {att.maxScore || 400}</span>
+                          <div className="text-right tabular-nums">
+                            <span className="font-semibold text-[#102A43] dark:text-teal-300">
+                              {att.totalScore} <span className="text-[11px] font-normal text-[#64748B]">/ {att.maxScore || 400}</span>
                             </span>
-                            <span className="block text-[10px] text-emerald-400 font-semibold">{att.percentage}%</span>
+                            <span className="block text-[11px] text-[#16A34A] font-medium">
+                              {att.percentage}%
+                            </span>
                           </div>
                         </div>
                       ))}
@@ -573,46 +601,52 @@ export default function StudentDashboard({
                   )}
                 </div>
 
-                <div className="pt-4 border-t border-slate-800">
-                  <button
+                <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-700">
+                  <Button
                     type="button"
+                    variant="secondary"
+                    size="md"
                     onClick={() => setActiveTab('new-exam')}
-                    className="w-full py-3 px-4 rounded-xl font-bold text-xs bg-sky-600 hover:bg-sky-500 text-white flex items-center justify-center gap-2 transition shadow-md"
+                    className="w-full"
                   >
-                    <Plus size={14} />
-                    <span>Take Another Exam Attempt</span>
-                  </button>
+                    <Plus size={15} />
+                    <span>Start New Examination</span>
+                  </Button>
                 </div>
-              </div>
+              </Card>
 
             </div>
 
             {/* Recent Exam Attempts Table */}
-            <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-800">
-                <div className="flex items-center gap-2 font-bold text-white text-sm sm:text-base">
-                  <Clock size={16} className="text-sky-400" />
-                  <span>Recent Examination Sessions & Question Reviews</span>
+            <Card className="space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-slate-700">
+                <div className="flex items-center gap-2">
+                  <Clock size={17} className="text-[#159A9C]" />
+                  <h3 className="text-[16px] font-semibold text-[#172B4D] dark:text-white">
+                    Recent Examination History
+                  </h3>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('history')}
-                  className="text-xs text-sky-400 hover:text-sky-300 font-semibold flex items-center gap-1 transition"
+                  className="text-[13px] text-[#159A9C] hover:underline font-medium flex items-center gap-1"
                 >
-                  <span>View All ({totalAttempts})</span>
-                  <ChevronRight size={13} />
+                  <span>View All ({examHistory.length})</span>
+                  <ChevronRight size={14} />
                 </button>
               </div>
 
               {examHistory.length === 0 ? (
-                <div className="py-8 text-center text-slate-400 text-xs">
-                  No exams completed yet. Click <strong>Take New Exam</strong> above to get started!
-                </div>
+                <EmptyState
+                  icon={Clock}
+                  title="No examinations completed yet"
+                  description="Choose an examination above to begin your first practice or mock test."
+                />
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                  <table className="w-full text-left text-[13px]">
                     <thead>
-                      <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
+                      <tr className="border-b border-[#E2E8F0] dark:border-slate-700 text-[12px] uppercase tracking-wider text-[#64748B] dark:text-slate-400">
                         <th className="py-2.5 px-3">Date & Time</th>
                         <th className="py-2.5 px-3">Category</th>
                         <th className="py-2.5 px-3">Aggregate Score</th>
@@ -692,7 +726,7 @@ export default function StudentDashboard({
                   </table>
                 </div>
               )}
-            </div>
+            </Card>
 
           </div>
         )}
@@ -1059,39 +1093,39 @@ export default function StudentDashboard({
         {/* TAB 3: MY EXAM HISTORY & COMPREHENSIVE RECORDS LOG                       */}
         {/* ========================================================================= */}
         {activeTab === 'history' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="border-b border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-6">
+            <div className="border-b border-[#E2E8F0] dark:border-slate-800 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">Examination History & Score Log</h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Full record of all your mock tests. Review your answers, see correct solutions, and read detailed explanations.
+                <h2 className="text-[20px] sm:text-[22px] font-bold text-[#102A43] dark:text-white tracking-tight font-display">
+                  Examination History
+                </h2>
+                <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                  View your completed examinations, scores, accuracy, and question-by-question reviews where released.
                 </p>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="primary"
+                size="sm"
                 onClick={() => setActiveTab('new-exam')}
-                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition self-start sm:self-auto"
+                className="self-start sm:self-auto"
               >
                 <Plus size={14} />
                 <span>Take Another Exam</span>
-              </button>
+              </Button>
             </div>
 
             {examHistory.length === 0 ? (
-              <div className="py-16 text-center rounded-3xl bg-slate-900 border border-slate-800 space-y-4">
-                <Clock size={36} className="text-slate-500 mx-auto" />
-                <h3 className="text-base font-bold text-white">No Exam Records Found</h3>
-                <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  You haven't completed any mock examinations on this account yet. Click the button below to take your first test!
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('new-exam')}
-                  className="px-6 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition"
-                >
-                  Start Your First Mock
-                </button>
-              </div>
+              <EmptyState
+                icon={Clock}
+                title="No examination records found"
+                description="You haven't completed any examinations on this account yet. Choose an examination to get started."
+                action={
+                  <Button type="button" variant="primary" onClick={() => setActiveTab('new-exam')}>
+                    Choose an Examination
+                  </Button>
+                }
+              />
             ) : (
               <div className="space-y-4">
                 {examHistory.map((att, index) => {
@@ -1102,94 +1136,83 @@ export default function StudentDashboard({
                     ? new Date(att.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                     : '';
                   const minutes = Math.round((att.timeSpentSeconds || 0) / 60);
+                  const released = isAttemptReleased(att);
 
                   return (
-                    <div 
-                      key={att.id || index}
-                      className="p-5 rounded-3xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition shadow-lg space-y-4"
-                    >
-                      {(() => {
-                        const released = isAttemptReleased(att);
-                        return (
-                          <>
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800">
-                              <div className="flex items-center gap-3">
-                                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-sm ${
-                                  !released ? 'bg-amber-500/15 border border-amber-500/30 text-amber-400' :
-                                  att.percentage >= 70 ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-400' :
-                                  att.percentage >= 50 ? 'bg-amber-500/15 border border-amber-500/30 text-amber-400' :
-                                  'bg-rose-500/15 border border-rose-500/30 text-rose-400'
-                                }`}>
-                                  {released ? `${att.percentage}%` : <Lock size={18} />}
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <h4 className="font-bold text-white text-sm">
-                                      {att.scheduledExamTitle || att.examType || 'JAMB UTME Mock'} Attempt #{examHistory.length - index}
-                                    </h4>
-                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                                      released ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'
-                                    }`}>
-                                      {released ? 'Released' : 'Pending Admin Approval'}
-                                    </span>
-                                  </div>
-                                  <p className="text-xs text-slate-400 mt-0.5 font-mono">
-                                    {dateStr} at {timeStr} • Spent: {minutes} mins
-                                  </p>
-                                </div>
-                              </div>
-
-                              {/* Total Score Badge */}
-                              <div className="text-left sm:text-right">
-                                <span className="text-[10px] text-slate-400 uppercase font-semibold block">Aggregate Score</span>
-                                {released ? (
-                                  <strong className="text-lg font-black text-sky-400 font-mono">
-                                    {att.totalScore} <span className="text-xs font-normal text-slate-400">/ {att.maxScore || 400}</span>
-                                  </strong>
-                                ) : (
-                                  <strong className="text-xs font-bold text-amber-400">Withheld until approved</strong>
-                                )}
-                              </div>
+                    <Card key={att.id || index} padding="p-5" className="space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E2E8F0] dark:border-slate-700">
+                        <div className="flex items-center gap-3.5">
+                          <div className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
+                            !released ? 'bg-[#D97706]/10 text-[#D97706]' :
+                            att.percentage >= 70 ? 'bg-[#16A34A]/10 text-[#16A34A]' :
+                            att.percentage >= 50 ? 'bg-[#D97706]/10 text-[#D97706]' :
+                            'bg-[#DC2626]/10 text-[#DC2626]'
+                          }`}>
+                            {released ? `${att.percentage}%` : <Lock size={18} />}
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h4 className="font-semibold text-[#172B4D] dark:text-white text-[15px]">
+                                {att.scheduledExamTitle || att.examType || 'JAMB UTME Mock'} — Attempt #{examHistory.length - index}
+                              </h4>
+                              <StatusBadge variant={released ? 'success' : 'warning'}>
+                                {released ? 'Released' : 'Pending Approval'}
+                              </StatusBadge>
                             </div>
+                            <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                              {dateStr}{timeStr ? ` at ${timeStr}` : ''} • Time spent: {minutes} mins
+                            </p>
+                          </div>
+                        </div>
 
-                            {/* Subject Scores Breakdown Pills */}
-                            {released && att.subjectScores && Object.keys(att.subjectScores).length > 0 && (
-                              <div className="flex flex-wrap gap-2 text-xs">
-                                {Object.entries(att.subjectScores).map(([subId, sc]) => (
-                                  <span 
-                                    key={subId}
-                                    className="px-2.5 py-1 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 flex items-center gap-1.5"
-                                  >
-                                    <span className="font-medium capitalize">{allSubjects.find(s => s.id === subId)?.name || subId}:</span>
-                                    <strong className="font-mono text-sky-300">{sc.correct}/{sc.total}</strong>
-                                    <span className="text-[10px] text-slate-400 font-mono">({sc.score || 0} pts)</span>
-                                  </span>
-                                ))}
-                              </div>
-                            )}
+                        <div className="text-left sm:text-right">
+                          <span className="text-[11px] text-[#64748B] dark:text-slate-400 uppercase font-medium block">
+                            Score
+                          </span>
+                          {released ? (
+                            <strong className="text-lg font-bold text-[#102A43] dark:text-teal-300 tabular-nums">
+                              {att.totalScore} <span className="text-xs font-normal text-[#64748B]">/ {att.maxScore || 400}</span>
+                            </strong>
+                          ) : (
+                            <span className="text-xs font-semibold text-[#D97706]">Withheld until approved</span>
+                          )}
+                        </div>
+                      </div>
 
-                            {/* Actions */}
-                            <div className="flex items-center justify-end gap-3 pt-1">
-                              {released ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedReviewAttempt(att)}
-                                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold flex items-center gap-1.5 transition shadow-sm"
-                                >
-                                  <Eye size={14} />
-                                  <span>Review Full Questions & Explanations</span>
-                                </button>
-                              ) : (
-                                <span className="text-xs text-amber-400/90 flex items-center gap-1.5 font-medium">
-                                  <Lock size={13} />
-                                  <span>Submitted successfully. Results will unlock once approved by the admin.</span>
-                                </span>
-                              )}
-                            </div>
-                          </>
-                        );
-                      })()}
-                    </div>
+                      {released && att.subjectScores && Object.keys(att.subjectScores).length > 0 && (
+                        <div className="flex flex-wrap gap-2 text-[12px]">
+                          {Object.entries(att.subjectScores).map(([subId, sc]) => (
+                            <span 
+                              key={subId}
+                              className="px-2.5 py-1 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 text-[#172B4D] dark:text-slate-300 flex items-center gap-1.5"
+                            >
+                              <span className="font-medium capitalize">{allSubjects.find(s => s.id === subId)?.name || subId}:</span>
+                              <strong className="font-mono text-[#102A43] dark:text-teal-300">{sc.correct}/{sc.total}</strong>
+                              <span className="text-[11px] text-[#64748B]">({sc.score || 0} pts)</span>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end gap-3 pt-1">
+                        {released ? (
+                          <Button
+                            type="button"
+                            variant="teal"
+                            size="sm"
+                            onClick={() => setSelectedReviewAttempt(att)}
+                          >
+                            <Eye size={14} />
+                            <span>Review Questions &amp; Explanations</span>
+                          </Button>
+                        ) : (
+                          <span className="text-[12px] text-[#D97706] flex items-center gap-1.5 font-medium">
+                            <Lock size={13} />
+                            <span>Submitted successfully. Results unlock after administrator approval.</span>
+                          </span>
+                        )}
+                      </div>
+                    </Card>
                   );
                 })}
               </div>
@@ -1201,29 +1224,27 @@ export default function StudentDashboard({
         {/* TAB 4: SCHEDULED INSTITUTIONAL MOCKS                                      */}
         {/* ========================================================================= */}
         {activeTab === 'scheduled' && (
-          <div className="space-y-6 animate-in fade-in duration-200">
-            <div className="border-b border-slate-800 pb-4">
-              <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">Active & Upcoming Scheduled Mocks</h2>
-              <p className="text-xs text-slate-400 mt-1">
-                Official institution batch exams scheduled by the administrator. If the session window is open, you can enter directly.
+          <div className="space-y-6">
+            <div className="border-b border-[#E2E8F0] dark:border-slate-800 pb-4">
+              <h2 className="text-[20px] sm:text-[22px] font-bold text-[#102A43] dark:text-white tracking-tight font-display">
+                Scheduled Mock Examinations
+              </h2>
+              <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                Official institutional mock examinations scheduled by your administrator.
               </p>
             </div>
 
             {allScheduledExams.length === 0 ? (
-              <div className="py-16 text-center rounded-3xl bg-slate-900 border border-slate-800 space-y-3">
-                <Calendar size={36} className="text-slate-500 mx-auto" />
-                <h3 className="text-base font-bold text-white">No Scheduled Exam Batches Currently Active</h3>
-                <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  The admin has not published any live batch mocks right now. You can take any on-demand JAMB or WASSCE mock in the <strong>Take An Examination</strong> tab!
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('new-exam')}
-                  className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold transition"
-                >
-                  Go to On-Demand Mocks
-                </button>
-              </div>
+              <EmptyState
+                icon={Calendar}
+                title="No scheduled mock examinations available"
+                description="There are no active or upcoming scheduled mocks right now. You can take an on-demand examination instead."
+                action={
+                  <Button type="button" variant="primary" onClick={() => setActiveTab('new-exam')}>
+                    Choose an On-Demand Examination
+                  </Button>
+                }
+              />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 {allScheduledExams.map(exam => {
@@ -1232,79 +1253,73 @@ export default function StudentDashboard({
                   const end = new Date(exam.endsAt);
                   const isOpen = now >= start && now <= end;
                   const isUpcoming = now < start;
-                  const isExpired = now > end;
 
                   return (
-                    <div 
-                      key={exam.id}
-                      className="p-6 rounded-3xl bg-slate-900 border border-slate-800 space-y-4 flex flex-col justify-between shadow-lg"
-                    >
+                    <Card key={exam.id} className="flex flex-col justify-between space-y-4">
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
+                        <div className="flex items-center justify-between gap-2">
+                          <StatusBadge variant="navy" showIcon={false}>
                             Batch {exam.batch || 'General'}
-                          </span>
-                          <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                            isOpen 
-                              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 animate-pulse' :
-                            isUpcoming 
-                              ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30' :
-                              'bg-slate-800 text-slate-400 border border-slate-700'
-                          }`}>
-                            {isOpen ? '● Live Session Open' : isUpcoming ? 'Scheduled Upcoming' : 'Session Closed'}
-                          </span>
+                          </StatusBadge>
+                          <StatusBadge variant={isOpen ? 'success' : isUpcoming ? 'teal' : 'neutral'}>
+                            {isOpen ? 'Open Now' : isUpcoming ? 'Upcoming' : 'Closed'}
+                          </StatusBadge>
                         </div>
 
                         <div>
-                          <h3 className="text-base font-bold text-white">{exam.title}</h3>
-                          <p className="text-xs text-slate-400 font-mono mt-1">
-                            Type: {exam.examType || 'JAMB UTME'} • Duration: {exam.durationMinutes || 120} Mins
+                          <h3 className="text-[16px] font-semibold text-[#172B4D] dark:text-white">{exam.title}</h3>
+                          <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                            {exam.examType || 'JAMB UTME'} • Duration: {exam.durationMinutes || 120} minutes
                           </p>
                         </div>
 
-                        {/* Time Windows */}
-                        <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1 text-xs">
-                          <div className="flex justify-between text-slate-400">
-                            <span>Window Opens:</span>
-                            <strong className="text-slate-200 font-mono">{start.toLocaleDateString()} {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
+                        <div className="p-3 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 space-y-1.5 text-[12px]">
+                          <div className="flex justify-between text-[#64748B] dark:text-slate-400">
+                            <span>Opens:</span>
+                            <strong className="text-[#172B4D] dark:text-slate-200 font-mono">
+                              {start.toLocaleDateString()} {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </strong>
                           </div>
-                          <div className="flex justify-between text-slate-400">
-                            <span>Window Closes:</span>
-                            <strong className="text-slate-200 font-mono">{end.toLocaleDateString()} {end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
+                          <div className="flex justify-between text-[#64748B] dark:text-slate-400">
+                            <span>Closes:</span>
+                            <strong className="text-[#172B4D] dark:text-slate-200 font-mono">
+                              {end.toLocaleDateString()} {end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </strong>
                           </div>
                         </div>
 
-                        {/* Subjects */}
                         <div className="flex flex-wrap gap-1.5">
                           {(exam.subjectIds || []).map(sId => (
-                            <span key={sId} className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] capitalize">
+                            <span key={sId} className="px-2.5 py-0.5 rounded-md bg-[#F1F5F9] dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-[#172B4D] dark:text-slate-300 text-[11px] font-medium capitalize">
                               {allSubjects.find(s => s.id === sId)?.name || sId}
                             </span>
                           ))}
                         </div>
                       </div>
 
-                      <div className="pt-4 border-t border-slate-800">
+                      <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-700">
                         {isOpen ? (
-                          <button
+                          <Button
                             type="button"
+                            variant="teal"
+                            size="md"
                             onClick={() => handleLaunchScheduledExam(exam)}
-                            className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30 transition hover:scale-[1.01]"
+                            className="w-full"
                           >
-                            <Play size={14} className="fill-white" />
-                            <span>Enter Scheduled Mock Exam Now</span>
-                          </button>
+                            <Play size={14} />
+                            <span>Start Scheduled Examination</span>
+                          </Button>
                         ) : isUpcoming ? (
-                          <div className="text-center py-2 text-xs text-sky-400 font-medium">
-                            Examination window has not opened yet.
-                          </div>
+                          <p className="text-center py-1.5 text-[12px] text-[#159A9C] font-medium">
+                            Scheduled — please wait until the opening window.
+                          </p>
                         ) : (
-                          <div className="text-center py-2 text-xs text-slate-500">
-                            This session has expired.
-                          </div>
+                          <p className="text-center py-1.5 text-[12px] text-[#64748B]">
+                            This examination window has closed.
+                          </p>
                         )}
                       </div>
-                    </div>
+                    </Card>
                   );
                 })}
               </div>

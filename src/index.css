@@ -4,25 +4,63 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --brand-navy: #102A43;
+    --brand-orange: #F28C28;
+    --brand-teal: #159A9C;
+    --brand-bg: #F8FAFC;
+    --brand-surface: #FFFFFF;
+    --brand-text: #172B4D;
+    --brand-muted: #64748B;
+    --brand-border: #E2E8F0;
+    --brand-success: #16A34A;
+    --brand-warning: #D97706;
+    --brand-error: #DC2626;
+  }
+
+  html[data-theme="dark"] {
+    --brand-bg: #0F172A;
+    --brand-surface: #1E293B;
+    --brand-text: #F1F5F9;
+    --brand-muted: #94A3B8;
+    --brand-border: #334155;
+  }
+
   body {
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Inter', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    background-color: var(--brand-bg);
+    color: var(--brand-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid #159A9C;
+    outline-offset: 2px;
   }
 }
 
-/* Custom scrollbars for clean exam feel */
+/* Custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #F1F5F9;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: #CBD5E1;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #0284c7;
+  background: #159A9C;
+}
+html.dark ::-webkit-scrollbar-track {
+  background: #0F172A;
+}
+html.dark ::-webkit-scrollbar-thumb {
+  background: #334155;
+}
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: #159A9C;
 }
 
 @keyframes shake {
@@ -204,13 +242,25 @@ html.theme-light strong.text-white,
 html.theme-light label.text-white,
 html.theme-light td.text-white,
 html.theme-light th.text-white,
-html.theme-light div.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]),
-html.theme-light span.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]),
-html.theme-light button.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]) {
+html.theme-light div.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]):not([class*="bg-[#102A43]"]):not([class*="bg-[#159A9C]"]):not([class*="bg-[#F28C28]"]):not([class*="bg-navy"]):not(.preserve-white),
+html.theme-light span.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]):not([class*="bg-[#102A43]"]):not([class*="bg-[#159A9C]"]):not([class*="bg-[#F28C28]"]):not([class*="bg-navy"]):not(.preserve-white),
+html.theme-light button.text-white:not([class*="bg-sky-"]):not([class*="bg-emerald-"]):not([class*="bg-rose-"]):not([class*="bg-amber-"]):not([class*="bg-indigo-"]):not([class*="bg-gradient-"]):not([class*="bg-[#102A43]"]):not([class*="bg-[#159A9C]"]):not([class*="bg-[#F28C28]"]):not([class*="bg-navy"]):not(.preserve-white) {
   color: #0f172a !important;
 }
 
 /* Solid colored buttons & modal headers always keep crisp white text */
+html.theme-light button[class*="bg-[#102A43]"],
+html.theme-light button[class*="bg-[#159A9C]"],
+html.theme-light button[class*="bg-[#F28C28]"],
+html.theme-light button[class*="bg-navy"],
+html.theme-light button[class*="bg-[#102A43]"] span,
+html.theme-light button[class*="bg-[#159A9C]"] span,
+html.theme-light button[class*="bg-[#F28C28]"] span,
+html.theme-light button[class*="bg-navy"] span,
+html.theme-light .preserve-white,
+html.theme-light .preserve-white * {
+  color: #ffffff !important;
+}
 html.theme-light button[class*="bg-sky-600"],
 html.theme-light button[class*="bg-sky-500"]:not([class*="/"]),
 html.theme-light button[class*="bg-emerald-600"],
