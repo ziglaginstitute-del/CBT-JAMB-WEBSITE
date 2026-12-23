@@ -40,7 +40,7 @@ export default function Header({
                   Prep<span className={isAdminAuthenticated ? 'text-[#F28C28]' : 'text-[#159A9C]'}>CBT</span>
                 </span>
                 <span
-                  className={`hidden sm:inline-flex px-2 py-0.5 text-[11px] font-semibold tracking-wide rounded-full border ${
+                  className={`hidden lg:inline-flex px-2 py-0.5 text-[11px] font-semibold tracking-wide rounded-full border ${
                     isAdminAuthenticated
                       ? 'bg-[#F28C28]/10 text-[#D97706] border-[#F28C28]/30 dark:text-amber-300'
                       : 'bg-[#159A9C]/10 text-[#159A9C] border-[#159A9C]/25 dark:text-teal-300'
@@ -49,7 +49,7 @@ export default function Header({
                   {isAdminAuthenticated ? 'Admin Console' : 'UTME & WASSCE'}
                 </span>
               </div>
-              <p className="text-[12px] text-[#64748B] dark:text-slate-400 hidden sm:block">
+              <p className="text-[12px] text-[#64748B] dark:text-slate-400 hidden lg:block">
                 {isAdminAuthenticated
                   ? 'Institutional Control & Examination Management'
                   : 'PrepCBT by Ziglag Institute'}
@@ -82,7 +82,7 @@ export default function Header({
                         <div className="w-7 h-7 rounded-full bg-[#159A9C]/15 text-[#159A9C] font-semibold flex items-center justify-center text-xs">
                           {activeStudent.fullName?.charAt(0)?.toUpperCase() || 'S'}
                         </div>
-                        <span className="font-medium hidden md:inline truncate max-w-[140px]">
+                        <span className="font-medium hidden lg:inline truncate max-w-[140px]">
                           {activeStudent.fullName}
                         </span>
                       </div>

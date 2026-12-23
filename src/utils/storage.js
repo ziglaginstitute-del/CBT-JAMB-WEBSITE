@@ -409,10 +409,26 @@ export const syncFromSupabase = async () => {
             ? remote.examHistory
             : (remote.examResult?.submittedAt ? [remote.examResult] : []);
           const mergedHistory = mergeHistory(localHist, remoteHist);
+          const latestSub = mergedHistory[0];
+          const latestSubTime = latestSub?.submittedAt ? new Date(latestSub.submittedAt).getTime() : 0;
+          const localLaunchTime = local.lastActiveAt ? new Date(local.lastActiveAt).getTime() : 0;
+
+          // Never allow a stale remote 'In Progress' status to overwrite a newer local 'Completed' submission
+          let resolvedStatus = remote.status || local.status || 'Pending';
+          if (local.status === 'Completed' && remote.status === 'In Progress') {
+            resolvedStatus = 'Completed';
+          } else if (resolvedStatus === 'In Progress' && latestSubTime > 0 && localLaunchTime <= latestSubTime) {
+            resolvedStatus = 'Completed';
+          } else if (mergedHistory.length > 0 && resolvedStatus === 'Pending') {
+            resolvedStatus = 'Completed';
+          }
+
           candidateMap.set(remote.id, {
             ...remote,
+            status: resolvedStatus,
+            attemptStatus: latestSub?.submissionType === 'auto' ? 'Auto-Submitted' : (latestSub ? 'Submitted' : remote.attemptStatus),
             examHistory: mergedHistory,
-            examResult: mergedHistory[0] || remote.examResult || local.examResult
+            examResult: latestSub || remote.examResult || local.examResult
           });
         } else {
           candidateMap.set(remote.id, remote);
@@ -1222,6 +1238,7 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
       scheduledExamId: resultData.scheduledExamId || null,
       scheduledExamTitle: resultData.scheduledExamTitle || null,
       submittedAt: resultData.submittedAt || new Date().toISOString(),
+      submissionType: resultData.submissionType || 'manual',
       email: candidate.email || '',
       resultsReleased: isReleased,
       examType: resultData.examConfig?.examType || candidate.examType || 'JAMB UTME'
@@ -1236,7 +1253,8 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
     candidate.examResult = finalResultData;
     candidate.resultsReleased = isReleased;
     candidate.status = 'Completed';
-    candidate.lastActiveAt = new Date().toISOString();
+    candidate.attemptStatus = finalResultData.submissionType === 'auto' ? 'Auto-Submitted' : 'Submitted';
+    candidate.lastActiveAt = finalResultData.submittedAt;
     saveCandidates(candidates);
 
     // Update active student session if matching
@@ -1245,11 +1263,19 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
       setActiveStudentSession(candidate);
     }
 
-    // Sync to Supabase in real-time (including full examHistory!)
+    // Sync to Supabase in real-time (strip heavy question payloads so Supabase update never exceeds size limits)
+    const compactResultForCloud = (() => {
+      const { examQuestionsBySubject: _qbs, ...rest } = finalResultData;
+      return rest;
+    })();
+    const compactHistoryForCloud = candidate.examHistory.map(({ examQuestionsBySubject: _qbs, examHistory: _nested, ...att }) => att);
+
     updateCandidateRecord(candidate.id, { 
       status: 'Completed', 
-      examResult: finalResultData,
-      examHistory: candidate.examHistory
+      resultsReleased: isReleased,
+      email: candidate.email || '',
+      examResult: compactResultForCloud,
+      examHistory: compactHistoryForCloud
     }).catch(e => console.warn('Supabase candidate submission update error', e));
 
     return candidate;

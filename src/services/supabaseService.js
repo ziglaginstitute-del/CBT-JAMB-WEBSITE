@@ -85,6 +85,11 @@ export const fetchCandidates = async () => {
           ? rawResult.examHistory.filter(att => att && (att.submittedAt || att.totalScore !== undefined))
           : (cleanResult ? [cleanResult] : []);
 
+        const normalizedStatus =
+          hasRealSubmission && (row.status === 'Pending' || row.status === 'In Progress')
+            ? 'Completed'
+            : row.status;
+
         return {
           id: row.id,
           fullName: row.full_name,
@@ -98,7 +103,8 @@ export const fetchCandidates = async () => {
           center: row.center,
           seatNumber: row.seat_number,
           scheduledExamId: row.scheduled_exam_id,
-          status: row.status,
+          status: normalizedStatus,
+          attemptStatus: cleanResult?.submissionType === 'auto' ? 'Auto-Submitted' : (hasRealSubmission ? 'Submitted' : (normalizedStatus === 'In Progress' ? 'In Progress' : 'Not Started')),
           examResult: cleanResult,
           examHistory: restoredHistory,
           registeredAt: row.created_at
@@ -215,9 +221,12 @@ export const updateCandidateRecord = async (id, fields) => {
     if (fields.status !== undefined) updates.status = fields.status;
     if (fields.examResult !== undefined || fields.examHistory !== undefined) {
       const baseResult = fields.examResult ? { ...fields.examResult } : {};
+      if (fields.email !== undefined) baseResult.email = fields.email;
+      if (fields.resultsReleased !== undefined) baseResult.resultsReleased = fields.resultsReleased;
       if (Array.isArray(fields.examHistory)) {
-        baseResult.examHistory = fields.examHistory.map(({ examHistory: _nested, ...att }) => att);
+        baseResult.examHistory = fields.examHistory.map(({ examHistory: _nested, examQuestionsBySubject: _qbs, ...att }) => att);
       }
+      delete baseResult.examQuestionsBySubject;
       updates.exam_result = baseResult;
     }
     updates.updated_at = new Date().toISOString();

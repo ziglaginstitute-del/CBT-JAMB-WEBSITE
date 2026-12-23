@@ -123,7 +123,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const currentQIndex = subjectQuestionIndices[activeSubject] || 0;
   const currentQuestion = currentSubjectQuestions[currentQIndex];
 
-  const handleAutoSubmit = useCallback(() => {
+  const handleAutoSubmit = useCallback((submissionType = 'auto') => {
     if (isSubmittedRef.current) return;
     isSubmittedRef.current = true;
 
@@ -138,6 +138,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       answers,
       flagged,
       examQuestionsBySubject,
+      submissionType,
       timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
     });
   }, [draftKey, examConfig, answers, flagged, examQuestionsBySubject, durationMinutes, timeLeft, elapsedSeconds, isUntimed, onFinishExam]);
@@ -479,7 +480,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                       }));
                       setIsMobilePaletteOpen(false);
                     }}
-                    className={`h-9 rounded-lg font-mono text-xs font-semibold border transition relative ${colorClass} ${
+                    className={`min-h-[40px] h-10 rounded-lg font-mono text-xs font-semibold border transition relative ${colorClass} ${
                       isCurrent ? 'ring-2 ring-[#102A43] dark:ring-white ring-offset-1' : ''
                     }`}
                   >
@@ -490,6 +491,25 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                   </button>
                 );
               })}
+            </div>
+
+            <div className="pt-2 border-t border-[#E2E8F0] dark:border-slate-800 grid grid-cols-2 gap-1.5 text-[11px] text-[#64748B] dark:text-slate-400">
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded bg-[#159A9C] shrink-0" />
+                <span>Answered</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded bg-[#F28C28]/20 border border-[#F28C28] shrink-0" />
+                <span>Flagged</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded bg-[#159A9C] border-2 border-[#F28C28] shrink-0" />
+                <span>Both</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-3 h-3 rounded bg-[#F8FAFC] border border-[#E2E8F0] dark:bg-slate-800 dark:border-slate-700 shrink-0" />
+                <span>Unanswered</span>
+              </div>
             </div>
           </div>
         )}
@@ -523,7 +543,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
               type="button"
               onClick={handlePrev}
               disabled={currentQIndex === 0 && subjects.indexOf(activeSubject) === 0}
-              className="flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium border border-[#E2E8F0] bg-white text-[#172B4D] hover:bg-[#F8FAFC] disabled:opacity-40 disabled:cursor-not-allowed transition-colors dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className="min-h-[44px] flex items-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium border border-[#E2E8F0] bg-white text-[#172B4D] hover:bg-[#F8FAFC] disabled:opacity-40 disabled:cursor-not-allowed transition-colors dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <ChevronLeft size={16} />
               <span>Previous [P]</span>
@@ -533,7 +553,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
               type="button"
               onClick={handleNext}
               disabled={currentQIndex === currentSubjectQuestions.length - 1 && subjects.indexOf(activeSubject) === subjects.length - 1}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-[#102A43] hover:bg-[#1D3B58] text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors dark:bg-[#159A9C] dark:hover:bg-[#128486]"
+              className="min-h-[44px] flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold bg-[#102A43] hover:bg-[#1D3B58] text-white disabled:opacity-40 disabled:cursor-not-allowed transition-colors dark:bg-[#159A9C] dark:hover:bg-[#128486]"
             >
               <span>Next [N]</span>
               <ChevronRight size={16} />
@@ -755,7 +775,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                 type="button"
                 onClick={() => {
                   setShowSubmitConfirm(false);
-                  handleAutoSubmit();
+                  handleAutoSubmit('manual');
                 }}
                 className="px-5 py-2.5 rounded-lg text-xs font-semibold bg-[#16A34A] hover:bg-[#15803D] text-white transition-colors flex items-center gap-1.5"
               >

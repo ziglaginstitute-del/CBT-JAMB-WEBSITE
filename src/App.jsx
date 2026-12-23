@@ -291,6 +291,7 @@ export default function App() {
         percentage,
         timeSpentSeconds,
         submittedAt: new Date().toISOString(),
+        submissionType: completedData.submissionType || 'manual',
         subjectScores,
         answers,
         examQuestionsBySubject,
@@ -362,7 +363,7 @@ export default function App() {
 
   // Launch personalized candidate CBT session
   const handleLaunchCandidateSession = (candidate, assignedExam = null, customConfig = null) => {
-    updateCandidate(candidate.id, { status: 'In Progress' });
+    updateCandidate(candidate.id, { status: 'In Progress', lastActiveAt: new Date().toISOString() });
     setActiveStudent(candidate);
     setActiveStudentSession(candidate);
 

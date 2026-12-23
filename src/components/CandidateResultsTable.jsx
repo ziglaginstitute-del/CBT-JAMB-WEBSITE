@@ -394,7 +394,14 @@ export default function CandidateResultsTable() {
               ) : (
                 filteredCandidates.map(cand => {
                   const res = cand.examResult;
-                  const isCompleted = cand.status === 'Completed';
+                  const hasSubmittedAttempt = Boolean(
+                    res?.submittedAt ||
+                    res?.totalScore !== undefined ||
+                    (Array.isArray(cand.examHistory) && cand.examHistory.some(h => h && (h.submittedAt || h.totalScore !== undefined)))
+                  );
+                  const isCompleted = cand.status === 'Completed' || hasSubmittedAttempt;
+                  const isInProgress = cand.status === 'In Progress' && !hasSubmittedAttempt;
+                  const attemptLabel = (res?.submissionType === 'auto' || cand.attemptStatus === 'Auto-Submitted') ? 'Auto-Submitted' : 'Submitted';
 
                   return (
                     <tr key={cand.id} className="hover:bg-slate-800/40 transition">
@@ -418,15 +425,15 @@ export default function CandidateResultsTable() {
                       {/* Status & Release Badge */}
                       <td className="py-3 px-4">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                          cand.status === 'Completed'
+                          isCompleted
                             ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
-                            : cand.status === 'In Progress'
+                            : isInProgress
                             ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30 animate-pulse'
                             : 'bg-slate-700/50 text-slate-300 border border-slate-600'
                         }`}>
-                          {cand.status === 'Completed' && <CheckCircle2 size={10} />}
-                          {cand.status === 'In Progress' && <Clock size={10} />}
-                          <span>{cand.status || 'Pending'}</span>
+                          {isCompleted && <CheckCircle2 size={10} />}
+                          {isInProgress && <Clock size={10} />}
+                          <span>{isCompleted ? attemptLabel : isInProgress ? 'In Progress' : 'Not Started'}</span>
                         </span>
                         {isCompleted && (
                           <button

@@ -433,11 +433,12 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   });
 
   // Analytics Metrics
+  const hasSubmitted = (c) => Boolean(c.examResult?.submittedAt || c.examResult?.totalScore !== undefined || (Array.isArray(c.examHistory) && c.examHistory.some(h => h && (h.submittedAt || h.totalScore !== undefined))));
   const totalCount = candidates.length;
-  const completedCount = candidates.filter(c => c.status === 'Completed').length;
-  const inProgressCount = candidates.filter(c => c.status === 'In Progress').length;
-  const pendingCount = candidates.filter(c => c.status === 'Pending').length;
-  const completedWithScore = candidates.filter(c => c.status === 'Completed' && c.examResult);
+  const completedCount = candidates.filter(c => c.status === 'Completed' || hasSubmitted(c)).length;
+  const inProgressCount = candidates.filter(c => c.status === 'In Progress' && !hasSubmitted(c)).length;
+  const pendingCount = candidates.filter(c => c.status !== 'Completed' && c.status !== 'In Progress' && !hasSubmitted(c)).length;
+  const completedWithScore = candidates.filter(c => (c.status === 'Completed' || hasSubmitted(c)) && c.examResult);
   const avgScore = completedWithScore.length > 0
     ? Math.round(completedWithScore.reduce((sum, c) => sum + (c.examResult.totalScore || 0), 0) / completedWithScore.length)
     : 0;
@@ -741,8 +742,14 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                     </tr>
                   ) : (
                     filteredCandidates.map(cand => {
-                      const isCompleted = cand.status === 'Completed';
-                      const isInProgress = cand.status === 'In Progress';
+                      const hasSubmittedAttempt = Boolean(
+                        cand.examResult?.submittedAt ||
+                        cand.examResult?.totalScore !== undefined ||
+                        (Array.isArray(cand.examHistory) && cand.examHistory.some(h => h && (h.submittedAt || h.totalScore !== undefined)))
+                      );
+                      const isCompleted = cand.status === 'Completed' || hasSubmittedAttempt;
+                      const isInProgress = cand.status === 'In Progress' && !hasSubmittedAttempt;
+                      const attemptLabel = (cand.examResult?.submissionType === 'auto' || cand.attemptStatus === 'Auto-Submitted') ? 'Auto-Submitted' : 'Submitted';
 
                       return (
                         <tr key={cand.id} className="hover:bg-slate-700/30 transition">
@@ -816,7 +823,7 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                               <div className="flex flex-col items-center gap-1">
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                                   <CheckCircle2 size={12} />
-                                  <span>Completed</span>
+                                  <span>{attemptLabel}</span>
                                 </span>
                                 <button
                                   type="button"
