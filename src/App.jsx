@@ -580,29 +580,15 @@ export default function App() {
                 Shortcuts Guide
               </button>
 
-              {/* Privilege Admin Links: Shown ONLY if Admin Session is Active */}
+              {/* Privilege Admin Lock: Shown ONLY if Admin Session is Active */}
               {isAdminAuthenticated ? (
-                <>
-                  <button onClick={() => setCurrentView('candidates')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
-                    Candidates Roster
-                  </button>
-                  <button onClick={() => setCurrentView('candidate-results')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
-                    Gradebook
-                  </button>
-                  <button onClick={() => setCurrentView('question-bank')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
-                    Question Bank
-                  </button>
-                  <button onClick={() => setCurrentView('scheduled-exams')} className="hover:text-[#102A43] text-[#D97706] dark:text-amber-300 font-semibold transition">
-                    Mocks Scheduler
-                  </button>
-                  <button 
-                    onClick={handleLockAdminSession}
-                    className="text-[#DC2626] hover:underline font-semibold transition flex items-center gap-1"
-                  >
-                    <Lock size={12} />
-                    <span>Lock Admin Session</span>
-                  </button>
-                </>
+                <button 
+                  onClick={handleLockAdminSession}
+                  className="text-[#DC2626] hover:underline font-semibold transition flex items-center gap-1"
+                >
+                  <Lock size={12} />
+                  <span>Lock Admin Session</span>
+                </button>
               ) : (
                 /* Discrete, unlabelled lock icon entry point for the school administrator */
                 <button

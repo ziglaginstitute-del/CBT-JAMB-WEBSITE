@@ -1,7 +1,7 @@
 import React from 'react';
 import {
-  GraduationCap, BookOpen, HelpCircle, Key, Layers, Calendar,
-  LogOut, Users, BarChart3, Sun, Moon
+  GraduationCap, HelpCircle, Key,
+  LogOut, Sun, Moon
 } from 'lucide-react';
 
 export default function Header({
@@ -144,71 +144,6 @@ export default function Header({
               </>
             ) : (
               <>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('candidates')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
-                    activeTab === 'candidates' || activeTab === 'candidate-manager'
-                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
-                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Users size={15} />
-                  <span className="hidden md:inline">Candidates</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('subjects')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
-                    activeTab === 'subjects'
-                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
-                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <BookOpen size={15} />
-                  <span className="hidden md:inline">Curriculum</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('candidate-results')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
-                    activeTab === 'candidate-results'
-                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
-                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <BarChart3 size={15} />
-                  <span className="hidden lg:inline">Gradebook</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('question-bank')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
-                    activeTab === 'question-bank'
-                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
-                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Layers size={15} />
-                  <span className="hidden md:inline">Question Bank</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('scheduled-exams')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-colors ${
-                    activeTab === 'scheduled-exams' || activeTab === 'scheduler'
-                      ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
-                      : 'text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800'
-                  }`}
-                >
-                  <Calendar size={15} />
-                  <span className="hidden lg:inline">Mocks Scheduler</span>
-                </button>
-
                 {onToggleTheme && (
                   <button
                     type="button"
@@ -222,18 +157,19 @@ export default function Header({
                     ) : (
                       <Moon size={15} className="text-[#102A43]" />
                     )}
-                    <span className="hidden xl:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+                    <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={onOpenInstructions}
-                  className="p-2 text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] rounded-lg transition-colors dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-2 text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] rounded-lg transition-colors dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-800"
                   title="Keyboard Shortcuts & Exam Instructions"
                   aria-label="Help and shortcuts"
                 >
-                  <HelpCircle size={17} />
+                  <HelpCircle size={16} />
+                  <span className="hidden sm:inline">Help</span>
                 </button>
 
                 <button

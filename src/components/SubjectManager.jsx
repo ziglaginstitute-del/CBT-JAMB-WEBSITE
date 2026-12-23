@@ -177,13 +177,13 @@ export default function SubjectManager({ onSubjectsUpdated }) {
                 type="button"
                 onClick={() => !isAlreadyAdded && handleAddSuggested(s)}
                 disabled={isAlreadyAdded}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
                   isAlreadyAdded 
-                    ? 'bg-emerald-500/10 text-emerald-400 cursor-not-allowed border border-emerald-500/25 opacity-75' 
-                    : 'bg-sky-500/15 text-sky-400 hover:bg-sky-600 hover:text-white border border-sky-500/40 shadow-sm'
+                    ? 'bg-[#16A34A]/10 text-[#16A34A] dark:text-emerald-300 cursor-not-allowed border border-[#16A34A]/30' 
+                    : 'bg-white hover:bg-[#102A43] text-[#172B4D] hover:text-white border border-[#E2E8F0] dark:bg-slate-800 dark:text-slate-100 dark:border-slate-700 dark:hover:bg-[#159A9C] shadow-sm'
                 }`}
               >
-                {isAlreadyAdded ? <Check size={12} className="text-emerald-400" /> : <Plus size={12} />}
+                {isAlreadyAdded ? <Check size={12} className="text-[#16A34A] dark:text-emerald-300" /> : <Plus size={12} />}
                 <span>{s.name}</span>
               </button>
             );
