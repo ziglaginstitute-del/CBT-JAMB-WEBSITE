@@ -436,9 +436,12 @@ export default function App() {
       isSelfRegistered: isSelfReg,
       showImmediateResult: isSelfReg,
       subjects: customConfig?.subjects || assignedExam?.subjectIds || candidate.registeredSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
-      durationMinutes: customConfig?.durationMinutes || (assignedExam 
-        ? assignedExam.durationMinutes 
-        : (candidate.durationMinutes || (candidate.examType === 'WASSCE' ? 150 : 120))),
+      durationMinutes: customConfig?.durationMinutes !== undefined
+        ? customConfig.durationMinutes
+        : (assignedExam 
+          ? assignedExam.durationMinutes 
+          : (candidate.durationMinutes || (candidate.examType === 'WASSCE' ? 150 : 120))),
+      isUntimed: Boolean(customConfig?.isUntimed),
       endsAt: customConfig?.endsAt || assignedExam?.endsAt || null,
       isScheduled: isScheduledExam,
       scheduledExamId: isScheduledExam ? (assignedExam ? assignedExam.id : (customConfig?.scheduledExamId || candidate.scheduledExamId || null)) : null,
