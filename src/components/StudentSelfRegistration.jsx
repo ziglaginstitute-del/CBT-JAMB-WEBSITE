@@ -5,13 +5,17 @@ import {
 } from 'lucide-react';
 import {
   addCandidate,
-  generateCandidateRegNo,
-  generateCandidatePasscode
+  findCandidateByUsername,
+  findCandidateByEmail,
+  generateCandidatePasscode,
+  isStrongPassword,
+  syncFromSupabase
 } from '../utils/storage';
 import { Button, Input, Card } from './ui';
 
 export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitchToLogin, onOpenGoogleAuth }) {
   const [fullName, setFullName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [passcode, setPasscode] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
@@ -29,20 +33,30 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
   const handleGeneratePasscode = () => {
     setPasscode(generateCandidatePasscode());
+    if (errorMessage) setErrorMessage('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!fullName.trim()) {
       setErrorMessage('Please enter your full name.');
+      return;
+    }
+    const cleanUsername = username.trim().toLowerCase();
+    if (!cleanUsername) {
+      setErrorMessage('Please create a username.');
+      return;
+    }
+    if (!/^[a-z0-9._-]{3,30}$/i.test(cleanUsername)) {
+      setErrorMessage('Username must be 3–30 characters using only letters, numbers, dots, underscores, or hyphens.');
       return;
     }
     if (email.trim() && !email.includes('@')) {
       setErrorMessage('Please enter a valid email address, or leave it blank.');
       return;
     }
-    if (!passcode.trim()) {
-      setErrorMessage('Please enter or generate an examination passcode.');
+    if (!isStrongPassword(passcode)) {
+      setErrorMessage('Passcode must be at least 8 characters and include letters, numbers, and special characters (e.g. !@#$%&*?).');
       return;
     }
 
@@ -50,12 +64,26 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
     setIsSubmitting(true);
 
     try {
-      const cleanReg = generateCandidateRegNo(examType);
+      await syncFromSupabase().catch(() => {});
+
+      if (findCandidateByUsername(cleanUsername)) {
+        setErrorMessage('This username is already taken. Please choose another username.');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail && findCandidateByEmail(cleanEmail)) {
+        setErrorMessage('An account with this email already exists. Please sign in instead.');
+        setIsSubmitting(false);
+        return;
+      }
+
       const newCandidate = addCandidate({
         fullName: fullName.trim(),
-        username: cleanReg,
+        username: cleanUsername,
         password: passcode.trim(),
-        email: email.trim().toLowerCase(),
+        email: cleanEmail,
         examType,
         category: 'Online Self-Service',
         isSelfRegistered: true,
@@ -89,7 +117,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
             Student Self-Registration
           </h2>
           <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
-            Create your candidate profile to receive a registration number and access your dashboard.
+            Create your own username and strong passcode to access your candidate dashboard anytime.
           </p>
         </div>
       </div>
@@ -111,7 +139,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         >
           <CheckCircle2 size={18} className="shrink-0" />
           <span>
-            Account created! Your registration number is{' '}
+            Account created! Your username is{' '}
             <strong className="font-mono">{createdCandidate.username}</strong>. Opening your dashboard...
           </span>
         </div>
@@ -199,31 +227,50 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
             </button>
           </div>
 
-          <Input
-            label="Create Examination Passcode"
-            required
-            type={showPasscode ? 'text' : 'password'}
-            value={passcode}
-            onChange={(e) => {
-              setPasscode(e.target.value);
-              if (errorMessage) setErrorMessage('');
-            }}
-            placeholder="e.g. PASS-8924"
-            leftIcon={Lock}
-            inputClassName="font-mono font-semibold"
-            helperText="Save this passcode. You will use it with your registration number or email to sign in."
-            rightElement={
-              <button
-                type="button"
-                onClick={() => setShowPasscode((prev) => !prev)}
-                aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-700 transition-colors"
-              >
-                {showPasscode ? <EyeOff size={15} /> : <Eye size={15} />}
-                <span>{showPasscode ? 'Hide' : 'Show'}</span>
-              </button>
-            }
-          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Input
+              label="Username"
+              required
+              type="text"
+              value={username}
+              onChange={(e) => {
+                setUsername(e.target.value);
+                if (errorMessage) setErrorMessage('');
+              }}
+              placeholder="e.g. chioma_01"
+              leftIcon={User}
+              inputClassName="font-mono"
+              helperText="3–30 characters (letters, numbers, ., _, -). Use this to log in anytime."
+              autoComplete="username"
+            />
+
+            <Input
+              label="Create Examination Passcode"
+              required
+              type={showPasscode ? 'text' : 'password'}
+              value={passcode}
+              onChange={(e) => {
+                setPasscode(e.target.value);
+                if (errorMessage) setErrorMessage('');
+              }}
+              placeholder="Min. 8 chars (letters, numbers & symbols)"
+              leftIcon={Lock}
+              inputClassName="font-mono font-semibold"
+              helperText="At least 8 characters with letters, numbers, and special characters (e.g. !@#$%&*?)."
+              autoComplete="new-password"
+              rightElement={
+                <button
+                  type="button"
+                  onClick={() => setShowPasscode((prev) => !prev)}
+                  aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] font-medium text-[#64748B] hover:text-[#172B4D] hover:bg-[#F1F5F9] dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-700 transition-colors"
+                >
+                  {showPasscode ? <EyeOff size={15} /> : <Eye size={15} />}
+                  <span>{showPasscode ? 'Hide' : 'Show'}</span>
+                </button>
+              }
+            />
+          </div>
         </div>
 
         {/* Submit */}

@@ -1014,9 +1014,45 @@ export const generateCandidateRegNo = (examType = 'JAMB UTME') => {
   return `${prefix}/${serial}`;
 };
 
+export const generateStrongPassword = (length = 10) => {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const special = '!@#$%&*?';
+  const all = upper + lower + digits + special;
+
+  const chars = [
+    upper[Math.floor(Math.random() * upper.length)],
+    lower[Math.floor(Math.random() * lower.length)],
+    digits[Math.floor(Math.random() * digits.length)],
+    special[Math.floor(Math.random() * special.length)],
+  ];
+
+  const targetLen = Math.max(8, length);
+  while (chars.length < targetLen) {
+    chars.push(all[Math.floor(Math.random() * all.length)]);
+  }
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+};
+
+export const isStrongPassword = (password) => {
+  if (!password || typeof password !== 'string') return false;
+  const trimmed = password.trim();
+  return (
+    trimmed.length >= 8 &&
+    /[A-Za-z]/.test(trimmed) &&
+    /[0-9]/.test(trimmed) &&
+    /[^A-Za-z0-9]/.test(trimmed)
+  );
+};
+
 export const generateCandidatePasscode = () => {
-  const num = Math.floor(1000 + Math.random() * 9000);
-  return `PASS-${num}`;
+  return generateStrongPassword(10);
 };
 
 const getSeedCandidates = () => {
@@ -1180,6 +1216,24 @@ export const findCandidateByEmail = (email) => {
   const candidates = getCandidates();
   const cleanEmail = email.trim().toLowerCase();
   return candidates.find(c => (c.email || '').trim().toLowerCase() === cleanEmail) || null;
+};
+
+export const findCandidateByUsername = (username) => {
+  if (!username) return null;
+  const candidates = getCandidates();
+  const cleanUsername = username.trim().toLowerCase();
+  return candidates.find(c => (c.username || '').trim().toLowerCase() === cleanUsername) || null;
+};
+
+export const generateUsernameFromEmail = (email) => {
+  const rawBase = (email || 'student').split('@')[0].toLowerCase().replace(/[^a-z0-9._-]/g, '');
+  const base = rawBase.length >= 3 ? rawBase : `student${rawBase}`;
+  if (!findCandidateByUsername(base)) return base;
+  let suffix = Math.floor(10 + Math.random() * 90);
+  while (findCandidateByUsername(`${base}${suffix}`)) {
+    suffix = Math.floor(100 + Math.random() * 9000);
+  }
+  return `${base}${suffix}`;
 };
 
 export const bulkAddCandidates = (newCandidates) => {

@@ -236,7 +236,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
               )}
 
               <Input
-                label="Registration Number or Email Address"
+                label="Username or Email Address"
                 required
                 type="text"
                 value={username}
@@ -244,9 +244,9 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   setUsername(e.target.value);
                   if (errorMessage) setErrorMessage('');
                 }}
-                placeholder="e.g. 2026/UTME/014 or student@gmail.com"
+                placeholder="e.g. chioma_01 or student@gmail.com"
                 leftIcon={User}
-                helperText="Enter your examination slip number or registered email"
+                helperText="Enter your username or registered email"
                 autoComplete="username"
               />
 
@@ -260,7 +260,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                     setPassword(e.target.value);
                     if (errorMessage) setErrorMessage('');
                   }}
-                  placeholder="e.g. PASS-XXXX"
+                  placeholder="Enter your passcode"
                   leftIcon={Lock}
                   inputClassName="font-mono"
                   autoComplete="current-password"

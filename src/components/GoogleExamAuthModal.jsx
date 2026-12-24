@@ -8,8 +8,9 @@ import { supabase } from '../supabaseClient';
 import { 
   findCandidateByEmail, 
   addCandidate, 
-  generateCandidateRegNo, 
-  generateCandidatePasscode, 
+  generateStrongPassword,
+  generateUsernameFromEmail,
+  syncFromSupabase,
   getAllSubjects,
   getQuestionBank,
   getAvailableTopicsForSubject
@@ -52,10 +53,25 @@ export default function GoogleExamAuthModal({
   useEffect(() => {
     if (!isOpen) return;
 
-    // Pre-fill last used Google Email if available
+    // If this device already registered with a Gmail account, auto-sign in to their dashboard
     const savedEmail = localStorage.getItem('prepcbt_last_google_email');
-    if (savedEmail && !googleEmail) {
+    if (savedEmail) {
       setGoogleEmail(savedEmail);
+      const localExisting = findCandidateByEmail(savedEmail);
+      if (localExisting && onStudentLogin) {
+        onStudentLogin(localExisting);
+        onClose();
+        return;
+      }
+      syncFromSupabase()
+        .then(() => {
+          const syncedExisting = findCandidateByEmail(savedEmail);
+          if (syncedExisting && onStudentLogin) {
+            onStudentLogin(syncedExisting);
+            onClose();
+          }
+        })
+        .catch(() => {});
     }
 
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -172,9 +188,18 @@ export default function GoogleExamAuthModal({
     handleProcessGoogleUser(email, name);
   };
 
-  const handleProcessGoogleUser = (email, name) => {
+  const handleProcessGoogleUser = async (email, name) => {
     setErrorMessage('');
-    let existingCand = findCandidateByEmail(email);
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail) return;
+
+    localStorage.setItem('prepcbt_last_google_email', cleanEmail);
+
+    let existingCand = findCandidateByEmail(cleanEmail);
+    if (!existingCand) {
+      await syncFromSupabase().catch(() => {});
+      existingCand = findCandidateByEmail(cleanEmail);
+    }
 
     if (existingCand) {
       // Existing student signed in via Google: immediately grant access to their personal Student Dashboard!
@@ -189,12 +214,12 @@ export default function GoogleExamAuthModal({
       setStep('completed-notice');
       return;
     } else {
-      // Create new self-registered Google candidate
-      const cleanReg = generateCandidateRegNo(examType);
-      const generatedPass = generateCandidatePasscode();
+      // Create new self-registered Google candidate with a clean username and strong password
+      const cleanUsername = generateUsernameFromEmail(cleanEmail);
+      const generatedPass = generateStrongPassword(10);
       const newCand = addCandidate({
         fullName: name,
-        username: cleanReg,
+        username: cleanUsername,
         password: generatedPass,
         email: email,
         examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
@@ -206,6 +231,12 @@ export default function GoogleExamAuthModal({
         isSelfRegistered: true,
         resultsReleased: true // Results will be shown immediately!
       });
+
+      if (onStudentLogin) {
+        onStudentLogin(newCand);
+        onClose();
+        return;
+      }
 
       if (onStudentLogin) {
         onStudentLogin(newCand);

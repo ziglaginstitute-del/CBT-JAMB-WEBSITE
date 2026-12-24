@@ -297,7 +297,7 @@ export default function StudentDashboard({
               </div>
               <p className="text-[12px] text-[#64748B] dark:text-slate-400 flex items-center flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
                 <span>
-                  Reg No: <strong className="font-mono text-[#102A43] dark:text-teal-300">{student.username}</strong>
+                  Username: <strong className="font-mono text-[#102A43] dark:text-teal-300">{student.username}</strong>
                 </span>
                 {student.email && (
                   <>
