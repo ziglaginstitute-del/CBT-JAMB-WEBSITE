@@ -101,3 +101,29 @@ export const registerNewInstitution = async ({ name, code, contactEmail }) => {
     return { success: false, error: err?.message || 'Institution registration failed.' };
   }
 };
+
+export const assignInstitutionMemberByEmail = async ({ institutionId, email, role = 'owner' }) => {
+  try {
+    const { data, error } = await supabase.rpc('assign_institution_member_by_email', {
+      p_institution_id: institutionId,
+      p_email: email,
+      p_role: role
+    });
+    if (error) return { success: false, error: error.message };
+    return { success: true, member: data };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Failed to assign staff member.' };
+  }
+};
+
+export const fetchInstitutionMembers = async (institutionId) => {
+  try {
+    const { data, error } = await supabase.rpc('get_institution_members', {
+      p_institution_id: institutionId
+    });
+    if (error) return { success: false, error: error.message, members: [] };
+    return { success: true, members: Array.isArray(data) ? data : [] };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Failed to load staff.', members: [] };
+  }
+};

@@ -182,6 +182,7 @@ export default function AdminLayout({
                   const found = memberships.find((m) => m.institutionId === e.target.value) || null;
                   setActiveInst(found);
                   setActiveInstitution(found);
+                  window.location.reload();
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-white font-semibold"
               >

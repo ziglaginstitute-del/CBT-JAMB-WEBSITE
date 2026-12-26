@@ -19,20 +19,37 @@ export const getCurrentUserId = async () => {
   }
 };
 
-// Verify whether the current Supabase Auth session belongs to a provisioned Admin in public.admin_users
+const getActiveInstitutionId = () => {
+  try {
+    const raw = localStorage.getItem('prepcbt_active_institution');
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.institutionId || null;
+  } catch {
+    return null;
+  }
+};
+
+// Verify whether the current Supabase Auth session belongs to a Platform Admin or active Institution Staff
 export const verifyAdminSession = async () => {
   try {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.user?.id) return false;
-    const { data, error } = await supabase.rpc('is_admin');
-    if (error) return false;
-    return Boolean(data);
+    const { data: isAdmin } = await supabase.rpc('is_admin');
+    if (isAdmin) return true;
+
+    const { data: memberships } = await supabase
+      .from('institution_memberships')
+      .select('id')
+      .eq('user_id', session.user.id)
+      .eq('status', 'active')
+      .limit(1);
+    return Array.isArray(memberships) && memberships.length > 0;
   } catch {
     return false;
   }
 };
 
-// Authenticate Administrator via Supabase Auth + verify public.is_admin()
+// Authenticate Platform Admin or Institution Staff via Supabase Auth
 export const signInAdminWithSupabase = async (email, password) => {
   try {
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -43,15 +60,28 @@ export const signInAdminWithSupabase = async (email, password) => {
       return { success: false, error: error.message || 'Invalid administrator email or password.' };
     }
     const { data: isAdmin, error: roleError } = await supabase.rpc('is_admin');
+    if (isAdmin) {
+      return { success: true, user: data.user };
+    }
+
+    const { data: memberships } = await supabase
+      .from('institution_memberships')
+      .select('id')
+      .eq('user_id', data.user.id)
+      .eq('status', 'active')
+      .limit(1);
+
+    if (Array.isArray(memberships) && memberships.length > 0) {
+      return { success: true, user: data.user };
+    }
+
     if (roleError) {
       await supabase.auth.signOut();
       return { success: false, error: 'Admin role check failed. Ensure supabase_security_stage1.sql has been applied.' };
     }
-    if (!isAdmin) {
-      await supabase.auth.signOut();
-      return { success: false, error: 'Access denied: this account does not have administrator privileges.' };
-    }
-    return { success: true, user: data.user };
+
+    await supabase.auth.signOut();
+    return { success: false, error: 'Access denied: this account does not have administrator or institution staff privileges.' };
   } catch (err) {
     return { success: false, error: err?.message || 'Unable to verify administrator credentials.' };
   }
@@ -98,10 +128,15 @@ export const checkSupabaseStatus = async () => {
  */
 export const fetchCandidates = async () => {
   try {
-    const { data, error } = await supabase
+    const activeInstId = getActiveInstitutionId();
+    let query = supabase
       .from('candidates')
       .select('*')
       .order('created_at', { ascending: false });
+    if (activeInstId) {
+      query = query.eq('institution_id', activeInstId);
+    }
+    const { data, error } = await query;
 
     if (error) {
       console.warn('Supabase fetchCandidates notice:', error.message);
@@ -169,8 +204,10 @@ export const createCandidate = async (candidate) => {
     const candidateEmail = candidate.email || candidate.examResult?.email || '';
     const isReleased = candidate.resultsReleased ?? candidate.examResult?.resultsReleased ?? false;
 
+    const activeInstId = getActiveInstitutionId();
     const row = {
       id: candidate.id,
+      ...(activeInstId ? { institution_id: activeInstId } : {}),
       full_name: candidate.fullName,
       exam_type: candidate.examType || 'JAMB UTME',
       category: candidate.category || 'Science',
@@ -351,10 +388,15 @@ const packOptionsWithMeta = (q) => {
  */
 export const fetchQuestions = async () => {
   try {
-    const { data, error } = await supabase
+    const activeInstId = getActiveInstitutionId();
+    let query = supabase
       .from('questions')
       .select('*')
       .order('created_at', { ascending: false });
+    if (activeInstId) {
+      query = query.or(`owner_type.eq.platform,institution_id.eq.${activeInstId}`);
+    }
+    const { data, error } = await query;
 
     if (error) {
       console.warn('Supabase fetchQuestions notice:', error.message);
@@ -403,8 +445,12 @@ export const fetchQuestions = async () => {
  */
 export const createQuestion = async (q) => {
   try {
+    const activeInstId = getActiveInstitutionId();
     const row = {
       id: q.id,
+      owner_type: activeInstId ? 'institution' : 'platform',
+      institution_id: activeInstId || null,
+      visibility: activeInstId ? 'institution_private' : 'platform_shared',
       subject: (q.subject || 'english').toLowerCase(),
       topic: q.topic || 'General',
       difficulty: q.difficulty || 'Intermediate',
@@ -503,10 +549,15 @@ export const deleteQuestionRecord = async (id) => {
  */
 export const fetchScheduledExams = async () => {
   try {
-    const { data, error } = await supabase
+    const activeInstId = getActiveInstitutionId();
+    let query = supabase
       .from('scheduled_exams')
       .select('*')
       .order('starts_at', { ascending: false });
+    if (activeInstId) {
+      query = query.eq('institution_id', activeInstId);
+    }
+    const { data, error } = await query;
 
     if (error) {
       console.warn('Supabase fetchScheduledExams notice:', error.message);
@@ -537,8 +588,12 @@ export const fetchScheduledExams = async () => {
  */
 export const createScheduledExam = async (exam) => {
   try {
+    const activeInstId = getActiveInstitutionId();
     const row = {
       id: exam.id,
+      owner_type: activeInstId ? 'institution' : 'platform',
+      institution_id: activeInstId || null,
+      visibility: activeInstId ? 'institution_private' : 'platform_shared',
       title: exam.title,
       access_code: exam.accessCode,
       exam_type: exam.examType || 'jamb',

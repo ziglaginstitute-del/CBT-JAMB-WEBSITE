@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Globe, Building2, Plus, CheckCircle2, PauseCircle, RefreshCw, ShieldCheck, AlertCircle
+  Globe, Building2, Plus, CheckCircle2, PauseCircle, RefreshCw, ShieldCheck, AlertCircle, UserPlus
 } from 'lucide-react';
 import {
   fetchMyPlatformAdminStatus,
   fetchAllInstitutionsForPlatform,
   updateInstitutionStatus,
-  registerNewInstitution
+  registerNewInstitution,
+  assignInstitutionMemberByEmail
 } from '../services/tenantService';
 import { logAdminAction } from '../utils/auditLog';
 import { Card, StatusBadge, EmptyState, Button } from './ui';
@@ -23,6 +24,11 @@ export default function PlatformAdminConsole() {
   const [instName, setInstName] = useState('');
   const [instCode, setInstCode] = useState('');
   const [contactEmail, setContactEmail] = useState('');
+
+  // Staff / Owner Assignment form
+  const [assigningInst, setAssigningInst] = useState(null);
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffRole, setStaffRole] = useState('owner');
 
   const loadData = async () => {
     setIsLoading(true);
@@ -78,6 +84,30 @@ export default function PlatformAdminConsole() {
       loadData();
     } else {
       setErrorMessage(res.error || 'Failed to register institution.');
+    }
+  };
+
+  const handleAssignStaff = async (e) => {
+    e.preventDefault();
+    if (!assigningInst || !staffEmail.trim()) return;
+    setErrorMessage('');
+    const res = await assignInstitutionMemberByEmail({
+      institutionId: assigningInst.id,
+      email: staffEmail,
+      role: staffRole
+    });
+    if (res.success) {
+      logAdminAction({
+        action: 'assign_institution_staff',
+        target: assigningInst.name,
+        details: `Assigned ${staffEmail.trim()} as ${staffRole}`
+      });
+      setStatusMessage(`Assigned ${staffEmail.trim()} as ${staffRole} for ${assigningInst.name}.`);
+      setAssigningInst(null);
+      setStaffEmail('');
+      setTimeout(() => setStatusMessage(''), 4000);
+    } else {
+      setErrorMessage(res.error || 'Could not assign staff member.');
     }
   };
 
@@ -214,6 +244,18 @@ export default function PlatformAdminConsole() {
                         </StatusBadge>
                       </td>
                       <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAssigningInst(inst);
+                            setStaffEmail(inst.contact_email || '');
+                            setStaffRole('owner');
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#102A43]/10 hover:bg-[#102A43] text-[#102A43] hover:text-white dark:bg-teal-950/60 dark:text-teal-300 text-xs font-semibold transition-colors"
+                        >
+                          <UserPlus size={12} />
+                          <span>Assign Staff</span>
+                        </button>
                         {inst.status !== 'active' && (
                           <button
                             type="button"
@@ -241,6 +283,50 @@ export default function PlatformAdminConsole() {
               </table>
             </div>
           )}
+        </Card>
+      )}
+
+      {isPlatformAdmin && assigningInst && (
+        <Card>
+          <form onSubmit={handleAssignStaff} className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[#102A43] dark:text-white">
+                Assign Owner / Staff to {assigningInst.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setAssigningInst(null)}
+                className="text-xs text-[#64748B] hover:text-[#172B4D]"
+              >
+                Cancel
+              </button>
+            </div>
+            <p className="text-xs text-[#64748B]">
+              Enter the staff member&apos;s Supabase Auth email address (create their user in Supabase Authentication → Users first).
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+              <input
+                type="email"
+                required
+                value={staffEmail}
+                onChange={(e) => setStaffEmail(e.target.value)}
+                placeholder="owner@school.edu.ng"
+                className="px-3 py-2 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white"
+              />
+              <select
+                value={staffRole}
+                onChange={(e) => setStaffRole(e.target.value)}
+                className="px-3 py-2 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white"
+              >
+                <option value="owner">Institution Owner</option>
+                <option value="admin">Institution Admin</option>
+                <option value="exam_officer">Examination Officer</option>
+              </select>
+              <Button type="submit" variant="teal" size="md">
+                Assign Role
+              </Button>
+            </div>
+          </form>
         </Card>
       )}
     </div>
