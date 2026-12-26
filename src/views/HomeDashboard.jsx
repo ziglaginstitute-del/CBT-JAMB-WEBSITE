@@ -3,8 +3,11 @@ import {
   Key, Lock, User, ShieldCheck, CheckCircle2, ArrowRight,
   Eye, EyeOff, AlertCircle, UserPlus
 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 import {
   findCandidateByCredentials,
+  findCandidateByEmail,
+  getCandidates,
   getScheduledExams,
   syncFromSupabase,
   getGlobalResultsReleased
@@ -57,7 +60,36 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
 
   const verifyCandidateCredentials = async (userVal, passVal) => {
     setErrorMessage('');
-    let candidate = findCandidateByCredentials(userVal, passVal);
+    let candidate = null;
+
+    // 1. Prefer Supabase Auth signInWithPassword when logging in with email
+    if (userVal.trim().includes('@')) {
+      try {
+        const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+          email: userVal.trim().toLowerCase(),
+          password: passVal
+        });
+        if (!authErr && authData?.user) {
+          await syncFromSupabase().catch(() => {});
+          const all = getCandidates();
+          candidate =
+            all.find((c) => c.userId === authData.user.id) ||
+            findCandidateByEmail(authData.user.email) ||
+            null;
+        } else if (authErr && authErr.message?.toLowerCase().includes('email not confirmed')) {
+          setErrorMessage('Please confirm your email address via the verification link sent to your inbox before signing in.');
+          setVerifiedCandidate(null);
+          return;
+        }
+      } catch (err) {
+        console.warn('Supabase Auth candidate login check failed:', err);
+      }
+    }
+
+    // 2. Fallback to legacy credential lookup (preserves existing username/regNo accounts)
+    if (!candidate) {
+      candidate = findCandidateByCredentials(userVal, passVal);
+    }
 
     if (!candidate) {
       try {

@@ -378,8 +378,8 @@ export default function SchoolEnrolmentPanel({ onRefreshCandidates }) {
                         {inv.status === 'pending' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              revokeCandidateInvitation(inv.id);
+                            onClick={async () => {
+                              await revokeCandidateInvitation(inv.id);
                               reloadAll();
                             }}
                             className="text-[#DC2626] hover:underline font-semibold"

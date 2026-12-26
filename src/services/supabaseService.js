@@ -207,6 +207,8 @@ export const createCandidate = async (candidate) => {
     const activeInstId = getActiveInstitutionId();
     const row = {
       id: candidate.id,
+      ...(candidate.userId ? { user_id: candidate.userId } : {}),
+      ...(candidate.candidateType ? { candidate_type: candidate.candidateType } : {}),
       ...(activeInstId ? { institution_id: activeInstId } : {}),
       full_name: candidate.fullName,
       exam_type: candidate.examType || 'JAMB UTME',

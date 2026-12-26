@@ -13,7 +13,8 @@ import {
   validateSchoolCode,
   consumeSchoolCodeRegistration,
   verifyInvitationToken,
-  acceptCandidateInvitation
+  acceptCandidateInvitation,
+  fetchWorkspaceScheduledExams
 } from '../services/enrolmentService';
 import { 
   getAllSubjects, 
@@ -69,6 +70,7 @@ export default function StudentDashboard({
   const [launchError, setLaunchError] = useState('');
   const [liveStudent, setLiveStudent] = useState(student);
   const [allScheduledExams, setAllScheduledExams] = useState(() => getScheduledExams());
+  const [serverWorkspaceExams, setServerWorkspaceExams] = useState(null);
 
   useEffect(() => {
     setLiveStudent(student);
@@ -82,6 +84,37 @@ export default function StudentDashboard({
       if (fresh) setLiveStudent(fresh);
     }).catch(() => {});
   }, [student?.id, student?.username]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchWorkspaceScheduledExams(student?.id, activeWorkspace).then((rows) => {
+      if (!cancelled) {
+        setServerWorkspaceExams(Array.isArray(rows) ? rows : null);
+      }
+    }).catch(() => {
+      if (!cancelled) setServerWorkspaceExams(null);
+    });
+    return () => { cancelled = true; };
+  }, [student?.id, activeWorkspace]);
+
+  const visibleScheduledExams = useMemo(() => {
+    if (Array.isArray(serverWorkspaceExams)) {
+      return serverWorkspaceExams;
+    }
+    if (activeWorkspace === 'independent') {
+      return allScheduledExams.filter((e) => {
+        const isPlatform = !e.ownerType || e.ownerType === 'platform';
+        const isShared = !e.visibility || e.visibility === 'platform_shared';
+        return isPlatform && isShared && !e.institutionId;
+      });
+    }
+    return allScheduledExams.filter((e) => {
+      if (activeWorkspace === 'local-default') {
+        return !e.institutionId || e.institutionId === 'local-default';
+      }
+      return e.institutionId === activeWorkspace;
+    });
+  }, [serverWorkspaceExams, allScheduledExams, activeWorkspace]);
 
   const allSubjects = getAllSubjects();
 
@@ -384,7 +417,7 @@ export default function StudentDashboard({
             { id: 'insights', label: 'My Learning Insights', icon: Brain },
             { id: 'new-exam', label: 'Choose an Examination', icon: Play },
             { id: 'history', label: `Examination History (${examHistory.length})`, icon: Clock },
-            { id: 'scheduled', label: `Scheduled Mocks (${allScheduledExams.length})`, icon: Calendar }
+            { id: 'scheduled', label: `Scheduled Mocks (${visibleScheduledExams.length})`, icon: Calendar }
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1434,7 +1467,7 @@ export default function StudentDashboard({
               </p>
             </div>
 
-            {allScheduledExams.length === 0 ? (
+            {visibleScheduledExams.length === 0 ? (
               <EmptyState
                 icon={Calendar}
                 title="No scheduled mock examinations available"
@@ -1447,7 +1480,7 @@ export default function StudentDashboard({
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {allScheduledExams.map(exam => {
+                {visibleScheduledExams.map(exam => {
                   const now = new Date();
                   const start = new Date(exam.startsAt);
                   const end = new Date(exam.endsAt);
@@ -1637,7 +1670,7 @@ export default function StudentDashboard({
                       return;
                     }
                     try {
-                      consumeSchoolCodeRegistration({ codeInfo: codeRes, existingCandidate: student });
+                      await consumeSchoolCodeRegistration({ codeInfo: codeRes, existingCandidate: student });
                       const updated = getEnrolmentsForCandidate(student.id);
                       setEnrolments(updated);
                       setActiveWorkspace(codeRes.institutionId);
@@ -1652,7 +1685,7 @@ export default function StudentDashboard({
                       return;
                     }
                     try {
-                      acceptCandidateInvitation({ invitationInfo: invRes, existingCandidate: student });
+                      await acceptCandidateInvitation({ invitationInfo: invRes, existingCandidate: student });
                       const updated = getEnrolmentsForCandidate(student.id);
                       setEnrolments(updated);
                       setActiveWorkspace(invRes.institutionId);

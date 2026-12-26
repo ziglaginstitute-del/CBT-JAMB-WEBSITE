@@ -3,6 +3,7 @@ import {
   User, Mail, Lock, AlertCircle, ArrowRight,
   RefreshCw, Eye, EyeOff, GraduationCap, CheckCircle2, Building2, Key, Link2
 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 import {
   addCandidate,
   findCandidateByUsername,
@@ -40,6 +41,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
   const [linkExistingMode, setLinkExistingMode] = useState(false);
   const [existingIdentifier, setExistingIdentifier] = useState('');
   const [existingPassword, setExistingPassword] = useState('');
+  const [pendingEmailNotice, setPendingEmailNotice] = useState('');
 
   const examType = preferredExam;
   const selectedSubjects = ['english', 'mathematics', 'physics', 'chemistry'];
@@ -94,16 +96,12 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
+    setPendingEmailNotice('');
 
     // School Code or Invitation with Link Existing Independent Account
     if ((regMode === 'school_code' || regMode === 'invitation') && linkExistingMode) {
       if (!existingIdentifier.trim() || !existingPassword.trim()) {
         setErrorMessage('Enter your existing PrepCBT username/email and password to link your account.');
-        return;
-      }
-      const matched = findCandidateByCredentials(existingIdentifier, existingPassword);
-      if (!matched) {
-        setErrorMessage('Existing PrepCBT credentials did not match any account.');
         return;
       }
       if (regMode === 'school_code' && !validatedSchoolCode) {
@@ -117,9 +115,24 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
       setIsSubmitting(true);
       try {
+        if (existingIdentifier.trim().includes('@')) {
+          await supabase.auth.signInWithPassword({
+            email: existingIdentifier.trim().toLowerCase(),
+            password: existingPassword
+          }).catch(() => {});
+        }
+        await syncFromSupabase().catch(() => {});
+        const matched = findCandidateByCredentials(existingIdentifier, existingPassword)
+          || (existingIdentifier.trim().includes('@') ? findCandidateByEmail(existingIdentifier.trim().toLowerCase()) : null);
+        if (!matched) {
+          setErrorMessage('Existing PrepCBT credentials did not match any account.');
+          setIsSubmitting(false);
+          return;
+        }
+
         const linked = regMode === 'school_code'
-          ? consumeSchoolCodeRegistration({ codeInfo: validatedSchoolCode, existingCandidate: matched })
-          : acceptCandidateInvitation({ invitationInfo: validatedInvite, existingCandidate: matched });
+          ? await consumeSchoolCodeRegistration({ codeInfo: validatedSchoolCode, existingCandidate: matched })
+          : await acceptCandidateInvitation({ invitationInfo: validatedInvite, existingCandidate: matched });
         setCreatedCandidate(linked);
         setTimeout(() => onRegistrationSuccess(linked), 600);
       } catch (err) {
@@ -165,12 +178,49 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
     try {
       await syncFromSupabase().catch(() => {});
 
+      const cleanEmail = (regMode === 'invitation' ? (validatedInvite?.email || email) : email).trim().toLowerCase();
+      let authUserId = null;
+
+      if (cleanEmail) {
+        const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: passcode.trim(),
+          options: {
+            data: {
+              full_name: fullName.trim(),
+              username: cleanUsername,
+              role: 'candidate'
+            }
+          }
+        });
+
+        if (signUpError) {
+          setErrorMessage(
+            signUpError.message?.toLowerCase().includes('already registered')
+              ? 'An account with this email already exists. Please sign in or use "Link Existing Account".'
+              : (signUpError.message || 'Authentication sign-up failed.')
+          );
+          setIsSubmitting(false);
+          return;
+        }
+
+        if (signUpData?.user && !signUpData?.session) {
+          setPendingEmailNotice(
+            `Verification link sent to ${cleanEmail}. Please confirm your email in your inbox, then sign in with your email and passcode to activate your dashboard.`
+          );
+          setIsSubmitting(false);
+          return;
+        }
+
+        authUserId = signUpData?.user?.id || null;
+      }
+
       if (regMode === 'school_code') {
-        const created = consumeSchoolCodeRegistration({
+        const created = await consumeSchoolCodeRegistration({
           codeInfo: validatedSchoolCode,
           fullName,
           username: cleanUsername,
-          email,
+          email: cleanEmail,
           password: passcode
         });
         setCreatedCandidate(created);
@@ -179,7 +229,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       }
 
       if (regMode === 'invitation') {
-        const created = acceptCandidateInvitation({
+        const created = await acceptCandidateInvitation({
           invitationInfo: validatedInvite,
           fullName,
           username: cleanUsername,
@@ -196,7 +246,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         return;
       }
 
-      const cleanEmail = email.trim().toLowerCase();
       if (cleanEmail && findCandidateByEmail(cleanEmail)) {
         setErrorMessage('An account with this email already exists. Please sign in instead.');
         setIsSubmitting(false);
@@ -204,9 +253,10 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       }
 
       const newCandidate = addCandidate({
+        userId: authUserId,
         fullName: fullName.trim(),
         username: cleanUsername,
-        password: passcode.trim(),
+        password: authUserId ? '[AUTH_MANAGED]' : passcode.trim(),
         email: cleanEmail,
         examType,
         category: 'Online Self-Service',
@@ -559,6 +609,17 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
           </div>
         </div>
           </>
+        )}
+
+        {/* Pending Email Confirmation Notice */}
+        {pendingEmailNotice && (
+          <div className="p-4 rounded-xl bg-teal-50 dark:bg-teal-900/20 border border-teal-200 dark:border-teal-800 flex items-start gap-3 text-[13px] text-teal-800 dark:text-teal-200">
+            <CheckCircle2 size={18} className="shrink-0 mt-0.5 text-[#159A9C]" />
+            <div className="space-y-1">
+              <p className="font-semibold">Email Verification Required</p>
+              <p>{pendingEmailNotice}</p>
+            </div>
+          </div>
         )}
 
         {/* Submit */}

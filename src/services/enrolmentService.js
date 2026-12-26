@@ -219,7 +219,7 @@ export const validateSchoolCode = async (rawCode) => {
   };
 };
 
-export const consumeSchoolCodeRegistration = ({
+export const consumeSchoolCodeRegistration = async ({
   codeInfo,
   fullName,
   username,
@@ -227,6 +227,61 @@ export const consumeSchoolCodeRegistration = ({
   password,
   existingCandidate = null
 }) => {
+  // 1. Prefer atomic server-side RPC when Supabase Auth session is active
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user) {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('consume_school_code_registration', {
+        p_code: codeInfo.code || '',
+        p_candidate_id: existingCandidate?.id || null,
+        p_full_name: fullName || existingCandidate?.fullName || null,
+        p_username: username || existingCandidate?.username || null,
+        p_email: (email || existingCandidate?.email || '').trim().toLowerCase()
+      });
+
+      if (!rpcErr && rpcRes?.success) {
+        const synced = existingCandidate || addCandidate({
+          id: rpcRes.candidateId,
+          userId: sessionData.session.user.id,
+          fullName: (fullName || '').trim(),
+          username: (username || '').trim().toLowerCase(),
+          password: '[AUTH_MANAGED]',
+          email: (email || '').trim().toLowerCase(),
+          examType: 'JAMB UTME',
+          category: rpcRes.institutionName || codeInfo.institutionName || 'Institutional Candidate',
+          candidateType: 'institutional',
+          isSelfRegistered: false,
+          resultsReleased: false,
+          registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
+          durationMinutes: 120,
+          center: rpcRes.institutionName || codeInfo.institutionName || 'PrepCBT Partner School',
+          status: 'Pending'
+        });
+
+        upsertCandidateEnrolment({
+          candidateId: rpcRes.candidateId,
+          institutionId: rpcRes.institutionId || codeInfo.institutionId,
+          institutionName: rpcRes.institutionName || codeInfo.institutionName,
+          className: codeInfo.className || '',
+          sessionName: codeInfo.sessionName || '',
+          status: 'active',
+          registrationSource: existingCandidate ? 'existing_linked' : 'school_code'
+        });
+
+        return synced;
+      }
+
+      if (rpcErr && rpcErr.code !== '42883' && rpcErr.code !== 'PGRST202') {
+        throw new Error(rpcErr.message || 'School code registration failed.');
+      }
+    }
+  } catch (err) {
+    if (err?.message && !String(err.message).includes('42883') && !String(err.message).includes('PGRST202')) {
+      throw err;
+    }
+  }
+
+  // 2. Local fallback when RPC is not yet deployed or running offline
   const codes = readList(CODES_KEY);
   const codeIdx = codes.findIndex((c) => c.id === codeInfo.codeId);
 
@@ -303,15 +358,34 @@ export const createCandidateInvitation = async ({
 }) => {
   const { rawToken, tokenHash } = await generateSecureTokenAndHash();
   const expiresAt = new Date(Date.now() + Number(expiresInDays) * 86400000).toISOString();
+  let serverRecord = null;
+
+  if (institutionId && institutionId !== 'local-default') {
+    try {
+      const { data, error } = await supabase.rpc('create_candidate_invitation', {
+        p_institution_id: institutionId,
+        p_email: (email || '').trim().toLowerCase(),
+        p_token_hash: tokenHash,
+        p_candidate_id: candidateId || null,
+        p_expires_in_days: Number(expiresInDays) || 7
+      });
+      if (!error && data) {
+        serverRecord = data;
+      }
+    } catch {
+      // Fallback to localStorage seamlessly
+    }
+  }
+
   const record = {
-    id: `inv-${Date.now()}`,
+    id: serverRecord?.id || `inv-${Date.now()}`,
     institutionId,
     institutionName,
     candidateId,
     candidateName,
     email: (email || '').trim().toLowerCase(),
     tokenHash,
-    expiresAt,
+    expiresAt: serverRecord?.expiresAt || expiresAt,
     usedAt: null,
     attemptsCount: 0,
     status: 'pending',
@@ -333,7 +407,12 @@ export const createCandidateInvitation = async ({
   return { invitation: record, rawToken, inviteUrl };
 };
 
-export const revokeCandidateInvitation = (invitationId) => {
+export const revokeCandidateInvitation = async (invitationId) => {
+  try {
+    await supabase.rpc('revoke_candidate_invitation', { p_invitation_id: invitationId });
+  } catch {
+    // Ignore if local-only invitation
+  }
   const list = readList(INVITES_KEY).map((i) => (i.id === invitationId ? { ...i, status: 'revoked' } : i));
   writeList(INVITES_KEY, list);
   return list;
@@ -383,13 +462,65 @@ export const verifyInvitationToken = async (rawToken) => {
   };
 };
 
-export const acceptCandidateInvitation = ({
+export const acceptCandidateInvitation = async ({
   invitationInfo,
   fullName,
   username,
   password,
   existingCandidate = null
 }) => {
+  // 1. Prefer atomic server-side RPC when Supabase Auth session is active
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user && invitationInfo?.tokenHash) {
+      const { data: rpcRes, error: rpcErr } = await supabase.rpc('accept_candidate_invitation', {
+        p_token_hash: invitationInfo.tokenHash,
+        p_candidate_id: existingCandidate?.id || invitationInfo.candidateId || null,
+        p_full_name: fullName || existingCandidate?.fullName || null,
+        p_username: username || existingCandidate?.username || null
+      });
+
+      if (!rpcErr && rpcRes?.success) {
+        const synced = existingCandidate || addCandidate({
+          id: rpcRes.candidateId,
+          userId: sessionData.session.user.id,
+          fullName: (fullName || '').trim(),
+          username: (username || '').trim().toLowerCase(),
+          password: '[AUTH_MANAGED]',
+          email: invitationInfo.email || '',
+          examType: 'JAMB UTME',
+          category: rpcRes.institutionName || invitationInfo.institutionName || 'Institutional Candidate',
+          candidateType: 'institutional',
+          isSelfRegistered: false,
+          resultsReleased: false,
+          registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
+          durationMinutes: 120,
+          center: rpcRes.institutionName || invitationInfo.institutionName || 'PrepCBT Partner School',
+          status: 'Pending'
+        });
+
+        upsertCandidateEnrolment({
+          candidateId: rpcRes.candidateId,
+          institutionId: rpcRes.institutionId || invitationInfo.institutionId,
+          institutionName: rpcRes.institutionName || invitationInfo.institutionName,
+          status: 'active',
+          registrationSource: existingCandidate ? 'existing_linked' : 'invitation'
+        });
+
+        return synced;
+      }
+
+      if (rpcErr && rpcErr.code !== '42883' && rpcErr.code !== 'PGRST202') {
+        throw new Error(rpcErr.message || 'Invitation acceptance failed.');
+      }
+    }
+  } catch (err) {
+    if (err?.message && !String(err.message).includes('42883') && !String(err.message).includes('PGRST202')) {
+      throw err;
+    }
+  }
+
+  // 2. Local fallback when RPC is not yet deployed or offline
   const invites = readList(INVITES_KEY);
   const idx = invites.findIndex((i) => i.id === invitationInfo.invitationId);
   if (idx === -1 || invites[idx].status !== 'pending' || invites[idx].usedAt) {
@@ -442,4 +573,21 @@ export const acceptCandidateInvitation = ({
   writeList(INVITES_KEY, invites);
 
   return targetCandidate;
+};
+
+// Backend-enforced workspace scheduled exam fetch
+export const fetchWorkspaceScheduledExams = async (candidateId, activeWorkspace = 'independent') => {
+  try {
+    const instId = activeWorkspace && activeWorkspace !== 'independent' ? activeWorkspace : null;
+    const { data, error } = await supabase.rpc('get_candidate_workspace_exams', {
+      p_candidate_id: candidateId || '',
+      p_institution_id: instId
+    });
+    if (!error && Array.isArray(data)) {
+      return data;
+    }
+  } catch {
+    // Fallback handled by caller
+  }
+  return null;
 };
