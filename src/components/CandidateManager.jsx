@@ -19,6 +19,7 @@ import CandidateExamSlipModal from './CandidateExamSlipModal';
 import DeleteCandidateModal from './DeleteCandidateModal';
 import SendResultEmailModal from './SendResultEmailModal';
 import StudentResultReviewModal from './StudentResultReviewModal';
+import SchoolEnrolmentPanel from './SchoolEnrolmentPanel';
 import MathText from './MathText';
 
 const PRESET_COMBINATIONS = [
@@ -69,7 +70,7 @@ const NIGERIAN_LAST_NAMES = [
 export default function CandidateManager({ onDirectLoginCandidate }) {
   const [candidates, setCandidates] = useState([]);
   const [scheduledExams, setScheduledExams] = useState([]);
-  const [activeTab, setActiveTab] = useState('roster'); // 'roster' | 'register' | 'bulk'
+  const [activeTab, setActiveTab] = useState('roster'); // 'roster' | 'register' | 'bulk' | 'enrolments'
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -501,6 +502,18 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
             </button>
 
             <button
+              onClick={() => setActiveTab('enrolments')}
+              className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition shadow-sm ${
+                activeTab === 'enrolments'
+                  ? 'bg-teal-600 text-white shadow-teal-600/30 ring-2 ring-teal-400'
+                  : 'bg-slate-700/80 hover:bg-slate-700 text-white border border-slate-600'
+              }`}
+            >
+              <KeyRound size={15} />
+              <span>Invites &amp; School Codes</span>
+            </button>
+
+            <button
               onClick={handleExportCsv}
               className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-600/90 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-emerald-600/20"
               title="Export all candidates and test results to CSV"
@@ -621,6 +634,11 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
           <span>Bulk Generator & CSV Import</span>
         </button>
       </div>
+
+      {/* TAB 4: SCHOOL ENROLMENTS, INVITATIONS & CODES */}
+      {activeTab === 'enrolments' && (
+        <SchoolEnrolmentPanel onRefreshCandidates={reloadData} />
+      )}
 
       {/* TAB 1: CANDIDATE ROSTER & GRADEBOOK */}
       {activeTab === 'roster' && (

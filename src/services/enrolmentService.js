@@ -1,0 +1,445 @@
+import { supabase } from '../supabaseClient';
+import { getCandidates, addCandidate, updateCandidate, findCandidateByUsername, findCandidateByEmail } from '../utils/storage';
+
+const CODES_KEY = 'prepcbt_school_reg_codes';
+const INVITES_KEY = 'prepcbt_candidate_invitations';
+const ENROLMENTS_KEY = 'prepcbt_candidate_enrolments';
+const CLASSES_KEY = 'prepcbt_institution_classes';
+const SESSIONS_KEY = 'prepcbt_institution_sessions';
+
+const readList = (key) => {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
+
+const writeList = (key, list) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // Ignore storage errors
+  }
+};
+
+// Cryptographically secure random token + SHA-256 hash (raw token is never stored)
+export const generateSecureTokenAndHash = async () => {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  const rawToken = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const tokenHash = await hashToken(rawToken);
+  return { rawToken, tokenHash };
+};
+
+export const hashToken = async (rawToken) => {
+  const data = new TextEncoder().encode((rawToken || '').trim());
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+};
+
+// Classes & Academic Sessions
+export const getInstitutionClasses = (institutionId = 'local-default') =>
+  readList(CLASSES_KEY).filter((c) => c.institutionId === institutionId);
+
+export const addInstitutionClass = (institutionId = 'local-default', name) => {
+  const list = readList(CLASSES_KEY);
+  const cleanName = (name || '').trim();
+  if (!cleanName) return null;
+  if (list.some((c) => c.institutionId === institutionId && c.name.toLowerCase() === cleanName.toLowerCase())) {
+    return list.find((c) => c.institutionId === institutionId && c.name.toLowerCase() === cleanName.toLowerCase());
+  }
+  const item = { id: `cls-${Date.now()}`, institutionId, name: cleanName };
+  writeList(CLASSES_KEY, [item, ...list]);
+  return item;
+};
+
+export const getInstitutionSessions = (institutionId = 'local-default') =>
+  readList(SESSIONS_KEY).filter((s) => s.institutionId === institutionId);
+
+export const addInstitutionSession = (institutionId = 'local-default', name) => {
+  const list = readList(SESSIONS_KEY);
+  const cleanName = (name || '').trim();
+  if (!cleanName) return null;
+  const item = { id: `ses-${Date.now()}`, institutionId, name: cleanName, isCurrent: true };
+  writeList(SESSIONS_KEY, [item, ...list]);
+  return item;
+};
+
+// Candidate Enrolments (Lifecycle: pending | invited | active | suspended | completed | withdrawn)
+export const getAllEnrolments = () => readList(ENROLMENTS_KEY);
+
+export const getEnrolmentsForInstitution = (institutionId = 'local-default') =>
+  getAllEnrolments().filter((e) => e.institutionId === institutionId);
+
+export const getEnrolmentsForCandidate = (candidateId) =>
+  getAllEnrolments().filter((e) => e.candidateId === candidateId);
+
+export const upsertCandidateEnrolment = ({
+  candidateId,
+  institutionId = 'local-default',
+  institutionName = 'PrepCBT Partner School',
+  className = '',
+  sessionName = '',
+  localRegNo = '',
+  status = 'active',
+  registrationSource = 'admin_created'
+}) => {
+  const all = getAllEnrolments();
+  const idx = all.findIndex((e) => e.candidateId === candidateId && e.institutionId === institutionId);
+  const now = new Date().toISOString();
+  const record = {
+    id: idx !== -1 ? all[idx].id : `enr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    candidateId,
+    institutionId,
+    institutionName,
+    className,
+    sessionName,
+    localRegNo,
+    status,
+    registrationSource,
+    activatedAt: status === 'active' ? (idx !== -1 && all[idx].activatedAt ? all[idx].activatedAt : now) : (idx !== -1 ? all[idx].activatedAt : null),
+    endedAt: status === 'completed' || status === 'withdrawn' ? now : null,
+    updatedAt: now
+  };
+  if (idx !== -1) {
+    all[idx] = { ...all[idx], ...record };
+  } else {
+    all.unshift(record);
+  }
+  writeList(ENROLMENTS_KEY, all);
+  return record;
+};
+
+export const updateEnrolmentStatus = (enrolmentId, nextStatus) => {
+  const all = getAllEnrolments();
+  const idx = all.findIndex((e) => e.id === enrolmentId);
+  if (idx === -1) return null;
+  const now = new Date().toISOString();
+  all[idx] = {
+    ...all[idx],
+    status: nextStatus,
+    ...(nextStatus === 'active' && !all[idx].activatedAt ? { activatedAt: now } : {}),
+    ...(nextStatus === 'completed' || nextStatus === 'withdrawn' ? { endedAt: now } : {}),
+    updatedAt: now
+  };
+  writeList(ENROLMENTS_KEY, all);
+  return all[idx];
+};
+
+// School Registration Codes
+export const getSchoolRegistrationCodes = (institutionId = 'local-default') =>
+  readList(CODES_KEY).filter((c) => c.institutionId === institutionId);
+
+export const createSchoolRegistrationCode = async ({
+  institutionId = 'local-default',
+  institutionName = 'PrepCBT Partner School',
+  mode = 'open_code',
+  className = '',
+  sessionName = '',
+  maxUses = 100,
+  expiresInDays = 30
+}) => {
+  const rand = Math.random().toString(36).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const code = `SCH-${rand}`;
+  const expiresAt = expiresInDays ? new Date(Date.now() + Number(expiresInDays) * 86400000).toISOString() : null;
+  const record = {
+    id: `code-${Date.now()}`,
+    institutionId,
+    institutionName,
+    code,
+    mode,
+    className: className.trim(),
+    sessionName: sessionName.trim(),
+    maxUses: Math.max(1, Number(maxUses) || 100),
+    usedCount: 0,
+    expiresAt,
+    status: 'active',
+    createdAt: new Date().toISOString()
+  };
+
+  // Persist to Supabase if table exists
+  try {
+    await supabase.from('institution_registration_codes').insert({
+      institution_id: institutionId === 'local-default' ? null : institutionId,
+      code,
+      mode,
+      max_uses: record.maxUses,
+      expires_at: expiresAt,
+      status: 'active'
+    });
+  } catch {
+    // Fallback to localStorage seamlessly
+  }
+
+  writeList(CODES_KEY, [record, ...readList(CODES_KEY)]);
+  return record;
+};
+
+export const revokeSchoolRegistrationCode = (codeId) => {
+  const list = readList(CODES_KEY).map((c) => (c.id === codeId ? { ...c, status: 'revoked' } : c));
+  writeList(CODES_KEY, list);
+  return list;
+};
+
+export const validateSchoolCode = async (rawCode) => {
+  const clean = (rawCode || '').trim().toUpperCase();
+  if (!clean) return { valid: false, reason: 'Please enter a school registration code.' };
+
+  // Try Supabase RPC first
+  try {
+    const { data, error } = await supabase.rpc('validate_school_registration_code', { p_code: clean });
+    if (!error && data && typeof data.valid === 'boolean') {
+      return data;
+    }
+  } catch {
+    // Fallback to local check
+  }
+
+  const local = readList(CODES_KEY).find((c) => c.code.toUpperCase() === clean);
+  if (!local || local.status !== 'active') {
+    return { valid: false, reason: 'Invalid or revoked school registration code.' };
+  }
+  if (local.expiresAt && Date.now() > new Date(local.expiresAt).getTime()) {
+    return { valid: false, reason: 'This school registration code has expired.' };
+  }
+  if (local.usedCount >= local.maxUses) {
+    return { valid: false, reason: 'This school registration code has reached its maximum usage capacity.' };
+  }
+  return {
+    valid: true,
+    codeId: local.id,
+    institutionId: local.institutionId,
+    institutionName: local.institutionName,
+    mode: local.mode,
+    className: local.className,
+    sessionName: local.sessionName
+  };
+};
+
+export const consumeSchoolCodeRegistration = ({
+  codeInfo,
+  fullName,
+  username,
+  email = '',
+  password,
+  existingCandidate = null
+}) => {
+  const codes = readList(CODES_KEY);
+  const codeIdx = codes.findIndex((c) => c.id === codeInfo.codeId);
+
+  if (codeInfo.mode === 'roster_restricted' && !existingCandidate) {
+    const rosterMatch = getCandidates().find(
+      (c) =>
+        (email && (c.email || '').toLowerCase() === email.trim().toLowerCase()) ||
+        (username && (c.username || '').toLowerCase() === username.trim().toLowerCase())
+    );
+    if (!rosterMatch) {
+      throw new Error('Roster-restricted mode: your email or admission username was not found on this school’s preloaded roster.');
+    }
+  }
+
+  let targetCandidate = existingCandidate;
+  let source = 'existing_linked';
+
+  if (!targetCandidate) {
+    const cleanUsername = username.trim().toLowerCase();
+    if (findCandidateByUsername(cleanUsername)) {
+      throw new Error('This username is already taken. If you already have an account, switch to "Link Existing Account".');
+    }
+    if (email.trim() && findCandidateByEmail(email.trim())) {
+      throw new Error('An account with this email already exists. Please sign in to link your existing account.');
+    }
+
+    targetCandidate = addCandidate({
+      fullName: fullName.trim(),
+      username: cleanUsername,
+      password: password.trim(),
+      email: email.trim().toLowerCase(),
+      examType: 'JAMB UTME',
+      category: codeInfo.institutionName || 'Institutional Candidate',
+      candidateType: 'institutional',
+      isSelfRegistered: false,
+      resultsReleased: false,
+      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
+      durationMinutes: 120,
+      center: codeInfo.institutionName || 'PrepCBT Partner School',
+      status: 'Pending'
+    });
+    source = 'school_code';
+  }
+
+  upsertCandidateEnrolment({
+    candidateId: targetCandidate.id,
+    institutionId: codeInfo.institutionId,
+    institutionName: codeInfo.institutionName,
+    className: codeInfo.className || '',
+    sessionName: codeInfo.sessionName || '',
+    status: 'active',
+    registrationSource: source
+  });
+
+  if (codeIdx !== -1) {
+    codes[codeIdx].usedCount = (codes[codeIdx].usedCount || 0) + 1;
+    writeList(CODES_KEY, codes);
+  }
+
+  return targetCandidate;
+};
+
+// Candidate Invitations (Hashed Single-Use Tokens)
+export const getCandidateInvitations = (institutionId = 'local-default') =>
+  readList(INVITES_KEY).filter((i) => i.institutionId === institutionId);
+
+export const createCandidateInvitation = async ({
+  institutionId = 'local-default',
+  institutionName = 'PrepCBT Partner School',
+  candidateId = null,
+  candidateName = '',
+  email,
+  expiresInDays = 7
+}) => {
+  const { rawToken, tokenHash } = await generateSecureTokenAndHash();
+  const expiresAt = new Date(Date.now() + Number(expiresInDays) * 86400000).toISOString();
+  const record = {
+    id: `inv-${Date.now()}`,
+    institutionId,
+    institutionName,
+    candidateId,
+    candidateName,
+    email: (email || '').trim().toLowerCase(),
+    tokenHash,
+    expiresAt,
+    usedAt: null,
+    attemptsCount: 0,
+    status: 'pending',
+    createdAt: new Date().toISOString()
+  };
+
+  if (candidateId) {
+    upsertCandidateEnrolment({
+      candidateId,
+      institutionId,
+      institutionName,
+      status: 'invited',
+      registrationSource: 'invitation'
+    });
+  }
+
+  writeList(INVITES_KEY, [record, ...readList(INVITES_KEY)]);
+  const inviteUrl = `${window.location.origin}?invite=${rawToken}`;
+  return { invitation: record, rawToken, inviteUrl };
+};
+
+export const revokeCandidateInvitation = (invitationId) => {
+  const list = readList(INVITES_KEY).map((i) => (i.id === invitationId ? { ...i, status: 'revoked' } : i));
+  writeList(INVITES_KEY, list);
+  return list;
+};
+
+export const verifyInvitationToken = async (rawToken) => {
+  const clean = (rawToken || '').trim();
+  if (!clean) return { valid: false, reason: 'Please enter an invitation token.' };
+  const tokenHash = await hashToken(clean);
+
+  // Try Supabase RPC first
+  try {
+    const { data, error } = await supabase.rpc('verify_candidate_invitation', { p_token_hash: tokenHash });
+    if (!error && data && typeof data.valid === 'boolean') {
+      return { ...data, tokenHash };
+    }
+  } catch {
+    // Fallback to local verification
+  }
+
+  const invites = readList(INVITES_KEY);
+  const idx = invites.findIndex((i) => i.tokenHash === tokenHash);
+  if (idx === -1) return { valid: false, reason: 'Invalid invitation token.' };
+
+  invites[idx].attemptsCount = (invites[idx].attemptsCount || 0) + 1;
+  writeList(INVITES_KEY, invites);
+
+  const inv = invites[idx];
+  if (inv.attemptsCount > 10) {
+    return { valid: false, reason: 'Too many verification attempts. Please request a new invitation.' };
+  }
+  if (inv.status !== 'pending' || inv.usedAt) {
+    return { valid: false, reason: 'This invitation has already been used or revoked.' };
+  }
+  if (Date.now() > new Date(inv.expiresAt).getTime()) {
+    return { valid: false, reason: 'This invitation has expired.' };
+  }
+
+  return {
+    valid: true,
+    tokenHash,
+    invitationId: inv.id,
+    institutionId: inv.institutionId,
+    institutionName: inv.institutionName,
+    email: inv.email,
+    candidateId: inv.candidateId
+  };
+};
+
+export const acceptCandidateInvitation = ({
+  invitationInfo,
+  fullName,
+  username,
+  password,
+  existingCandidate = null
+}) => {
+  const invites = readList(INVITES_KEY);
+  const idx = invites.findIndex((i) => i.id === invitationInfo.invitationId);
+  if (idx === -1 || invites[idx].status !== 'pending' || invites[idx].usedAt) {
+    throw new Error('This invitation is no longer valid.');
+  }
+
+  let targetCandidate = existingCandidate;
+  if (!targetCandidate && invitationInfo.candidateId) {
+    targetCandidate = getCandidates().find((c) => c.id === invitationInfo.candidateId) || null;
+    if (targetCandidate && password) {
+      updateCandidate(targetCandidate.id, { password: password.trim() });
+    }
+  }
+
+  if (!targetCandidate) {
+    const cleanUsername = username.trim().toLowerCase();
+    if (findCandidateByUsername(cleanUsername)) {
+      throw new Error('This username is already taken.');
+    }
+    targetCandidate = addCandidate({
+      fullName: fullName.trim(),
+      username: cleanUsername,
+      password: password.trim(),
+      email: invitationInfo.email,
+      examType: 'JAMB UTME',
+      category: invitationInfo.institutionName || 'Institutional Candidate',
+      candidateType: 'institutional',
+      isSelfRegistered: false,
+      resultsReleased: false,
+      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
+      durationMinutes: 120,
+      center: invitationInfo.institutionName || 'PrepCBT Partner School',
+      status: 'Pending'
+    });
+  }
+
+  upsertCandidateEnrolment({
+    candidateId: targetCandidate.id,
+    institutionId: invitationInfo.institutionId,
+    institutionName: invitationInfo.institutionName,
+    status: 'active',
+    registrationSource: existingCandidate ? 'existing_linked' : 'invitation'
+  });
+
+  invites[idx] = {
+    ...invites[idx],
+    status: 'accepted',
+    usedAt: new Date().toISOString()
+  };
+  writeList(INVITES_KEY, invites);
+
+  return targetCandidate;
+};

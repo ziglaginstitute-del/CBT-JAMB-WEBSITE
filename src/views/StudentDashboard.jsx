@@ -4,10 +4,17 @@ import {
   Play, CheckCircle2, XCircle, BookOpen, ArrowRight, User, Mail, 
   Key, Printer, RotateCcw, FileText, Sparkles, Filter, Layers, 
   LogOut, ExternalLink, ShieldCheck, HelpCircle, ChevronRight, 
-  AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp, Lock, Brain
+  AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp, Lock, Brain, Building2
 } from 'lucide-react';
 import { computeCandidateLearningProfile } from '../utils/learningIntelligence';
 import LearningInsightsPanel from '../components/LearningInsightsPanel';
+import {
+  getEnrolmentsForCandidate,
+  validateSchoolCode,
+  consumeSchoolCodeRegistration,
+  verifyInvitationToken,
+  acceptCandidateInvitation
+} from '../services/enrolmentService';
 import { 
   getAllSubjects, 
   getQuestionBank, 
@@ -36,7 +43,16 @@ export default function StudentDashboard({
   onStartExam, 
   onLogout 
 }) {
-  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'new-exam' | 'history' | 'scheduled'
+  const [activeTab, setActiveTab] = useState('overview');
+  const [enrolments, setEnrolments] = useState(() => getEnrolmentsForCandidate(student?.id));
+  const [activeWorkspace, setActiveWorkspace] = useState(() => {
+    const activeEnrs = getEnrolmentsForCandidate(student?.id).filter((e) => e.status === 'active');
+    return activeEnrs.length > 0 ? activeEnrs[0].institutionId : 'independent';
+  });
+  const [showJoinSchoolModal, setShowJoinSchoolModal] = useState(false);
+  const [joinCodeInput, setJoinCodeInput] = useState('');
+  const [joinError, setJoinError] = useState('');
+  const [joinSuccess, setJoinSuccess] = useState(''); // 'overview' | 'new-exam' | 'history' | 'scheduled'
   const [selectedReviewAttempt, setSelectedReviewAttempt] = useState(null);
   const [showSlipModal, setShowSlipModal] = useState(false);
   
@@ -312,8 +328,42 @@ export default function StudentDashboard({
             </div>
           </div>
 
-          {/* Quick Actions (Docket access; Sign Out & Dashboard link live in main Header) */}
-          <div className="flex items-center gap-2">
+          {/* Quick Actions (Workspace Switcher, Join School & Docket) */}
+          <div className="flex flex-wrap items-center gap-2">
+            {enrolments.filter((e) => e.status === 'active').length > 0 && (
+              <select
+                value={activeWorkspace}
+                onChange={(e) => setActiveWorkspace(e.target.value)}
+                aria-label="Switch candidate workspace"
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-teal-300"
+              >
+                <option value="independent">Workspace: Independent PrepCBT</option>
+                {enrolments
+                  .filter((e) => e.status === 'active')
+                  .map((e) => (
+                    <option key={e.id} value={e.institutionId}>
+                      School: {e.institutionName}{e.className ? ` (${e.className})` : ''}
+                    </option>
+                  ))}
+              </select>
+            )}
+
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setJoinCodeInput('');
+                setJoinError('');
+                setJoinSuccess('');
+                setShowJoinSchoolModal(true);
+              }}
+              title="Join a school using a School Registration Code or Invitation Token"
+            >
+              <Building2 size={14} />
+              <span>Join a School</span>
+            </Button>
+
             <Button
               type="button"
               variant="secondary"
@@ -1529,6 +1579,95 @@ export default function StudentDashboard({
           }}
           onClose={() => setSelectedReviewAttempt(null)}
         />
+      )}
+
+      {/* Join a School Modal (Existing Independent Candidate Linking) */}
+      {showJoinSchoolModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <Card className="w-full max-w-md space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-slate-800">
+              <h3 className="text-base font-bold text-[#102A43] dark:text-white flex items-center gap-2">
+                <Building2 size={17} className="text-[#159A9C]" />
+                <span>Join a School</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowJoinSchoolModal(false)}
+                className="text-xs text-[#64748B] hover:text-[#172B4D]"
+              >
+                Close
+              </button>
+            </div>
+            <p className="text-xs text-[#64748B] dark:text-slate-400">
+              Enter a <strong>School Registration Code</strong> (e.g. <code>SCH-XXXXXX</code>) or an <strong>Invitation Token</strong> to link this PrepCBT account to your school without creating a duplicate account.
+            </p>
+            {joinError && (
+              <div className="p-2.5 rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/25 text-[#DC2626] text-xs">{joinError}</div>
+            )}
+            {joinSuccess && (
+              <div className="p-2.5 rounded-lg bg-[#16A34A]/10 border border-[#16A34A]/25 text-[#16A34A] text-xs font-semibold">{joinSuccess}</div>
+            )}
+            <input
+              type="text"
+              value={joinCodeInput}
+              onChange={(e) => setJoinCodeInput(e.target.value)}
+              placeholder="School Code or Invitation Token..."
+              className="w-full px-3 py-2 rounded-lg text-sm font-mono border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white"
+            />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" size="sm" onClick={() => setShowJoinSchoolModal(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="teal"
+                size="sm"
+                onClick={async () => {
+                  setJoinError('');
+                  setJoinSuccess('');
+                  const raw = joinCodeInput.trim();
+                  if (!raw) {
+                    setJoinError('Please enter a code or token.');
+                    return;
+                  }
+                  if (raw.toUpperCase().startsWith('SCH-')) {
+                    const codeRes = await validateSchoolCode(raw);
+                    if (!codeRes.valid) {
+                      setJoinError(codeRes.reason || 'Invalid school code.');
+                      return;
+                    }
+                    try {
+                      consumeSchoolCodeRegistration({ codeInfo: codeRes, existingCandidate: student });
+                      const updated = getEnrolmentsForCandidate(student.id);
+                      setEnrolments(updated);
+                      setActiveWorkspace(codeRes.institutionId);
+                      setJoinSuccess(`Joined ${codeRes.institutionName}! Your independent history is preserved.`);
+                    } catch (err) {
+                      setJoinError(err.message);
+                    }
+                  } else {
+                    const invRes = await verifyInvitationToken(raw);
+                    if (!invRes.valid) {
+                      setJoinError(invRes.reason || 'Invalid invitation token.');
+                      return;
+                    }
+                    try {
+                      acceptCandidateInvitation({ invitationInfo: invRes, existingCandidate: student });
+                      const updated = getEnrolmentsForCandidate(student.id);
+                      setEnrolments(updated);
+                      setActiveWorkspace(invRes.institutionId);
+                      setJoinSuccess(`Accepted invitation from ${invRes.institutionName}!`);
+                    } catch (err) {
+                      setJoinError(err.message);
+                    }
+                  }
+                }}
+              >
+                Link School Account
+              </Button>
+            </div>
+          </Card>
+        </div>
       )}
 
       {/* Official Candidate Docket Slip Modal */}
