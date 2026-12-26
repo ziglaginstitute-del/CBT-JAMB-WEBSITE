@@ -3,15 +3,18 @@ import {
   Plus, Search, Filter, BookOpen, Trash2, Edit3, 
   FileUp, CheckCircle2, AlertCircle, X, Check, 
   Sparkles, Layers, Award, ChevronDown, ChevronUp, Copy,
-  Usb, HardDrive, Lock, Unlock, Monitor, Download, Upload, ShieldAlert, Image as ImageIcon
+  Usb, HardDrive, Lock, Unlock, Monitor, Download, Upload, ShieldAlert, Image as ImageIcon,
+  BarChart3, Tag
 } from 'lucide-react';
 import { DIFFICULTIES } from '../data/questions';
 import { 
   getQuestionBank, addQuestion, updateQuestion, 
-  deleteQuestion, bulkDeleteQuestions, bulkSetQuestionsMockOnly, saveQuestionBank, syncFromSupabase,
+  deleteQuestion, bulkDeleteQuestions, bulkSetQuestionsMockOnly, bulkClassifyQuestions,
+  saveQuestionBank, syncFromSupabase,
   exportQuestionBankUSB, importQuestionBankUSB, toggleExamKioskMode, isElectronApp,
-  getAllSubjects 
+  getAllSubjects, getCandidates
 } from '../utils/storage';
+import { computeQuestionBankAnalytics } from '../utils/questionAnalytics';
 import { autoFormatLatexString } from '../utils/latexHelper';
 import { readDiagramFileAsDataUrl } from '../utils/imageHelper';
 import LatexEditorToolbar from './LatexEditorToolbar';
@@ -26,7 +29,11 @@ export default function QuestionBankManager() {
   const [selectedDiffFilter, setSelectedDiffFilter] = useState('All');
   const [selectedStandardFilter, setSelectedStandardFilter] = useState('All'); // 'All' | 'UTME' | 'WASSCE'
   const [selectedFormatFilter, setSelectedFormatFilter] = useState('All'); // 'All' | 'objective' | 'theory'
-  const [selectedVisibilityFilter, setSelectedVisibilityFilter] = useState('All'); // 'All' | 'general' | 'mockOnly'
+  const [selectedVisibilityFilter, setSelectedVisibilityFilter] = useState('All'); // 'All' | 'general' | 'mockOnly' | 'unclassified'
+  const [showAnalyticsPanel, setShowAnalyticsPanel] = useState(false);
+  const [bulkTopicInput, setBulkTopicInput] = useState('');
+  const [bulkSubtopicInput, setBulkSubtopicInput] = useState('');
+  const [showBulkClassifyBox, setShowBulkClassifyBox] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
   const [isImporterOpen, setIsImporterOpen] = useState(false);
@@ -91,6 +98,7 @@ export default function QuestionBankManager() {
   const [formSubject, setFormSubject] = useState('english');
   const [formDifficulty, setFormDifficulty] = useState('Intermediate');
   const [formTopic, setFormTopic] = useState('');
+  const [formSubtopic, setFormSubtopic] = useState('');
   const [formPassage, setFormPassage] = useState('');
   const [formQuestion, setFormQuestion] = useState('');
   const [formOptA, setFormOptA] = useState('');
@@ -132,6 +140,7 @@ export default function QuestionBankManager() {
     setFormSubject(selectedSubjectFilter === 'all' ? 'english' : selectedSubjectFilter);
     setFormDifficulty('Intermediate');
     setFormTopic('');
+    setFormSubtopic('');
     setFormPassage('');
     setFormQuestion('');
     setFormOptA('');
@@ -156,6 +165,7 @@ export default function QuestionBankManager() {
     setFormSubject(q.subject || 'english');
     setFormDifficulty(q.difficulty || 'Intermediate');
     setFormTopic(q.topic || '');
+    setFormSubtopic(q.subtopic || '');
     setFormPassage(q.passage || '');
     setFormQuestion(q.question || '');
     setFormOptA(q.options?.find(o => o.label === 'A')?.text || '');
@@ -206,6 +216,7 @@ export default function QuestionBankManager() {
       mockOnly: formMockOnly,
       marks: formQuestionFormat === 'theory' ? (Number(formMarks) || 10) : 1,
       topic: formTopic.trim(),
+      subtopic: formSubtopic.trim(),
       passage: formPassage.trim(),
       diagramUrl: formDiagramUrl || '',
       question: formQuestion.trim(),
@@ -281,6 +292,22 @@ export default function QuestionBankManager() {
     );
   };
 
+  const handleBulkClassify = (e) => {
+    e.preventDefault();
+    if (selectedQuestionIds.length === 0) return;
+    if (!bulkTopicInput.trim() && !bulkSubtopicInput.trim()) return;
+    const count = bulkClassifyQuestions(selectedQuestionIds, {
+      topic: bulkTopicInput,
+      subtopic: bulkSubtopicInput
+    });
+    setSelectedQuestionIds([]);
+    setBulkTopicInput('');
+    setBulkSubtopicInput('');
+    setShowBulkClassifyBox(false);
+    reloadBank();
+    showToast(`Classified ${count} selected question(s) with Topic/Subtopic metadata.`);
+  };
+
   const handleToggleSingleMockOnly = (q) => {
     const nextMockOnly = !q.mockOnly;
     bulkSetQuestionsMockOnly([q.id], nextMockOnly);
@@ -304,6 +331,10 @@ export default function QuestionBankManager() {
     return list;
   }, [questionBank]);
 
+  const analytics = useMemo(() => {
+    return computeQuestionBankAnalytics(questionBank, getCandidates());
+  }, [questionBank]);
+
   const filteredQuestions = useMemo(() => {
     return allQuestions.filter(q => {
       const matchSubject = selectedSubjectFilter === 'all' || q.subject === selectedSubjectFilter;
@@ -312,13 +343,19 @@ export default function QuestionBankManager() {
       const matchStandard = selectedStandardFilter === 'All' || qStd === selectedStandardFilter || qStd === 'ALL';
       const qFmt = q.questionFormat || 'objective';
       const matchFormat = selectedFormatFilter === 'All' || qFmt === selectedFormatFilter;
+      const isUnclassified = !q.topic || !q.topic.trim() || q.topic.trim().toLowerCase() === 'general' || !q.subtopic || !q.subtopic.trim();
       const matchVisibility =
         selectedVisibilityFilter === 'All' ||
-        (selectedVisibilityFilter === 'mockOnly' ? Boolean(q.mockOnly) : !q.mockOnly);
+        (selectedVisibilityFilter === 'mockOnly'
+          ? Boolean(q.mockOnly)
+          : selectedVisibilityFilter === 'unclassified'
+          ? isUnclassified
+          : !q.mockOnly);
       const matchQuery = !searchQuery.trim() || 
         q.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
         q.explanation?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        q.topic?.toLowerCase().includes(searchQuery.toLowerCase());
+        q.topic?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        q.subtopic?.toLowerCase().includes(searchQuery.toLowerCase());
 
       return matchSubject && matchDiff && matchStandard && matchFormat && matchVisibility && matchQuery;
     });
@@ -359,6 +396,19 @@ export default function QuestionBankManager() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
+            type="button"
+            onClick={() => setShowAnalyticsPanel(!showAnalyticsPanel)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold border transition ${
+              showAnalyticsPanel
+                ? 'bg-indigo-600 text-white border-indigo-500 shadow-lg shadow-indigo-600/25'
+                : 'bg-slate-800 hover:bg-slate-700 text-indigo-300 border-slate-700'
+            }`}
+          >
+            <BarChart3 size={16} />
+            <span>{showAnalyticsPanel ? 'Hide Intelligence' : 'Question Intelligence'}</span>
+          </button>
+
+          <button
             onClick={() => setIsImporterOpen(!isImporterOpen)}
             className="flex items-center gap-2 px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-sky-400 rounded-xl text-xs sm:text-sm font-bold border border-slate-700 transition"
           >
@@ -375,6 +425,90 @@ export default function QuestionBankManager() {
           </button>
         </div>
       </div>
+
+      {/* Phase 4: Intelligent Question Bank Analytics Panel */}
+      {showAnalyticsPanel && (
+        <div className="bg-slate-900 border border-indigo-500/30 rounded-2xl p-6 space-y-5 shadow-xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
+            <div>
+              <h2 className="text-lg font-extrabold text-white flex items-center gap-2">
+                <BarChart3 size={18} className="text-indigo-400" />
+                <span>Intelligent Question Bank Analytics</span>
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Empirical performance, distractor distribution, topic/subtopic coverage, and sample-size-guarded quality indicators.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 text-xs">
+              <span className="px-3 py-1.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-bold">
+                Fully Classified: {analytics.classificationSummary.classifiedQuestions}/{analytics.classificationSummary.totalQuestions}
+              </span>
+              <span className="px-3 py-1.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">
+                Needs Topic/Subtopic: {analytics.classificationSummary.needsClassification}
+              </span>
+            </div>
+          </div>
+
+          {/* Topic & Subtopic Response Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-sky-400">
+                Topic-Level Response Analysis ({analytics.topicAnalytics.length})
+              </h3>
+              <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                {analytics.topicAnalytics.slice(0, 12).map((t, idx) => (
+                  <div key={idx} className="flex items-center justify-between text-xs p-2 rounded-lg bg-slate-900 border border-slate-800">
+                    <div>
+                      <span className="font-semibold text-white">{t.topic}</span>
+                      <span className="text-[11px] text-slate-400 ml-2">({t.subject} • {t.questionCount} Qs)</span>
+                    </div>
+                    <div className="font-mono text-right">
+                      {t.attempts > 0 ? (
+                        <span className={t.correctRate >= 60 ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                          {t.correctRate}% ({t.correctCount}/{t.attempts})
+                        </span>
+                      ) : (
+                        <span className="text-slate-500">No attempts yet</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+                Subtopic-Level Response Analysis ({analytics.subtopicAnalytics.length})
+              </h3>
+              <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                {analytics.subtopicAnalytics.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic py-4">
+                    No subtopics tagged yet. Use &quot;Needs Classification&quot; + Bulk Classify or edit questions to add subtopics.
+                  </p>
+                ) : (
+                  analytics.subtopicAnalytics.slice(0, 12).map((st, idx) => (
+                    <div key={idx} className="flex items-center justify-between text-xs p-2 rounded-lg bg-slate-900 border border-slate-800">
+                      <div>
+                        <span className="font-semibold text-white">{st.subtopic}</span>
+                        <span className="text-[11px] text-slate-400 ml-2">({st.topic} • {st.questionCount} Qs)</span>
+                      </div>
+                      <div className="font-mono text-right">
+                        {st.attempts > 0 ? (
+                          <span className={st.correctRate >= 60 ? 'text-emerald-400 font-bold' : 'text-amber-400 font-bold'}>
+                            {st.correctRate}% ({st.correctCount}/{st.attempts})
+                          </span>
+                        ) : (
+                          <span className="text-slate-500">No attempts yet</span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Offline Desktop Station & Kiosk Lockdown Control Bar */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -583,7 +717,8 @@ export default function QuestionBankManager() {
             {[
               { id: 'All', label: 'All' },
               { id: 'general', label: 'General Practice' },
-              { id: 'mockOnly', label: `Mock Only (${allQuestions.filter(q => q.mockOnly).length})` }
+              { id: 'mockOnly', label: `Mock Only (${allQuestions.filter(q => q.mockOnly).length})` },
+              { id: 'unclassified', label: `Needs Classification (${analytics.classificationSummary.needsClassification})` }
             ].map(vis => (
               <button
                 key={vis.id}
@@ -673,6 +808,14 @@ export default function QuestionBankManager() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowBulkClassifyBox(prev => !prev)}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5 transition"
+                >
+                  <Tag size={14} />
+                  <span>Classify Topic/Subtopic</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => handleBulkSetMockOnly(false)}
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition"
                   title="Make selected questions available in General Practice"
@@ -703,6 +846,34 @@ export default function QuestionBankManager() {
             )}
           </div>
         </div>
+
+        {showBulkClassifyBox && selectedQuestionIds.length > 0 && (
+          <form onSubmit={handleBulkClassify} className="bg-slate-900 border border-indigo-500/40 rounded-2xl p-4 flex flex-col sm:flex-row items-end gap-3 text-xs">
+            <div className="flex-1 w-full">
+              <label className="block text-[11px] font-bold uppercase text-slate-300 mb-1">Topic</label>
+              <input
+                type="text"
+                value={bulkTopicInput}
+                onChange={(e) => setBulkTopicInput(e.target.value)}
+                placeholder="e.g. Calculus"
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
+              />
+            </div>
+            <div className="flex-1 w-full">
+              <label className="block text-[11px] font-bold uppercase text-slate-300 mb-1">Subtopic</label>
+              <input
+                type="text"
+                value={bulkSubtopicInput}
+                onChange={(e) => setBulkSubtopicInput(e.target.value)}
+                placeholder="e.g. Differentiation"
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
+              />
+            </div>
+            <button type="submit" className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold whitespace-nowrap">
+              Apply to {selectedQuestionIds.length} Qs
+            </button>
+          </form>
+        )}
 
         {filteredQuestions.length === 0 ? (
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-12 text-center space-y-3">
@@ -782,6 +953,15 @@ export default function QuestionBankManager() {
                     {q.topic && (
                       <span className="text-xs text-slate-400 italic">
                         Topic: <strong className="text-slate-300 not-italic">{q.topic}</strong>
+                        {q.subtopic ? <span className="text-indigo-300 not-italic"> / {q.subtopic}</span> : null}
+                      </span>
+                    )}
+                    {analytics.byQuestionId[q.id]?.attempts > 0 && (
+                      <span
+                        className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30"
+                        title={`Distractors A:${analytics.byQuestionId[q.id].optionCounts.A} B:${analytics.byQuestionId[q.id].optionCounts.B} C:${analytics.byQuestionId[q.id].optionCounts.C} D:${analytics.byQuestionId[q.id].optionCounts.D} • ${analytics.byQuestionId[q.id].qualityStatus}`}
+                      >
+                        {analytics.byQuestionId[q.id].correctRate}% ({analytics.byQuestionId[q.id].attempts} att) • {analytics.byQuestionId[q.id].empiricalDifficulty}
                       </span>
                     )}
                   </div>
@@ -883,6 +1063,19 @@ export default function QuestionBankManager() {
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
+                  Subtopic (Optional — for Learning Intelligence)
+                </label>
+                <input
+                  type="text"
+                  value={formSubtopic}
+                  onChange={(e) => setFormSubtopic(e.target.value)}
+                  placeholder="e.g. Differentiation, Projectile Motion, Literary Devices"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
+                />
               </div>
 
               {/* Row 1b: Exam Standard & Question Format */}

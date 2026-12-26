@@ -496,6 +496,8 @@ export const syncFromSupabase = async () => {
           if (!lq) return rq;
           return {
             ...rq,
+            subtopic: rq.subtopic || lq.subtopic || '',
+            mockOnly: rq.mockOnly !== undefined ? rq.mockOnly : Boolean(lq.mockOnly),
             diagramUrl: rq.diagramUrl || lq.diagramUrl || '',
             examStandard: rq.examStandard && rq.examStandard !== 'ALL' ? rq.examStandard : (lq.examStandard || rq.examStandard || 'ALL'),
             questionFormat: rq.questionFormat && rq.questionFormat !== 'objective' ? rq.questionFormat : (lq.questionFormat || rq.questionFormat || 'objective'),
@@ -686,6 +688,41 @@ export const bulkDeleteQuestions = (ids) => {
     });
   }
   return deletedCount;
+};
+
+export const bulkClassifyQuestions = (ids, { topic, subtopic, difficulty } = {}) => {
+  if (!Array.isArray(ids) || ids.length === 0) return 0;
+  const idSet = new Set(ids);
+  const bank = getQuestionBank();
+  let updatedCount = 0;
+  const updatedQuestions = [];
+
+  for (const sub of Object.keys(bank)) {
+    bank[sub] = (bank[sub] || []).map(q => {
+      if (idSet.has(q.id)) {
+        updatedCount++;
+        const nextQ = {
+          ...q,
+          ...(topic !== undefined && topic.trim() ? { topic: topic.trim() } : {}),
+          ...(subtopic !== undefined ? { subtopic: subtopic.trim() } : {}),
+          ...(difficulty ? { difficulty } : {})
+        };
+        updatedQuestions.push(nextQ);
+        return nextQ;
+      }
+      return q;
+    });
+  }
+
+  if (updatedCount > 0) {
+    saveQuestionBank(bank);
+    updatedQuestions.forEach(q => {
+      modifyQuestion(q.id, { topic: q.topic, difficulty: q.difficulty }).catch(e =>
+        console.warn('Supabase classify update error', e)
+      );
+    });
+  }
+  return updatedCount;
 };
 
 export const bulkSetQuestionsMockOnly = (ids, mockOnly) => {
