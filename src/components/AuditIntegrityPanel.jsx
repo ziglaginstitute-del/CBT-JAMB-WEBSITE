@@ -104,7 +104,7 @@ export default function AuditIntegrityPanel() {
           <div>
             <p className="text-[13px] font-semibold text-[#172B4D] dark:text-white">Admin Session Isolation</p>
             <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-0.5">
-              Protected by session-scoped passcode gate (`ADMIN_PROTECTED_VIEWS`). Candidates cannot access admin routes.
+              Protected by session-scoped passcode gate (<code className="font-mono text-[#102A43] dark:text-teal-300">ADMIN_PROTECTED_VIEWS</code>). Candidates cannot access admin routes.
             </p>
           </div>
         </Card>

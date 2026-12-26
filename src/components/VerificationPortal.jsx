@@ -34,7 +34,7 @@ export default function VerificationPortal() {
           Institution Verification Portal
         </h1>
         <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
-          Verify candidate registration and official examination result authenticity using a username or result reference code (`PCBT-XXXXXXX`).
+          Verify candidate registration and official examination result authenticity using a username or result reference code (<code className="font-mono text-[#102A43] dark:text-teal-300">PCBT-XXXXXXX</code>).
         </p>
       </div>
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { 
   Plus, Search, Filter, BookOpen, Trash2, Edit3, 
   FileUp, CheckCircle2, AlertCircle, X, Check, 
@@ -18,7 +18,7 @@ import { computeQuestionBankAnalytics } from '../utils/questionAnalytics';
 import { autoFormatLatexString } from '../utils/latexHelper';
 import { readDiagramFileAsDataUrl } from '../utils/imageHelper';
 import LatexEditorToolbar from './LatexEditorToolbar';
-import PDFQuestionUploader from './PDFQuestionUploader';
+const PDFQuestionUploader = lazy(() => import('./PDFQuestionUploader'));
 import MathText from './MathText';
 import Question from './Question';
 
@@ -588,14 +588,16 @@ export default function QuestionBankManager() {
       {/* PDF Uploader Section */}
       {isImporterOpen && (
         <div className="animate-in fade-in duration-200">
-          <PDFQuestionUploader
-            onImportComplete={(count) => {
-              reloadBank();
-              setIsImporterOpen(false);
-              showToast(`Imported ${count} questions successfully!`);
-            }}
-            onCancel={() => setIsImporterOpen(false)}
-          />
+          <Suspense fallback={<div className="p-6 text-center text-xs text-slate-400">Loading PDF &amp; LaTeX Importer...</div>}>
+            <PDFQuestionUploader
+              onImportComplete={(count) => {
+                reloadBank();
+                setIsImporterOpen(false);
+                showToast(`Imported ${count} questions successfully!`);
+              }}
+              onCancel={() => setIsImporterOpen(false)}
+            />
+          </Suspense>
         </div>
       )}
 

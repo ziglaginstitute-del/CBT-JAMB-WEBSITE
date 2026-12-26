@@ -175,7 +175,7 @@ export default function Header({
                 <button
                   type="button"
                   onClick={onLockAdminSession}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] hover:bg-[#DC2626] hover:text-white transition-colors dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30 dark:hover:bg-rose-600 dark:hover:text-white"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[12px] font-semibold bg-[#DC2626] text-white border border-[#DC2626] hover:bg-[#B91C1C] transition-colors shadow-sm"
                   title="Lock and exit admin console"
                 >
                   <LogOut size={14} />
