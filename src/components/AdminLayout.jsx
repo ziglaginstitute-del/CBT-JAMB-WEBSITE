@@ -1,8 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  Users, BookOpen, BarChart3, Layers, Calendar, Building2, QrCode,
+  Users, BookOpen, BarChart3, Layers, Calendar, Building2, QrCode, Globe,
   PanelLeftClose, PanelLeftOpen, Menu, X, Lock, ShieldCheck
 } from 'lucide-react';
+import {
+  fetchMyInstitutionMemberships,
+  getActiveInstitution,
+  setActiveInstitution
+} from '../services/tenantService';
 
 const ADMIN_MODULES = [
   { id: 'candidates', label: 'Candidates', icon: Users, description: 'Roster, registration & credentials' },
@@ -13,6 +18,7 @@ const ADMIN_MODULES = [
   { id: 'exam-centres', label: 'Exam Centres', icon: Building2, description: 'Centres, seats & attendance' },
   { id: 'verification', label: 'Verification', icon: QrCode, description: 'Result refs & authenticity' },
   { id: 'audit-integrity', label: 'Audit & Security', icon: ShieldCheck, description: 'Events, timestamps & logs' },
+  { id: 'platform-admin', label: 'Institutions', icon: Globe, description: 'Multi-tenant & Ziglag Admin' },
 ];
 
 export default function AdminLayout({
@@ -23,6 +29,18 @@ export default function AdminLayout({
 }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [memberships, setMemberships] = useState([]);
+  const [activeInst, setActiveInst] = useState(() => getActiveInstitution());
+
+  useEffect(() => {
+    fetchMyInstitutionMemberships().then((list) => {
+      setMemberships(list);
+      if (list.length > 0 && (!activeInst || !list.some((m) => m.institutionId === activeInst.institutionId))) {
+        setActiveInst(list[0]);
+        setActiveInstitution(list[0]);
+      }
+    }).catch(() => {});
+  }, []);
 
   const normalizedActive =
     activeView === 'candidate-manager'
@@ -152,6 +170,29 @@ export default function AdminLayout({
               {isCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
             </button>
           </div>
+
+          {!isCollapsed && memberships.length > 0 && (
+            <div className="px-2 pb-2">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400 mb-1">
+                Active Institution
+              </label>
+              <select
+                value={activeInst?.institutionId || ''}
+                onChange={(e) => {
+                  const found = memberships.find((m) => m.institutionId === e.target.value) || null;
+                  setActiveInst(found);
+                  setActiveInstitution(found);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-white font-semibold"
+              >
+                {memberships.map((m) => (
+                  <option key={m.institutionId} value={m.institutionId}>
+                    {m.name} ({m.role})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <nav className="space-y-1" aria-label="Admin Sidebar Navigation">
             {ADMIN_MODULES.map((mod) => {

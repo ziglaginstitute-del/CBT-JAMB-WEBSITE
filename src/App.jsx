@@ -24,6 +24,7 @@ const SubjectManager = lazy(() => import('./components/SubjectManager'));
 const ExamCentreManager = lazy(() => import('./components/ExamCentreManager'));
 const VerificationPortal = lazy(() => import('./components/VerificationPortal'));
 const AuditIntegrityPanel = lazy(() => import('./components/AuditIntegrityPanel'));
+const PlatformAdminConsole = lazy(() => import('./components/PlatformAdminConsole'));
 import { 
   recordExamSubmission, recordCandidateSubmission, syncCandidateToCloud, flushPendingCandidateSyncs,
   updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
@@ -50,6 +51,7 @@ const ADMIN_PROTECTED_VIEWS = [
   'exam-centres',
   'verification',
   'audit-integrity',
+  'platform-admin',
   'admin-dashboard',
   'admin-portal'
 ];
@@ -554,7 +556,7 @@ export default function App() {
                 />
               )}
 
-              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams', 'exam-centres', 'verification', 'audit-integrity'].includes(currentView) && (
+              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams', 'exam-centres', 'verification', 'audit-integrity', 'platform-admin'].includes(currentView) && (
                 <AdminLayout
                   activeView={currentView}
                   onNavigate={handleNavigate}
@@ -594,6 +596,10 @@ export default function App() {
 
                   {currentView === 'audit-integrity' && (
                     <AuditIntegrityPanel />
+                  )}
+
+                  {currentView === 'platform-admin' && (
+                    <PlatformAdminConsole />
                   )}
                 </AdminLayout>
               )}
