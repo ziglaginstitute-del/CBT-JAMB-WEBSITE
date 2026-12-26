@@ -421,19 +421,21 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   };
 
   // Filter and search
+  const hasSubmitted = (c) => Boolean(c.examResult?.submittedAt || c.examResult?.totalScore !== undefined || (Array.isArray(c.examHistory) && c.examHistory.some(h => h && (h.submittedAt || h.totalScore !== undefined))));
+
   const filteredCandidates = candidates.filter(c => {
     const matchesSearch = 
       c.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.username.toLowerCase().includes(searchQuery.toLowerCase());
     
-    const matchesStatus = statusFilter === 'All' ? true : c.status === statusFilter;
+    const effectiveStatus = hasSubmitted(c) ? 'Completed' : (c.status || 'Pending');
+    const matchesStatus = statusFilter === 'All' ? true : effectiveStatus === statusFilter;
     const matchesCategory = categoryFilter === 'All' ? true : c.category === categoryFilter;
 
     return matchesSearch && matchesStatus && matchesCategory;
   });
 
   // Analytics Metrics
-  const hasSubmitted = (c) => Boolean(c.examResult?.submittedAt || c.examResult?.totalScore !== undefined || (Array.isArray(c.examHistory) && c.examHistory.some(h => h && (h.submittedAt || h.totalScore !== undefined))));
   const totalCount = candidates.length;
   const completedCount = candidates.filter(c => c.status === 'Completed' || hasSubmitted(c)).length;
   const inProgressCount = candidates.filter(c => c.status === 'In Progress' && !hasSubmitted(c)).length;

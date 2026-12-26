@@ -376,31 +376,37 @@ export const toggleCandidateResultsReleased = (candidateId) => {
 // SUPABASE REAL-TIME BACKGROUND SYNC
 // Pulls live data from Supabase into memory / storage on app initialization
 // ============================================================================
+export const flushPendingCandidateSyncs = async () => {
+  try {
+    const pendingRaw = localStorage.getItem(PENDING_CANDIDATE_SYNC_KEY);
+    const pendingIds = pendingRaw ? JSON.parse(pendingRaw) : [];
+    if (Array.isArray(pendingIds) && pendingIds.length > 0) {
+      const localAll = getCandidates();
+      const remaining = [];
+      for (const pid of pendingIds) {
+        const cand = localAll.find(c => c.id === pid);
+        if (cand) {
+          const ok = await syncCandidateToCloud(cand, true);
+          if (!ok) remaining.push(pid);
+        }
+      }
+      if (remaining.length > 0) {
+        localStorage.setItem(PENDING_CANDIDATE_SYNC_KEY, JSON.stringify(remaining));
+      } else {
+        localStorage.removeItem(PENDING_CANDIDATE_SYNC_KEY);
+      }
+      return remaining.length === 0;
+    }
+  } catch {
+    // Ignore pending queue flush errors
+  }
+  return true;
+};
+
 export const syncFromSupabase = async () => {
   try {
     // 0. Flush any pending offline/failed candidate submissions before pulling remote state
-    try {
-      const pendingRaw = localStorage.getItem('prepcbt_pending_candidate_sync');
-      const pendingIds = pendingRaw ? JSON.parse(pendingRaw) : [];
-      if (Array.isArray(pendingIds) && pendingIds.length > 0) {
-        const localAll = getCandidates();
-        const remaining = [];
-        for (const pid of pendingIds) {
-          const cand = localAll.find(c => c.id === pid);
-          if (cand) {
-            const ok = await syncCandidateToCloud(cand, true);
-            if (!ok) remaining.push(pid);
-          }
-        }
-        if (remaining.length > 0) {
-          localStorage.setItem('prepcbt_pending_candidate_sync', JSON.stringify(remaining));
-        } else {
-          localStorage.removeItem('prepcbt_pending_candidate_sync');
-        }
-      }
-    } catch {
-      // Ignore pending queue flush errors
-    }
+    await flushPendingCandidateSyncs();
 
     // 1. Sync Candidates safely by merging (preserve full multi-attempt examHistory)
     const remoteCandidates = await fetchCandidates();
@@ -1373,7 +1379,7 @@ export const syncCandidateToCloud = async (candidate, skipQueueOnFail = false) =
     ? candidate.examHistory.map(stripHeavyExamFields)
     : [];
 
-  try {
+  const attemptSync = async () => {
     const updated = await updateCandidateRecord(candidate.id, {
       status: candidate.status || 'Completed',
       resultsReleased: candidate.resultsReleased,
@@ -1390,7 +1396,14 @@ export const syncCandidateToCloud = async (candidate, skipQueueOnFail = false) =
       examResult: compactResultForCloud,
       examHistory: compactHistoryForCloud
     });
-    if (upserted?.success) return true;
+    return Boolean(upserted?.success);
+  };
+
+  try {
+    if (await attemptSync()) return true;
+    // Brief retry on transient network hiccup
+    await new Promise(resolve => setTimeout(resolve, 600));
+    if (await attemptSync()) return true;
   } catch (e) {
     console.warn('Supabase candidate cloud sync error:', e);
   }

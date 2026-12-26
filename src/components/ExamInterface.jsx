@@ -30,6 +30,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
   const isSubmittedRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   const computeInitialEndTimestamp = () => {
     const durationEnd =
@@ -139,22 +140,29 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     if (isSubmittedRef.current) return;
     isSubmittedRef.current = true;
     setIsSubmitting(true);
+    setSubmitError('');
     setShowSubmitConfirm(false);
 
     try {
-      localStorage.removeItem(draftKey);
-    } catch {
-      // Ignore storage errors
-    }
+      await onFinishExam({
+        examConfig,
+        answers,
+        flagged,
+        examQuestionsBySubject,
+        submissionType,
+        timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
+      });
 
-    await onFinishExam({
-      examConfig,
-      answers,
-      flagged,
-      examQuestionsBySubject,
-      submissionType,
-      timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
-    });
+      try {
+        localStorage.removeItem(draftKey);
+      } catch {
+        // Ignore storage errors
+      }
+    } catch (err) {
+      isSubmittedRef.current = false;
+      setIsSubmitting(false);
+      setSubmitError(err?.message || 'Submission could not be completed. Your answers are safely saved—please click Submit again.');
+    }
   }, [draftKey, examConfig, answers, flagged, examQuestionsBySubject, durationMinutes, timeLeft, elapsedSeconds, isUntimed, onFinishExam]);
 
   // Keep latest auto-submit reference so timer interval never invokes a stale closure
@@ -207,7 +215,23 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       }
     }, 1000);
 
-    return () => clearInterval(interval);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      const remaining = Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0 && !isSubmittedRef.current) {
+        clearInterval(interval);
+        latestAutoSubmitRef.current('auto');
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+    };
   }, [isUntimed]);
 
   const handleSelectOption = useCallback((optionLabel) => {
@@ -328,6 +352,16 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-[#172B4D] dark:text-slate-100 flex flex-col select-none overflow-x-hidden">
+      {submitError && (
+        <div
+          role="alert"
+          className="bg-[#DC2626] text-white px-4 py-2.5 text-[13px] font-medium flex items-center justify-center gap-2 text-center"
+        >
+          <AlertTriangle size={16} className="shrink-0" />
+          <span>{submitError}</span>
+        </div>
+      )}
+
       {/* Official CBT Top Bar */}
       <header className="bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-4 py-3">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">

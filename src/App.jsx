@@ -22,7 +22,7 @@ const QuestionBankManager = lazy(() => import('./components/QuestionBankManager'
 const ExamScheduler = lazy(() => import('./components/ExamScheduler'));
 const SubjectManager = lazy(() => import('./components/SubjectManager'));
 import { 
-  recordExamSubmission, recordCandidateSubmission, syncCandidateToCloud,
+  recordExamSubmission, recordCandidateSubmission, syncCandidateToCloud, flushPendingCandidateSyncs,
   updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
   getScheduledExams, syncFromSupabase, resolveLiveScheduledExamQuestions,
   initElectronStorage,
@@ -118,6 +118,12 @@ export default function App() {
         setHistoryList(remoteHistory);
       }
     }).catch(err => console.warn('Supabase initial history sync error:', err));
+
+    const handleOnline = () => {
+      flushPendingCandidateSyncs().catch(() => {});
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
   }, []);
 
   // Global Keyboard Shortcut Listener for Staff Admin Portal: Ctrl + Shift + A
@@ -356,14 +362,14 @@ export default function App() {
     const { questionsBySubject: _cfgQbs, ...compactConfig } = examConfig || {};
     const compactHistoryRecord = { ...historyRecord, examConfig: compactConfig };
 
-    // Await cloud persistence (with a 6s safety timeout so offline terminals never hang)
+    // Await cloud persistence (with a 10s safety timeout; failed syncs are queued and auto-flushed on reconnect)
     try {
       await Promise.race([
         Promise.allSettled([
           syncedCandidate ? syncCandidateToCloud(syncedCandidate) : Promise.resolve(true),
           createExamHistoryRecord(compactHistoryRecord)
         ]),
-        new Promise(resolve => setTimeout(resolve, 6000))
+        new Promise(resolve => setTimeout(resolve, 10000))
       ]);
     } catch (e) {
       console.warn('Cloud submission sync notice:', e);
