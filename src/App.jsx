@@ -21,6 +21,7 @@ const CandidateResultsTable = lazy(() => import('./components/CandidateResultsTa
 const QuestionBankManager = lazy(() => import('./components/QuestionBankManager'));
 const ExamScheduler = lazy(() => import('./components/ExamScheduler'));
 const SubjectManager = lazy(() => import('./components/SubjectManager'));
+const ExamCentreManager = lazy(() => import('./components/ExamCentreManager'));
 const AuditIntegrityPanel = lazy(() => import('./components/AuditIntegrityPanel'));
 import { 
   recordExamSubmission, recordCandidateSubmission, syncCandidateToCloud, flushPendingCandidateSyncs,
@@ -45,6 +46,7 @@ const ADMIN_PROTECTED_VIEWS = [
   'scheduled-exams',
   'scheduler',
   'subjects',
+  'exam-centres',
   'audit-integrity',
   'admin-dashboard',
   'admin-portal'
@@ -540,7 +542,7 @@ export default function App() {
                 />
               )}
 
-              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams', 'audit-integrity'].includes(currentView) && (
+              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams', 'exam-centres', 'audit-integrity'].includes(currentView) && (
                 <AdminLayout
                   activeView={currentView}
                   onNavigate={handleNavigate}
@@ -568,6 +570,10 @@ export default function App() {
                     <ExamScheduler
                       onDirectLaunchExam={handleDirectLaunchScheduledExam}
                     />
+                  )}
+
+                  {currentView === 'exam-centres' && (
+                    <ExamCentreManager />
                   )}
 
                   {currentView === 'audit-integrity' && (
