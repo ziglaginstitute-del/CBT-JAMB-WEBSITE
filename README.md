@@ -22,6 +22,9 @@ Designed with a high-contrast **Sky Blue (`#0284C7`), Slate Black (`#0F172A`), a
    - Question Navigator Palette Grid with color indicators (Sky Blue = Answered, Slate = Skipped, Amber = Flagged).
    - Automated auto-submission when exam time elapses.
 
+4. **Product Roadmap & Learning Intelligence Engine**:
+   - See [docs/ROADMAP.md](docs/ROADMAP.md) for the 8-phase PrepCBT enhancement roadmap and the Learning Intelligence Engine (LIE) specification.
+
 3. **Performance & Score Analytics**:
    - Official JAMB score calculation out of 400.
    - WASSCE grade assignment (A1, B2, B3, C4, C5, C6, D7, E8, F9).
