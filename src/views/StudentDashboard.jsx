@@ -655,88 +655,166 @@ export default function StudentDashboard({
                   description="Choose an examination above to begin your first practice or mock test."
                 />
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[13px]">
-                    <thead>
-                      <tr className="border-b border-[#E2E8F0] dark:border-slate-700 text-[12px] uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                        <th className="py-2.5 px-3">Date & Time</th>
-                        <th className="py-2.5 px-3">Category</th>
-                        <th className="py-2.5 px-3">Aggregate Score</th>
-                        <th className="py-2.5 px-3">Accuracy</th>
-                        <th className="py-2.5 px-3">Time Spent</th>
-                        <th className="py-2.5 px-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-800/60 font-mono">
-                      {examHistory.slice(0, 5).map((attempt, index) => {
-                        const dateStr = attempt.submittedAt 
-                          ? new Date(attempt.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
-                          : 'Recent';
-                        const timeStr = attempt.submittedAt
-                          ? new Date(attempt.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                          : '';
-                        const minutes = Math.round((attempt.timeSpentSeconds || 0) / 60);
-                        const released = isAttemptReleased(attempt);
+                <>
+                  {/* Mobile Stacked Cards (< 640px) */}
+                  <div className="sm:hidden space-y-3">
+                    {examHistory.slice(0, 5).map((attempt, index) => {
+                      const dateStr = attempt.submittedAt
+                        ? new Date(attempt.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+                        : 'Recent';
+                      const timeStr = attempt.submittedAt
+                        ? new Date(attempt.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        : '';
+                      const minutes = Math.round((attempt.timeSpentSeconds || 0) / 60);
+                      const released = isAttemptReleased(attempt);
 
-                        return (
-                          <tr key={attempt.id || index} className="hover:bg-slate-800/40 transition">
-                            <td className="py-3 px-3 text-slate-300 font-sans">
-                              <span className="font-semibold block">{dateStr}</span>
-                              <span className="text-[10px] text-slate-500 font-mono">{timeStr}</span>
-                            </td>
-                            <td className="py-3 px-3 font-sans">
-                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
+                      return (
+                        <div
+                          key={attempt.id || index}
+                          className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-white dark:bg-slate-800 text-[#102A43] dark:text-slate-200 border border-[#E2E8F0] dark:border-slate-700">
                                 {attempt.scheduledExamTitle || attempt.examType || 'JAMB UTME'}
                               </span>
-                            </td>
-                            <td className="py-3 px-3">
+                              <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-1">
+                                {dateStr} {timeStr ? `• ${timeStr}` : ''}
+                              </p>
+                            </div>
+                            <div className="text-right">
                               {released ? (
-                                <>
-                                  <strong className="text-white text-sm font-bold">{attempt.totalScore}</strong>
-                                  <span className="text-slate-400 text-[10px]"> / {attempt.maxScore || 400}</span>
-                                </>
+                                <div className="font-mono">
+                                  <strong className="text-[#102A43] dark:text-white text-sm font-bold">{attempt.totalScore}</strong>
+                                  <span className="text-[#64748B] dark:text-slate-400 text-[11px]"> / {attempt.maxScore || 400}</span>
+                                </div>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-sans font-bold">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#D97706]/10 border border-[#D97706]/25 text-[#D97706] dark:text-amber-300 text-[10px] font-semibold">
                                   <Lock size={10} />
-                                  Pending Approval
+                                  Pending
                                 </span>
                               )}
-                            </td>
-                            <td className="py-3 px-3 font-sans">
-                              {released ? (
-                                <span className={`font-bold ${
-                                  attempt.percentage >= 70 ? 'text-emerald-400' :
-                                  attempt.percentage >= 50 ? 'text-amber-400' : 'text-rose-400'
-                                }`}>
-                                  {attempt.percentage}%
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E2E8F0] dark:border-slate-800 text-[12px]">
+                            <div className="flex items-center gap-3 text-[#64748B] dark:text-slate-400">
+                              <span>
+                                Accuracy:{' '}
+                                {released ? (
+                                  <strong className={
+                                    attempt.percentage >= 70 ? 'text-[#16A34A] dark:text-emerald-400' :
+                                    attempt.percentage >= 50 ? 'text-[#D97706] dark:text-amber-400' : 'text-[#DC2626] dark:text-rose-400'
+                                  }>
+                                    {attempt.percentage}%
+                                  </strong>
+                                ) : '—'}
+                              </span>
+                              <span>• {minutes} Mins</span>
+                            </div>
+
+                            {released ? (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReviewAttempt(attempt)}
+                                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#159A9C] hover:bg-[#128486] text-white text-xs font-semibold transition inline-flex items-center gap-1.5"
+                              >
+                                <Eye size={12} />
+                                <span>Review</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-[#D97706] dark:text-amber-400 italic">Awaiting Release</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Tablet & Desktop Table (>= 640px) */}
+                  <div className="hidden sm:block overflow-x-auto">
+                    <table className="w-full text-left text-[13px]">
+                      <thead>
+                        <tr className="border-b border-[#E2E8F0] dark:border-slate-700 text-[12px] uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+                          <th className="py-2.5 px-3">Date & Time</th>
+                          <th className="py-2.5 px-3">Category</th>
+                          <th className="py-2.5 px-3">Aggregate Score</th>
+                          <th className="py-2.5 px-3">Accuracy</th>
+                          <th className="py-2.5 px-3">Time Spent</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E8F0] dark:divide-slate-800/60 font-mono">
+                        {examHistory.slice(0, 5).map((attempt, index) => {
+                          const dateStr = attempt.submittedAt 
+                            ? new Date(attempt.submittedAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+                            : 'Recent';
+                          const timeStr = attempt.submittedAt
+                            ? new Date(attempt.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                            : '';
+                          const minutes = Math.round((attempt.timeSpentSeconds || 0) / 60);
+                          const released = isAttemptReleased(attempt);
+
+                          return (
+                            <tr key={attempt.id || index} className="hover:bg-[#F8FAFC] dark:hover:bg-slate-800/40 transition">
+                              <td className="py-3 px-3 text-[#172B4D] dark:text-slate-300 font-sans">
+                                <span className="font-semibold block">{dateStr}</span>
+                                <span className="text-[11px] text-[#64748B] dark:text-slate-500 font-mono">{timeStr}</span>
+                              </td>
+                              <td className="py-3 px-3 font-sans">
+                                <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[#F1F5F9] text-[#102A43] border border-[#E2E8F0] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700">
+                                  {attempt.scheduledExamTitle || attempt.examType || 'JAMB UTME'}
                                 </span>
-                              ) : (
-                                <span className="text-slate-500">—</span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 text-slate-400 font-sans">
-                              {minutes} Mins
-                            </td>
-                            <td className="py-3 px-3 text-right font-sans">
-                              {released ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedReviewAttempt(attempt)}
-                                  className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600 text-sky-300 hover:text-white border border-sky-500/30 text-xs font-bold transition inline-flex items-center gap-1.5"
-                                >
-                                  <Eye size={12} />
-                                  <span>Review Questions</span>
-                                </button>
-                              ) : (
-                                <span className="text-[11px] text-amber-400/80 italic">Awaiting Admin Release</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                {released ? (
+                                  <>
+                                    <strong className="text-[#102A43] dark:text-white text-sm font-bold">{attempt.totalScore}</strong>
+                                    <span className="text-[#64748B] dark:text-slate-400 text-[11px]"> / {attempt.maxScore || 400}</span>
+                                  </>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#D97706]/10 border border-[#D97706]/25 text-[#D97706] dark:text-amber-400 text-[11px] font-sans font-semibold">
+                                    <Lock size={10} />
+                                    Pending Approval
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 font-sans">
+                                {released ? (
+                                  <span className={`font-bold ${
+                                    attempt.percentage >= 70 ? 'text-[#16A34A] dark:text-emerald-400' :
+                                    attempt.percentage >= 50 ? 'text-[#D97706] dark:text-amber-400' : 'text-[#DC2626] dark:text-rose-400'
+                                  }`}>
+                                    {attempt.percentage}%
+                                  </span>
+                                ) : (
+                                  <span className="text-[#64748B] dark:text-slate-500">—</span>
+                                )}
+                              </td>
+                              <td className="py-3 px-3 text-[#64748B] dark:text-slate-400 font-sans">
+                                {minutes} Mins
+                              </td>
+                              <td className="py-3 px-3 text-right font-sans">
+                                {released ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedReviewAttempt(attempt)}
+                                    className="px-3 py-1.5 rounded-lg bg-[#159A9C]/10 hover:bg-[#159A9C] text-[#159A9C] hover:text-white border border-[#159A9C]/30 text-xs font-semibold transition inline-flex items-center gap-1.5"
+                                  >
+                                    <Eye size={12} />
+                                    <span>Review Questions</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-[#D97706] dark:text-amber-400/80 italic">Awaiting Admin Release</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </Card>
 

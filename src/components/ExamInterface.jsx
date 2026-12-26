@@ -87,6 +87,18 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showHotkeysHelp, setShowHotkeysHelp] = useState(false);
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
+
+  useEffect(() => {
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
 
   // Compile list of questions for each subject in this exam with anti-malpractice shuffling
   const examQuestionsBySubject = useMemo(() => {
@@ -362,9 +374,9 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
         </div>
       )}
 
-      {/* Official CBT Top Bar */}
-      <header className="bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-4 py-3">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+      {/* Official CBT Top Bar (sticky on mobile/tablet so timer & submit stay reachable) */}
+      <header className="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-3 sm:px-4 py-2.5 sm:py-3">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           {/* PrepCBT Brand + Candidate Bio Info */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-[#102A43] dark:bg-[#159A9C] flex items-center justify-center text-white shrink-0">
@@ -389,12 +401,17 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
             </div>
           </div>
 
-          {/* Controls: Calculator, Shortcuts & Timer */}
-          <div className="flex items-center gap-2.5 flex-wrap">
+          {/* Controls: Offline indicator, Calculator, Shortcuts, Timer & Submit */}
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+            {isOffline && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#D97706]/10 text-[#D97706] border border-[#D97706]/30">
+                Offline • Saved Locally
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setIsCalculatorOpen(!isCalculatorOpen)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+              className={`min-h-[40px] sm:min-h-[38px] flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
                 isCalculatorOpen
                   ? 'bg-[#102A43] text-white border-[#102A43] dark:bg-[#159A9C] dark:border-[#159A9C]'
                   : 'bg-white text-[#172B4D] border-[#E2E8F0] hover:bg-[#F8FAFC] dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700 dark:hover:bg-slate-700'
@@ -440,7 +457,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
             <button
               type="button"
               onClick={() => setShowSubmitConfirm(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white rounded-lg text-xs font-semibold transition-colors"
+              className="min-h-[40px] sm:min-h-[38px] flex items-center gap-1.5 px-3.5 py-2 bg-[#16A34A] hover:bg-[#15803D] text-white rounded-lg text-xs font-semibold transition-colors"
             >
               <Send size={14} />
               <span>Submit [S]</span>
@@ -463,7 +480,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                 key={subId}
                 type="button"
                 onClick={() => setActiveSubject(subId)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
                   isActive
                     ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
                     : 'bg-[#F8FAFC] text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#172B4D] border border-[#E2E8F0] dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'
@@ -488,7 +505,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
         <button
           type="button"
           onClick={() => setIsMobilePaletteOpen((prev) => !prev)}
-          className="w-full flex items-center justify-between px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 text-xs font-semibold text-[#102A43] dark:text-slate-100"
+          className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-lg bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 text-xs font-semibold text-[#102A43] dark:text-slate-100"
         >
           <span className="flex items-center gap-2">
             <Grid size={14} className="text-[#159A9C]" />
@@ -529,7 +546,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                       }));
                       setIsMobilePaletteOpen(false);
                     }}
-                    className={`min-h-[40px] h-10 rounded-lg font-mono text-xs font-semibold border transition relative ${colorClass} ${
+                    className={`min-h-[44px] h-11 rounded-lg font-mono text-xs font-semibold border transition relative ${colorClass} ${
                       isCurrent ? 'ring-2 ring-[#102A43] dark:ring-white ring-offset-1' : ''
                     }`}
                   >
