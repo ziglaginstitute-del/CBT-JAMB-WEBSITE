@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { 
   Award, CheckCircle2, XCircle, Clock, RotateCcw, 
   ChevronRight, BookOpen, AlertCircle, FileText, Check, HelpCircle,
-  GraduationCap
+  GraduationCap, Brain
 } from 'lucide-react';
 import { getWassceGrade } from '../data/questions';
-import { getAllSubjects, getStudentScheduledRank } from '../utils/storage';
+import { getAllSubjects, getStudentScheduledRank, getQuestionBank } from '../utils/storage';
+import { analyzeSingleAttemptInsights } from '../utils/learningIntelligence';
+import LearningInsightsPanel from './LearningInsightsPanel';
 import MathText from './MathText';
 import Question from './Question';
 
@@ -13,15 +15,21 @@ export default function ResultAnalytics({
   resultData, 
   onRetake, 
   onPracticeSubject,
+  onPracticeTopic,
   onGoToDashboard,
   activeStudent 
 }) {
   const { examConfig, answers, examQuestionsBySubject, timeSpentSeconds } = resultData;
   const { examType, candidateName, candidateReg, subjects } = examConfig;
 
+  const [resultSection, setResultSection] = useState('result'); // 'result' | 'insights'
   const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'incorrect' | 'correct'
   const [activeReviewSubject, setActiveReviewSubject] = useState(subjects[0] || 'all');
   const allSubjects = getAllSubjects();
+  const lieInsights = useMemo(
+    () => analyzeSingleAttemptInsights(resultData, getQuestionBank()),
+    [resultData]
+  );
 
   // Calculate subject-level statistics
   const subjectScores = subjects.map(subId => {
@@ -94,6 +102,52 @@ export default function ResultAnalytics({
 
   return (
     <div className="printable-transcript max-w-6xl mx-auto px-4 py-8 space-y-8 animate-in fade-in duration-300 print:p-0 print:space-y-5">
+      {/* Section Switcher: Official Examination Result vs My Learning Insights */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-2 shadow-sm print:hidden">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setResultSection('result')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
+              resultSection === 'result'
+                ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                : 'text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Award size={15} />
+            <span>A. Examination Result</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setResultSection('insights')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${
+              resultSection === 'insights'
+                ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                : 'text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-white'
+            }`}
+          >
+            <Brain size={15} />
+            <span>B. My Learning Insights</span>
+          </button>
+        </div>
+        {onGoToDashboard && (
+          <button
+            type="button"
+            onClick={onGoToDashboard}
+            className="px-3.5 py-2 rounded-lg text-xs font-semibold text-[#102A43] dark:text-teal-300 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 transition-colors"
+          >
+            Back to Dashboard
+          </button>
+        )}
+      </div>
+
+      {resultSection === 'insights' ? (
+        <LearningInsightsPanel
+          insights={lieInsights}
+          onStartFocusedPractice={onPracticeTopic}
+        />
+      ) : (
+        <>
       {resultData?.submissionType === 'auto' && (
         <div
           className="p-4 rounded-xl bg-[#D97706]/10 border border-[#D97706]/30 text-[#D97706] dark:bg-amber-950/50 dark:text-amber-200 text-sm font-semibold flex items-center gap-2.5 print:hidden"
@@ -403,6 +457,8 @@ export default function ResultAnalytics({
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

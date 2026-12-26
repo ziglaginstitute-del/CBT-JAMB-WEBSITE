@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   GraduationCap, Award, TrendingUp, BarChart3, Clock, Calendar, 
   Play, CheckCircle2, XCircle, BookOpen, ArrowRight, User, Mail, 
   Key, Printer, RotateCcw, FileText, Sparkles, Filter, Layers, 
   LogOut, ExternalLink, ShieldCheck, HelpCircle, ChevronRight, 
-  AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp, Lock
+  AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp, Lock, Brain
 } from 'lucide-react';
+import { computeCandidateLearningProfile } from '../utils/learningIntelligence';
+import LearningInsightsPanel from '../components/LearningInsightsPanel';
 import { 
   getAllSubjects, 
   getQuestionBank, 
@@ -329,6 +331,7 @@ export default function StudentDashboard({
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-1 border-t border-[#E2E8F0] dark:border-slate-800 overflow-x-auto">
           {[
             { id: 'overview', label: 'Overview & Analytics', icon: BarChart3 },
+            { id: 'insights', label: 'My Learning Insights', icon: Brain },
             { id: 'new-exam', label: 'Choose an Examination', icon: Play },
             { id: 'history', label: `Examination History (${examHistory.length})`, icon: Clock },
             { id: 'scheduled', label: `Scheduled Mocks (${allScheduledExams.length})`, icon: Calendar }
@@ -818,6 +821,44 @@ export default function StudentDashboard({
               )}
             </Card>
 
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 1B: MY LEARNING INSIGHTS (PrepCBT Learning Intelligence Engine)       */}
+        {/* ========================================================================= */}
+        {activeTab === 'insights' && (
+          <div className="space-y-6">
+            <div className="border-b border-[#E2E8F0] dark:border-slate-800 pb-4">
+              <h2 className="text-[20px] sm:text-[22px] font-bold text-[#102A43] dark:text-white tracking-tight font-display">
+                My Learning Insights
+              </h2>
+              <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                Personalised topic strengths, learning gaps, historical improvement tracking, and focused practice recommendations.
+              </p>
+            </div>
+            <LearningInsightsPanel
+              profile={computeCandidateLearningProfile(student, releasedHistory, getQuestionBank())}
+              onStartFocusedPractice={({ subjectId, topic, questionsBySubject }) => {
+                onStartExam({
+                  examType: 'LIE Focused Practice',
+                  candidateName: student.fullName,
+                  candidateReg: student.username,
+                  candidateId: student.id,
+                  candidateEmail: student.email || '',
+                  category: 'Focused Learning Practice',
+                  isCandidateSession: true,
+                  isSelfRegistered: true,
+                  showImmediateResult: true,
+                  isLiePractice: true,
+                  lieTopic: topic,
+                  subjects: [subjectId],
+                  durationMinutes: 0,
+                  isUntimed: true,
+                  questionsBySubject
+                });
+              }}
+            />
           </div>
         )}
 

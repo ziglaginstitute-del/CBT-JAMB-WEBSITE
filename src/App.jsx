@@ -33,6 +33,7 @@ import { createExamHistoryRecord, fetchExamHistory } from './services/supabaseSe
 import { getStoredTheme, applyTheme } from './utils/theme';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
 import { logAdminAction } from './utils/auditLog';
+import { savePracticeSessionResult } from './utils/learningIntelligence';
 import { Lock, ShieldCheck } from 'lucide-react';
 
 // Views that strictly require Master Administrator authentication
@@ -228,6 +229,28 @@ export default function App() {
 
   const handleFinishExam = async (completedData) => {
     const { examConfig, answers, examQuestionsBySubject, timeSpentSeconds } = completedData;
+
+    // Separate LIE Focused Practice tracking: never creates an official exam attempt or alters candidate status
+    if (examConfig?.isLiePractice) {
+      const subjectId = examConfig.subjects?.[0];
+      const qList = subjectId ? (examQuestionsBySubject?.[subjectId] || []) : [];
+      if (examConfig.candidateId && subjectId) {
+        savePracticeSessionResult({
+          studentId: examConfig.candidateId,
+          subjectId,
+          topic: examConfig.lieTopic || 'General',
+          answers,
+          questions: qList,
+          timeSpentSeconds
+        });
+      }
+      setExamResult(completedData);
+      try {
+        sessionStorage.removeItem('prepcbt_active_exam_config');
+      } catch {}
+      setCurrentView('result');
+      return;
+    }
 
     let totalScore = 0;
     let totalQuestions = 0;
@@ -601,6 +624,26 @@ export default function App() {
             <ResultAnalytics
               resultData={examResult}
               activeStudent={activeStudent}
+              onPracticeTopic={({ subjectId, topic, questionsBySubject }) => {
+                if (!activeStudent) return;
+                handleStartExam({
+                  examType: 'LIE Focused Practice',
+                  candidateName: activeStudent.fullName,
+                  candidateReg: activeStudent.username,
+                  candidateId: activeStudent.id,
+                  candidateEmail: activeStudent.email || '',
+                  category: 'Focused Learning Practice',
+                  isCandidateSession: true,
+                  isSelfRegistered: true,
+                  showImmediateResult: true,
+                  isLiePractice: true,
+                  lieTopic: topic,
+                  subjects: [subjectId],
+                  durationMinutes: 0,
+                  isUntimed: true,
+                  questionsBySubject
+                });
+              }}
               onGoToDashboard={() => {
                 if (activeStudent) {
                   setCurrentView('student-dashboard');
