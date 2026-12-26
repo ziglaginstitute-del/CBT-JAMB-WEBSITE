@@ -19,6 +19,52 @@ export const getCurrentUserId = async () => {
   }
 };
 
+// Verify whether the current Supabase Auth session belongs to a provisioned Admin in public.admin_users
+export const verifyAdminSession = async () => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user?.id) return false;
+    const { data, error } = await supabase.rpc('is_admin');
+    if (error) return false;
+    return Boolean(data);
+  } catch {
+    return false;
+  }
+};
+
+// Authenticate Administrator via Supabase Auth + verify public.is_admin()
+export const signInAdminWithSupabase = async (email, password) => {
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: (email || '').trim(),
+      password: (password || '').trim()
+    });
+    if (error) {
+      return { success: false, error: error.message || 'Invalid administrator email or password.' };
+    }
+    const { data: isAdmin, error: roleError } = await supabase.rpc('is_admin');
+    if (roleError) {
+      await supabase.auth.signOut();
+      return { success: false, error: 'Admin role check failed. Ensure supabase_security_stage1.sql has been applied.' };
+    }
+    if (!isAdmin) {
+      await supabase.auth.signOut();
+      return { success: false, error: 'Access denied: this account does not have administrator privileges.' };
+    }
+    return { success: true, user: data.user };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Unable to verify administrator credentials.' };
+  }
+};
+
+export const signOutAdminFromSupabase = async () => {
+  try {
+    await supabase.auth.signOut();
+  } catch (err) {
+    console.warn('Supabase admin signOut notice:', err);
+  }
+};
+
 // ============================================================================
 // 1. CANDIDATES CRUD
 // Table: 'candidates'

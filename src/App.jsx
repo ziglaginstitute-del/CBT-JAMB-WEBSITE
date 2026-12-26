@@ -31,7 +31,7 @@ import {
   initElectronStorage,
   getActiveStudentSession, setActiveStudentSession, clearActiveStudentSession
 } from './utils/storage';
-import { createExamHistoryRecord, fetchExamHistory } from './services/supabaseService';
+import { createExamHistoryRecord, fetchExamHistory, verifyAdminSession, signOutAdminFromSupabase } from './services/supabaseService';
 import { getStoredTheme, applyTheme } from './utils/theme';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
 import { logAdminAction } from './utils/auditLog';
@@ -121,6 +121,14 @@ export default function App() {
   useEffect(() => {
     initElectronStorage();
     syncFromSupabase();
+    verifyAdminSession().then((isValid) => {
+      if (!isValid) {
+        setIsAdminAuthenticated(false);
+        try {
+          sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+        } catch {}
+      }
+    }).catch(() => {});
     fetchExamHistory().then(remoteHistory => {
       if (remoteHistory && remoteHistory.length > 0) {
         setHistoryList(remoteHistory);
@@ -193,6 +201,7 @@ export default function App() {
 
   const handleLockAdminSession = () => {
     logAdminAction({ action: 'admin_logout', target: 'Admin Console', details: 'Administrator locked session' });
+    signOutAdminFromSupabase();
     setIsAdminAuthenticated(false);
     try {
       sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
