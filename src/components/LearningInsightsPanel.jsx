@@ -167,6 +167,51 @@ export default function LearningInsightsPanel({
         </Card>
       )}
 
+      {/* Adaptive Learning Pathway (Phase 8) */}
+      {profile?.adaptivePathway && profile.adaptivePathway.some((s) => s.items.length > 0) && (
+        <Card className="space-y-4">
+          <div className="pb-3 border-b border-[#E2E8F0] dark:border-slate-800">
+            <h3 className="text-[16px] font-semibold text-[#102A43] dark:text-white flex items-center gap-2">
+              <Brain size={17} className="text-[#159A9C]" />
+              <span>Adaptive Learning Pathway &amp; Mastery Indicators</span>
+            </h3>
+            <p className="text-[12px] text-[#64748B] dark:text-slate-400 mt-0.5">
+              Your personalised 3-stage study sequence updated automatically as your topic mastery evolves.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            {profile.adaptivePathway.map((step) => (
+              <div
+                key={step.stage}
+                className="p-3.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900/60 space-y-2"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-[#102A43] dark:bg-[#159A9C] text-white text-xs font-bold flex items-center justify-center">
+                    {step.stage}
+                  </span>
+                  <span className="text-[13px] font-semibold text-[#172B4D] dark:text-white">{step.title}</span>
+                </div>
+                <p className="text-[11px] text-[#64748B] dark:text-slate-400">{step.description}</p>
+                {step.items.length === 0 ? (
+                  <p className="text-[11px] text-[#94A3B8] italic">No topics in this stage yet.</p>
+                ) : (
+                  <div className="space-y-1.5 pt-1">
+                    {step.items.map((t, i) => (
+                      <div key={i} className="flex items-center justify-between text-[12px] px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700">
+                        <span className="font-medium text-[#172B4D] dark:text-slate-200 truncate">{t.topic}</span>
+                        <span className="font-mono text-[11px] font-semibold text-[#159A9C] shrink-0 ml-2">
+                          {t.latestPerformance ?? t.performance}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {/* Full Topic & Subtopic Breakdown */}
       <Card className="space-y-4">
         <h3 className="text-[16px] font-semibold text-[#102A43] dark:text-white">

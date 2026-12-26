@@ -272,11 +272,42 @@ export const computeCandidateLearningProfile = (student, releasedAttempts = [], 
 
   topicProfiles.sort((a, b) => a.priority - b.priority || (a.latestPerformance ?? 100) - (b.latestPerformance ?? 100));
 
+  const masteryList = topicProfiles.map((t) => {
+    const perf = t.latestPerformance ?? t.performance ?? 0;
+    let masteryLevel = 'Calibrating';
+    if (t.attempts >= 5 && perf >= 80) masteryLevel = 'Mastered';
+    else if (t.attempts >= 3 && perf >= 65) masteryLevel = 'Developing';
+    else if (t.attempts >= 3) masteryLevel = 'Needs Focus';
+    return { ...t, masteryLevel };
+  });
+
+  const adaptivePathway = [
+    {
+      stage: 1,
+      title: 'Priority Gap Repair',
+      description: 'Focus first on weak topics below 65% accuracy.',
+      items: masteryList.filter((t) => t.masteryLevel === 'Needs Focus').slice(0, 3)
+    },
+    {
+      stage: 2,
+      title: 'Sample Consolidation',
+      description: 'Complete at least 5 questions in developing or under-sampled topics.',
+      items: masteryList.filter((t) => t.masteryLevel === 'Calibrating' || t.masteryLevel === 'Developing').slice(0, 3)
+    },
+    {
+      stage: 3,
+      title: 'Mastery Verification',
+      description: 'Topics at 80%+ across 5+ attempts — maintain with periodic drills.',
+      items: masteryList.filter((t) => t.masteryLevel === 'Mastered').slice(0, 3)
+    }
+  ];
+
   return {
-    topicProfiles,
+    topicProfiles: masteryList,
+    adaptivePathway,
     practiceSessions,
-    strengths: topicProfiles.filter((t) => t.band === 'strong' || t.band === 'maintain'),
-    gaps: topicProfiles.filter((t) => t.band === 'priority_gap' || t.band === 'improve'),
-    needsMoreData: topicProfiles.filter((t) => t.band === 'needs_data')
+    strengths: masteryList.filter((t) => t.band === 'strong' || t.band === 'maintain'),
+    gaps: masteryList.filter((t) => t.band === 'priority_gap' || t.band === 'improve'),
+    needsMoreData: masteryList.filter((t) => t.band === 'needs_data')
   };
 };

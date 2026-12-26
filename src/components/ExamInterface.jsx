@@ -88,6 +88,13 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
   const [showHotkeysHelp, setShowHotkeysHelp] = useState(false);
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
+  const [fontScale, setFontScale] = useState(() => {
+    try {
+      return localStorage.getItem('prepcbt_exam_font_scale') || 'normal';
+    } catch {
+      return 'normal';
+    }
+  });
   const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
 
   const attemptId = examConfig.attemptId || draftKey;
@@ -491,6 +498,23 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
             <button
               type="button"
+              onClick={() => {
+                const order = ['normal', 'large', 'xlarge'];
+                const next = order[(order.indexOf(fontScale) + 1) % order.length];
+                setFontScale(next);
+                try {
+                  localStorage.setItem('prepcbt_exam_font_scale', next);
+                } catch {}
+              }}
+              className="min-h-[40px] sm:min-h-[38px] px-2.5 py-2 bg-white text-[#172B4D] hover:bg-[#F8FAFC] rounded-lg border border-[#E2E8F0] text-xs font-mono font-semibold transition-colors dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700"
+              title="Adjust question text size (Readability)"
+              aria-label="Adjust question text size"
+            >
+              {fontScale === 'normal' ? 'A' : fontScale === 'large' ? 'A+' : 'A++'}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setShowHotkeysHelp(true)}
               className="p-2 bg-white text-[#64748B] hover:text-[#172B4D] hover:bg-[#F8FAFC] rounded-lg border border-[#E2E8F0] transition-colors dark:bg-slate-800 dark:text-slate-400 dark:hover:text-slate-200 dark:border-slate-700"
               title="Keyboard Shortcuts Guide"
@@ -518,6 +542,11 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
               >
                 <Clock size={16} />
                 <span>{formatTime(timeLeft)}</span>
+                {Number(examConfig.extraTimeMinutes) > 0 && (
+                  <span className="ml-1 px-1.5 py-0.5 rounded bg-[#159A9C]/15 text-[#159A9C] text-[10px] font-sans font-semibold">
+                    +{examConfig.extraTimeMinutes}m
+                  </span>
+                )}
               </div>
             )}
 
@@ -651,7 +680,11 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       {/* Main Examination Body */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
         {/* Left Column: Question Area */}
-        <div className="lg:col-span-3 min-w-0 flex flex-col justify-between bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 sm:p-8 shadow-sm">
+        <div
+          className={`lg:col-span-3 min-w-0 flex flex-col justify-between bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 sm:p-8 shadow-sm ${
+            fontScale === 'xlarge' ? 'text-[18px] leading-relaxed' : fontScale === 'large' ? 'text-[16px] leading-relaxed' : ''
+          }`}
+        >
           {currentQuestion ? (
             <Question
               question={currentQuestion}

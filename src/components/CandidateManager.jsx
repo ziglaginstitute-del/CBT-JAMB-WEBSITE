@@ -895,6 +895,30 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                                 </button>
                               )}
 
+                              {/* Approved Extra-Time Accommodation */}
+                              <select
+                                value={cand.extraTimeMinutes || 0}
+                                onChange={(e) => {
+                                  const mins = Number(e.target.value) || 0;
+                                  updateCandidate(cand.id, { extraTimeMinutes: mins });
+                                  reloadData();
+                                  showToast(
+                                    mins > 0
+                                      ? `Granted +${mins} mins extra-time accommodation to ${cand.fullName}.`
+                                      : `Removed extra-time accommodation for ${cand.fullName}.`
+                                  );
+                                }}
+                                aria-label={`Extra time accommodation for ${cand.fullName}`}
+                                title="Approved Extra-Time Accommodation"
+                                className="px-1.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-mono text-slate-200 focus:outline-none focus:border-sky-500"
+                              >
+                                <option value={0}>+0m</option>
+                                <option value={15}>+15m</option>
+                                <option value={30}>+30m</option>
+                                <option value={45}>+45m</option>
+                                <option value={60}>+60m</option>
+                              </select>
+
                               {/* View Docket / Slip */}
                               <button
                                 onClick={() => setSelectedCandidateSlip(cand)}
