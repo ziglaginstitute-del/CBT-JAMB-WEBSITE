@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { getWassceGrade } from '../data/questions';
 import { getAllSubjects, getStudentScheduledRank, getQuestionBank } from '../utils/storage';
+import { computeResultVerificationRef } from '../utils/verification';
 import { analyzeSingleAttemptInsights } from '../utils/learningIntelligence';
 import LearningInsightsPanel from './LearningInsightsPanel';
 import MathText from './MathText';
@@ -177,7 +178,18 @@ export default function ResultAnalytics({
               {candidateName}
             </h1>
             <p className="text-sm text-slate-400 font-mono mt-0.5">
-              Reg. No: <span className="text-sky-400">{candidateReg}</span> • {examType} Standard Mock
+              Username: <span className="text-sky-400">{candidateReg}</span> • {examType}
+              {!examConfig?.isLiePractice && (
+                <>
+                  {' '}• Ref:{' '}
+                  <span className="text-emerald-300 font-semibold">
+                    {computeResultVerificationRef(
+                      { username: candidateReg, id: examConfig?.candidateId },
+                      { id: examConfig?.attemptId, totalScore: totalScaledJambScore }
+                    )}
+                  </span>
+                </>
+              )}
             </p>
 
             <div className="mt-4">

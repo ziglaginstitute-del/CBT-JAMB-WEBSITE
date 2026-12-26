@@ -1482,13 +1482,23 @@ export const recordCandidateSubmission = (candidateId, resultData) => {
       return candidate;
     }
 
+    const submittedAt = resultData.submittedAt || new Date().toISOString();
+    const refSeed = `${candidate.username || candidate.id}::${attemptId}::${resultData.totalScore ?? ''}`;
+    let refHash = 2166136261;
+    for (let i = 0; i < refSeed.length; i++) {
+      refHash ^= refSeed.charCodeAt(i);
+      refHash = Math.imul(refHash, 16777619);
+    }
+    const verificationRef = `PCBT-${(refHash >>> 0).toString(36).toUpperCase().padStart(7, '0').slice(0, 7)}`;
+
     const finalResultData = {
       id: attemptId,
+      verificationRef,
       ...resultData,
       isScheduled,
       scheduledExamId: resultData.scheduledExamId || null,
       scheduledExamTitle: resultData.scheduledExamTitle || null,
-      submittedAt: resultData.submittedAt || new Date().toISOString(),
+      submittedAt,
       submissionType: resultData.submissionType || 'manual',
       email: candidate.email || '',
       resultsReleased: isReleased,

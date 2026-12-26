@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Users, BookOpen, BarChart3, Layers, Calendar, Building2,
+  Users, BookOpen, BarChart3, Layers, Calendar, Building2, QrCode,
   PanelLeftClose, PanelLeftOpen, Menu, X, Lock, ShieldCheck
 } from 'lucide-react';
 
@@ -11,6 +11,7 @@ const ADMIN_MODULES = [
   { id: 'question-bank', label: 'Question Bank', icon: Layers, description: 'Questions, LaTeX & imports' },
   { id: 'scheduled-exams', label: 'Mocks Scheduler', icon: Calendar, description: 'Batches, windows & PINs' },
   { id: 'exam-centres', label: 'Exam Centres', icon: Building2, description: 'Centres, seats & attendance' },
+  { id: 'verification', label: 'Verification', icon: QrCode, description: 'Result refs & authenticity' },
   { id: 'audit-integrity', label: 'Audit & Security', icon: ShieldCheck, description: 'Events, timestamps & logs' },
 ];
 
