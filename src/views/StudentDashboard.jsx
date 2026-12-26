@@ -179,7 +179,8 @@ export default function StudentDashboard({
     let totalSampled = 0;
 
     selectedSubjects.forEach(subId => {
-      const rawPool = bank[subId] || [];
+      // Exclude Scheduled-Mock-Only questions from General Practice / Self-Service mode
+      const rawPool = (bank[subId] || []).filter(q => !q.mockOnly);
       let pool = [...rawPool];
 
       if (selectedExamType === 'WASSCE') {
@@ -975,7 +976,7 @@ export default function StudentDashboard({
                   <div className="space-y-3">
                     {selectedSubjects.map(subId => {
                       const sub = allSubjects.find(s => s.id === subId);
-                      const topics = getAvailableTopicsForSubject(subId);
+                      const topics = getAvailableTopicsForSubject(subId, { excludeMockOnly: true });
                       const currentSelected = selectedTopics[subId] || [];
 
                       return (

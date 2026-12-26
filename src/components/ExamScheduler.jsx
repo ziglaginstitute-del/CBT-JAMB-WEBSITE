@@ -9,6 +9,7 @@ import MathText from './MathText';
 import { 
   getScheduledExams, addScheduledExam, updateScheduledExam,
   deleteScheduledExam, getQuestionBank, resolveLiveScheduledExamQuestions,
+  releaseExamMockQuestionsToGeneralBank, autoReleaseExpiredMockQuestions,
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { SUBJECTS } from '../data/questions';
@@ -40,6 +41,8 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [pickerSubject, setPickerSubject] = useState('english');
   const [pickerSearch, setPickerSearch] = useState('');
   const [pickerTopicFilter, setPickerTopicFilter] = useState('all');
+  const [pickerVisibilityFilter, setPickerVisibilityFilter] = useState('all'); // 'all' | 'mockOnly' | 'general'
+  const [autoReleaseQuestionsAfterEnd, setAutoReleaseQuestionsAfterEnd] = useState(false);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -49,9 +52,11 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   }, []);
 
   const loadExams = () => {
+    autoReleaseExpiredMockQuestions();
     setExams(getScheduledExams());
     setAllSubjects(getAllSubjects());
     syncFromSupabase().then(() => {
+      autoReleaseExpiredMockQuestions();
       setExams(getScheduledExams());
       setAllSubjects(getAllSubjects());
     }).catch(() => {});
@@ -94,6 +99,8 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerSubject('english');
     setPickerSearch('');
     setPickerTopicFilter('all');
+    setPickerVisibilityFilter('all');
+    setAutoReleaseQuestionsAfterEnd(false);
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -120,8 +127,27 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerSubject(subs[0] || 'english');
     setPickerSearch('');
     setPickerTopicFilter('all');
+    setPickerVisibilityFilter('all');
+    setAutoReleaseQuestionsAfterEnd(Boolean(exam.autoReleaseQuestionsAfterEnd));
     setFormError('');
     setIsCreatorOpen(true);
+  };
+
+  const handleReleaseExamQuestions = (exam) => {
+    const resolved = resolveLiveScheduledExamQuestions(exam);
+    const mockCount = Object.values(resolved).reduce(
+      (sum, list) => sum + (list || []).filter(q => q?.mockOnly).length,
+      0
+    );
+    if (mockCount === 0) {
+      showToast('All questions in this mock are already in the General Question Bank.');
+      return;
+    }
+    if (window.confirm(`Push ${mockCount} Mock-Only question(s) from "${exam.title}" into the General Question Bank so students can practice them?`)) {
+      const released = releaseExamMockQuestionsToGeneralBank(exam);
+      loadExams();
+      showToast(`Released ${released} question(s) into the General Question Bank!`);
+    }
   };
 
   const handleSyncExamQuestions = (exam) => {
@@ -274,6 +300,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       questionCounts: subjectQuestionCounts,
       selectedTopics,
       selectionStrategy: questionSelectionMode,
+      autoReleaseQuestionsAfterEnd,
       questionsBySubject
     };
 
@@ -603,6 +630,26 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                       <RefreshCw size={13} />
                       <span>Sync Latest Qs</span>
                     </button>
+
+                    {(() => {
+                      const resolvedQs = resolveLiveScheduledExamQuestions(exam);
+                      const mockOnlyCount = Object.values(resolvedQs).reduce(
+                        (sum, list) => sum + (list || []).filter(q => q?.mockOnly).length,
+                        0
+                      );
+                      if (mockOnlyCount === 0) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleReleaseExamQuestions(exam)}
+                          className="flex items-center gap-1.5 px-3 py-2 bg-indigo-600/20 hover:bg-indigo-600/35 text-indigo-300 rounded-xl font-semibold border border-indigo-500/40 transition"
+                          title="Push Mock-Only questions from this exam into the General Question Bank"
+                        >
+                          <Unlock size={13} />
+                          <span>Release Mock Qs ({mockOnlyCount})</span>
+                        </button>
+                      );
+                    })()}
 
                     <button
                       type="button"
@@ -1168,6 +1215,24 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                     <div className="text-[11px] text-slate-400 mt-0.5">Load full repository without limit</div>
                   </button>
                 </div>
+
+                {/* Auto-release mock-only questions after closing */}
+                <label className="mt-3 flex items-start gap-2.5 p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={autoReleaseQuestionsAfterEnd}
+                    onChange={(e) => setAutoReleaseQuestionsAfterEnd(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded border-indigo-500/50 text-indigo-500 focus:ring-indigo-500 bg-slate-900"
+                  />
+                  <div>
+                    <span className="text-xs font-bold text-indigo-300 block">
+                      Auto-release Mock-Only questions to General Bank after closing time
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Once this scheduled mock closes, any secluded Mock-Only questions used in it will automatically join the General Question Bank for student practice.
+                    </span>
+                  </div>
+                </label>
               </div>
 
               {/* Specific Topics Selector (When Topic Filter is Active) */}
@@ -1236,11 +1301,14 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                 const availableTopics = getAvailableTopicsForSubject(activeSub);
                 const visiblePool = subjectPool.filter(q => {
                   const matchesTopic = pickerTopicFilter === 'all' || (q.topic && q.topic.trim() === pickerTopicFilter);
+                  const matchesVisibility =
+                    pickerVisibilityFilter === 'all' ||
+                    (pickerVisibilityFilter === 'mockOnly' ? Boolean(q.mockOnly) : !q.mockOnly);
                   const searchLower = pickerSearch.trim().toLowerCase();
                   const matchesSearch = !searchLower ||
                     (q.question || '').toLowerCase().includes(searchLower) ||
                     (q.topic || '').toLowerCase().includes(searchLower);
-                  return matchesTopic && matchesSearch;
+                  return matchesTopic && matchesVisibility && matchesSearch;
                 });
                 const currentPickedIds = selectedQuestionIds[activeSub] || [];
                 const totalPickedAcrossAll = selectedSubjects.reduce(
@@ -1319,6 +1387,16 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                         </select>
                       )}
 
+                      <select
+                        value={pickerVisibilityFilter}
+                        onChange={(e) => setPickerVisibilityFilter(e.target.value)}
+                        className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      >
+                        <option value="all">All Questions</option>
+                        <option value="mockOnly">Mock Only</option>
+                        <option value="general">General Bank</option>
+                      </select>
+
                       <button
                         type="button"
                         onClick={() => selectAllVisibleQuestionsForSubject(activeSub, visiblePool)}
@@ -1369,6 +1447,11 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                                   {q.topic && (
                                     <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300">
                                       {q.topic}
+                                    </span>
+                                  )}
+                                  {q.mockOnly && (
+                                    <span className="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">
+                                      Mock Only
                                     </span>
                                   )}
                                 </div>

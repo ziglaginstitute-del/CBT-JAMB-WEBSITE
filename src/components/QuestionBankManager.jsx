@@ -8,7 +8,7 @@ import {
 import { DIFFICULTIES } from '../data/questions';
 import { 
   getQuestionBank, addQuestion, updateQuestion, 
-  deleteQuestion, bulkDeleteQuestions, saveQuestionBank, syncFromSupabase,
+  deleteQuestion, bulkDeleteQuestions, bulkSetQuestionsMockOnly, saveQuestionBank, syncFromSupabase,
   exportQuestionBankUSB, importQuestionBankUSB, toggleExamKioskMode, isElectronApp,
   getAllSubjects 
 } from '../utils/storage';
@@ -26,6 +26,7 @@ export default function QuestionBankManager() {
   const [selectedDiffFilter, setSelectedDiffFilter] = useState('All');
   const [selectedStandardFilter, setSelectedStandardFilter] = useState('All'); // 'All' | 'UTME' | 'WASSCE'
   const [selectedFormatFilter, setSelectedFormatFilter] = useState('All'); // 'All' | 'objective' | 'theory'
+  const [selectedVisibilityFilter, setSelectedVisibilityFilter] = useState('All'); // 'All' | 'general' | 'mockOnly'
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
   const [isImporterOpen, setIsImporterOpen] = useState(false);
@@ -103,6 +104,7 @@ export default function QuestionBankManager() {
   const [formQuestionFormat, setFormQuestionFormat] = useState('objective'); // 'objective' | 'theory'
   const [formMarks, setFormMarks] = useState(10);
   const [formDiagramUrl, setFormDiagramUrl] = useState('');
+  const [formMockOnly, setFormMockOnly] = useState(false);
   const [formError, setFormError] = useState('');
 
   // Load question bank on mount
@@ -143,6 +145,7 @@ export default function QuestionBankManager() {
     setFormQuestionFormat('objective');
     setFormMarks(10);
     setFormDiagramUrl('');
+    setFormMockOnly(selectedVisibilityFilter === 'mockOnly');
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -166,6 +169,7 @@ export default function QuestionBankManager() {
     setFormQuestionFormat(q.questionFormat || 'objective');
     setFormMarks(q.marks || 10);
     setFormDiagramUrl(q.diagramUrl || q.imageUrl || '');
+    setFormMockOnly(Boolean(q.mockOnly));
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -199,6 +203,7 @@ export default function QuestionBankManager() {
       difficulty: formDifficulty,
       examStandard: formExamStandard,
       questionFormat: formQuestionFormat,
+      mockOnly: formMockOnly,
       marks: formQuestionFormat === 'theory' ? (Number(formMarks) || 10) : 1,
       topic: formTopic.trim(),
       passage: formPassage.trim(),
@@ -264,6 +269,29 @@ export default function QuestionBankManager() {
     }
   };
 
+  const handleBulkSetMockOnly = (mockOnly) => {
+    if (selectedQuestionIds.length === 0) return;
+    const count = bulkSetQuestionsMockOnly(selectedQuestionIds, mockOnly);
+    setSelectedQuestionIds([]);
+    reloadBank();
+    showToast(
+      mockOnly
+        ? `Moved ${count} question(s) to Scheduled Mock Only (hidden from General Practice).`
+        : `Pushed ${count} question(s) to the General Question Bank.`
+    );
+  };
+
+  const handleToggleSingleMockOnly = (q) => {
+    const nextMockOnly = !q.mockOnly;
+    bulkSetQuestionsMockOnly([q.id], nextMockOnly);
+    reloadBank();
+    showToast(
+      nextMockOnly
+        ? 'Question secluded for Scheduled Mocks only.'
+        : 'Question pushed to General Question Bank.'
+    );
+  };
+
   // Flatten and filter questions
   const allQuestions = useMemo(() => {
     const list = [];
@@ -284,14 +312,17 @@ export default function QuestionBankManager() {
       const matchStandard = selectedStandardFilter === 'All' || qStd === selectedStandardFilter || qStd === 'ALL';
       const qFmt = q.questionFormat || 'objective';
       const matchFormat = selectedFormatFilter === 'All' || qFmt === selectedFormatFilter;
+      const matchVisibility =
+        selectedVisibilityFilter === 'All' ||
+        (selectedVisibilityFilter === 'mockOnly' ? Boolean(q.mockOnly) : !q.mockOnly);
       const matchQuery = !searchQuery.trim() || 
         q.question.toLowerCase().includes(searchQuery.toLowerCase()) ||
         q.explanation?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         q.topic?.toLowerCase().includes(searchQuery.toLowerCase());
 
-      return matchSubject && matchDiff && matchStandard && matchFormat && matchQuery;
+      return matchSubject && matchDiff && matchStandard && matchFormat && matchVisibility && matchQuery;
     });
-  }, [allQuestions, selectedSubjectFilter, selectedDiffFilter, selectedStandardFilter, selectedFormatFilter, searchQuery]);
+  }, [allQuestions, selectedSubjectFilter, selectedDiffFilter, selectedStandardFilter, selectedFormatFilter, selectedVisibilityFilter, searchQuery]);
 
   // Statistics
   const totalQuestions = allQuestions.length;
@@ -546,6 +577,28 @@ export default function QuestionBankManager() {
               </button>
             ))}
           </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400 font-medium">Bank Scope:</span>
+            {[
+              { id: 'All', label: 'All' },
+              { id: 'general', label: 'General Practice' },
+              { id: 'mockOnly', label: `Mock Only (${allQuestions.filter(q => q.mockOnly).length})` }
+            ].map(vis => (
+              <button
+                key={vis.id}
+                type="button"
+                onClick={() => setSelectedVisibilityFilter(vis.id)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition ${
+                  selectedVisibilityFilter === vis.id
+                    ? 'bg-indigo-600 text-white'
+                    : 'bg-slate-800 text-slate-400 hover:text-white'
+                }`}
+              >
+                {vis.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Subject Pills */}
@@ -620,6 +673,24 @@ export default function QuestionBankManager() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => handleBulkSetMockOnly(false)}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold flex items-center gap-1.5 transition"
+                  title="Make selected questions available in General Practice"
+                >
+                  <Unlock size={14} />
+                  <span>Push to General Bank</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkSetMockOnly(true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold flex items-center gap-1.5 transition"
+                  title="Hide selected questions from General Practice (Scheduled Mocks only)"
+                >
+                  <Lock size={14} />
+                  <span>Mark Mock Only</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handleBulkDelete}
                   className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold flex items-center gap-1.5 shadow-md shadow-rose-600/30 transition"
                 >
@@ -687,6 +758,17 @@ export default function QuestionBankManager() {
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40">
                         Theory ({q.marks || 10} Marks)
                       </span>
+                    )}
+                    {q.mockOnly && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSingleMockOnly(q)}
+                        className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 hover:bg-emerald-500/20 hover:text-emerald-300 hover:border-emerald-500/40 transition flex items-center gap-1"
+                        title="Hidden from General Practice. Click to push to General Bank."
+                      >
+                        <Lock size={10} />
+                        <span>Mock Only • Click to Release</span>
+                      </button>
                     )}
                     <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                       q.difficulty === 'Beginner'
@@ -860,6 +942,24 @@ export default function QuestionBankManager() {
                   </div>
                 )}
               </div>
+
+              {/* Scheduled Mock Only Toggle */}
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={formMockOnly}
+                  onChange={(e) => setFormMockOnly(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded border-amber-500/50 text-amber-500 focus:ring-amber-500 bg-slate-900"
+                />
+                <div>
+                  <span className="text-xs font-bold text-amber-300 block">
+                    Scheduled Mock Only (Hide from General Practice)
+                  </span>
+                  <span className="text-[11px] text-slate-400">
+                    Keep this question secluded for scheduled mocks only. Students will not see it in general practice mode.
+                  </span>
+                </div>
+              </label>
 
               {/* Optional Question Diagram Upload */}
               <div className="p-3.5 rounded-xl bg-slate-950/60 border border-slate-800 space-y-2.5">

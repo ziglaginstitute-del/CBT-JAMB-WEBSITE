@@ -68,6 +68,7 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
   const [defaultDifficulty, setDefaultDifficulty] = useState('Intermediate');
   const [targetStandard, setTargetStandard] = useState('UTME'); // 'UTME' | 'WASSCE' | 'ALL'
   const [targetFormat, setTargetFormat] = useState('objective'); // 'objective' | 'theory'
+  const [targetMockOnly, setTargetMockOnly] = useState(false);
   const [parsedQuestions, setParsedQuestions] = useState([]);
   const [selectedQuestions, setSelectedQuestions] = useState({});
   const [editingIndex, setEditingIndex] = useState(null);
@@ -171,7 +172,8 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
         const tagged = result.questions.map(q => ({
           ...q,
           examStandard: q.examStandard || targetStandard,
-          questionFormat: q.questionFormat || targetFormat
+          questionFormat: q.questionFormat || targetFormat,
+          mockOnly: targetMockOnly
         }));
         setParsedQuestions(tagged);
         initSelection(tagged);
@@ -396,6 +398,7 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
           difficulty: defaultDifficulty,
           examStandard: targetStandard,
           questionFormat: targetFormat,
+          mockOnly: targetMockOnly,
           marks: targetFormat === 'theory' ? 10 : 1,
           topic: topic,
           passage: currentPassage,
@@ -469,7 +472,9 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
   };
 
   const handleCommitImport = () => {
-    const toImport = parsedQuestions.filter((_, idx) => !!selectedQuestions[idx]);
+    const toImport = parsedQuestions
+      .filter((_, idx) => !!selectedQuestions[idx])
+      .map(q => ({ ...q, mockOnly: q.mockOnly !== undefined ? q.mockOnly : targetMockOnly }));
     if (toImport.length === 0) {
       setErrorMsg('Please select at least one question to import.');
       return;
@@ -650,6 +655,42 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
               <option value="theory">Theory / Essay (WASSCE)</option>
             </select>
           </div>
+        </div>
+
+        {/* Scheduled Mock Only Toggle */}
+        <div className="mt-4 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <label className="flex items-start sm:items-center gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={targetMockOnly}
+              onChange={(e) => setTargetMockOnly(e.target.checked)}
+              className="mt-0.5 sm:mt-0 w-4 h-4 rounded border-amber-500/50 text-amber-500 focus:ring-amber-500 bg-slate-900"
+            />
+            <div>
+              <span className="text-xs font-bold text-amber-300 block">
+                Scheduled Mock Only (Hide from General Practice)
+              </span>
+              <span className="text-[11px] text-slate-400">
+                Students will not see these questions or their topics in practice mode. You can push them to the general bank after the mock ends.
+              </span>
+            </div>
+          </label>
+          {parsedQuestions.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setParsedQuestions(prev => prev.map(q => ({ ...q, mockOnly: targetMockOnly })));
+                setSuccessMsg(
+                  targetMockOnly
+                    ? `Marked all ${parsedQuestions.length} parsed questions as Scheduled Mock Only.`
+                    : `Marked all ${parsedQuestions.length} parsed questions for General Practice.`
+                );
+              }}
+              className="text-[11px] text-amber-300 hover:underline font-semibold shrink-0"
+            >
+              Apply to all ({parsedQuestions.length})
+            </button>
+          )}
         </div>
 
         {/* Tab Buttons */}

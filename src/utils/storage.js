@@ -682,6 +682,66 @@ export const bulkDeleteQuestions = (ids) => {
   return deletedCount;
 };
 
+export const bulkSetQuestionsMockOnly = (ids, mockOnly) => {
+  if (!Array.isArray(ids) || ids.length === 0) return 0;
+  const idSet = new Set(ids);
+  const bank = getQuestionBank();
+  let updatedCount = 0;
+  const updatedQuestions = [];
+
+  for (const sub of Object.keys(bank)) {
+    bank[sub] = (bank[sub] || []).map(q => {
+      if (idSet.has(q.id) && Boolean(q.mockOnly) !== Boolean(mockOnly)) {
+        updatedCount++;
+        const nextQ = { ...q, mockOnly: Boolean(mockOnly) };
+        updatedQuestions.push(nextQ);
+        return nextQ;
+      }
+      return q;
+    });
+  }
+
+  if (updatedCount > 0) {
+    saveQuestionBank(bank);
+    updatedQuestions.forEach(q => {
+      modifyQuestion(q.id, { mockOnly: q.mockOnly }).catch(e =>
+        console.warn('Supabase mockOnly update error', e)
+      );
+    });
+  }
+  return updatedCount;
+};
+
+export const releaseExamMockQuestionsToGeneralBank = (exam) => {
+  if (!exam) return 0;
+  const resolved = resolveLiveScheduledExamQuestions(exam);
+  const mockOnlyIds = [];
+  Object.values(resolved).forEach(list => {
+    (list || []).forEach(q => {
+      if (q && q.id && q.mockOnly) {
+        mockOnlyIds.push(q.id);
+      }
+    });
+  });
+  if (mockOnlyIds.length === 0) return 0;
+  return bulkSetQuestionsMockOnly(mockOnlyIds, false);
+};
+
+export const autoReleaseExpiredMockQuestions = () => {
+  const exams = getScheduledExams();
+  const now = Date.now();
+  let totalReleased = 0;
+  exams.forEach(exam => {
+    if (exam.autoReleaseQuestionsAfterEnd && exam.endsAt) {
+      const endMs = new Date(exam.endsAt).getTime();
+      if (!Number.isNaN(endMs) && now > endMs) {
+        totalReleased += releaseExamMockQuestionsToGeneralBank(exam);
+      }
+    }
+  });
+  return totalReleased;
+};
+
 export const bulkAddQuestions = (newQuestions) => {
   const bank = getQuestionBank();
   let count = 0;
@@ -1170,11 +1230,12 @@ export const resetCandidateExam = (candidateId) => {
   return false;
 };
 
-export const getAvailableTopicsForSubject = (subId) => {
+export const getAvailableTopicsForSubject = (subId, { excludeMockOnly = false } = {}) => {
   const bank = getQuestionBank();
   const list = bank[subId] || [];
   const topicMap = new Map();
   list.forEach(q => {
+    if (excludeMockOnly && q.mockOnly) return;
     if (q.topic && q.topic.trim()) {
       const t = q.topic.trim();
       topicMap.set(t, (topicMap.get(t) || 0) + 1);
