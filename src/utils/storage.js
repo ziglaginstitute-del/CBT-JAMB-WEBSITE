@@ -403,14 +403,48 @@ export const flushPendingCandidateSyncs = async () => {
   return true;
 };
 
+const CACHE_SCOPE_KEY = 'prepcbt_cache_scope';
+
+export const getActiveInstitutionScope = () => {
+  try {
+    const raw = localStorage.getItem('prepcbt_active_institution');
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.institutionId || 'global';
+  } catch {
+    return 'global';
+  }
+};
+
+export const resetTenantLocalCache = (newScope) => {
+  try {
+    const prevScope = localStorage.getItem(CACHE_SCOPE_KEY);
+    if (prevScope === newScope) return false;
+    localStorage.setItem(CACHE_SCOPE_KEY, newScope);
+    localStorage.setItem(CANDIDATES_KEY, JSON.stringify([]));
+    localStorage.setItem(SCHEDULED_EXAMS_KEY, JSON.stringify([]));
+    localStorage.setItem(QUESTION_BANK_KEY, JSON.stringify({}));
+    localStorage.removeItem('prepcbt_exam_centres');
+    localStorage.removeItem('prepcbt_exam_audit_logs');
+    localStorage.removeItem('prepcbt_admin_audit_logs');
+    localStorage.removeItem('prepcbt_verification_history');
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const syncFromSupabase = async () => {
   try {
+    const activeScope = getActiveInstitutionScope();
+    const isScopedInstitution = activeScope !== 'global';
+    resetTenantLocalCache(activeScope);
+
     // 0. Flush any pending offline/failed candidate submissions before pulling remote state
     await flushPendingCandidateSyncs();
 
     // 1. Sync Candidates safely by merging (preserve full multi-attempt examHistory)
     const remoteCandidates = await fetchCandidates();
-    if (remoteCandidates && remoteCandidates.length > 0) {
+    if (Array.isArray(remoteCandidates)) {
       const localCandidates = getCandidates();
       const localMap = new Map(localCandidates.map(c => [c.id, c]));
       const candidateMap = new Map();
@@ -465,9 +499,9 @@ export const syncFromSupabase = async () => {
         }
       });
 
-      // Keep any local candidate that isn't on remote yet
+      // Keep any local candidate that isn't on remote yet ONLY when in global mode or matching this institution
       localCandidates.forEach(c => {
-        if (!candidateMap.has(c.id)) {
+        if (!candidateMap.has(c.id) && (!isScopedInstitution || c.institutionId === activeScope)) {
           candidateMap.set(c.id, c);
         }
       });
@@ -522,15 +556,17 @@ export const syncFromSupabase = async () => {
 
     // 3. Sync Scheduled Exams safely by merging
     const remoteExams = await fetchScheduledExams();
-    if (remoteExams && remoteExams.length > 0) {
+    if (Array.isArray(remoteExams)) {
       const localExams = getScheduledExams();
       const examMap = new Map();
       remoteExams.forEach(e => examMap.set(e.id, e));
-      localExams.forEach(e => {
-        if (!examMap.has(e.id)) {
-          examMap.set(e.id, e);
-        }
-      });
+      if (!isScopedInstitution) {
+        localExams.forEach(e => {
+          if (!examMap.has(e.id)) {
+            examMap.set(e.id, e);
+          }
+        });
+      }
       saveScheduledExams(Array.from(examMap.values()));
     }
   } catch (err) {

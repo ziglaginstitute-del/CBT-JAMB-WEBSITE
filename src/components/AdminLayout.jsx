@@ -8,6 +8,7 @@ import {
   getActiveInstitution,
   setActiveInstitution
 } from '../services/tenantService';
+import { resetTenantLocalCache, syncFromSupabase } from '../utils/storage';
 
 const ADMIN_MODULES = [
   { id: 'candidates', label: 'Candidates', icon: Users, description: 'Roster, registration & credentials' },
@@ -38,6 +39,8 @@ export default function AdminLayout({
       if (list.length > 0 && (!activeInst || !list.some((m) => m.institutionId === activeInst.institutionId))) {
         setActiveInst(list[0]);
         setActiveInstitution(list[0]);
+        resetTenantLocalCache(list[0].institutionId);
+        syncFromSupabase();
       }
     }).catch(() => {});
   }, []);
@@ -182,6 +185,7 @@ export default function AdminLayout({
                   const found = memberships.find((m) => m.institutionId === e.target.value) || null;
                   setActiveInst(found);
                   setActiveInstitution(found);
+                  resetTenantLocalCache(found?.institutionId || 'global');
                   window.location.reload();
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-white font-semibold"
