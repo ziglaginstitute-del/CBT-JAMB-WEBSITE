@@ -21,6 +21,7 @@ const CandidateResultsTable = lazy(() => import('./components/CandidateResultsTa
 const QuestionBankManager = lazy(() => import('./components/QuestionBankManager'));
 const ExamScheduler = lazy(() => import('./components/ExamScheduler'));
 const SubjectManager = lazy(() => import('./components/SubjectManager'));
+const AuditIntegrityPanel = lazy(() => import('./components/AuditIntegrityPanel'));
 import { 
   recordExamSubmission, recordCandidateSubmission, syncCandidateToCloud, flushPendingCandidateSyncs,
   updateCandidate, addCandidate, findCandidateByCredentials, generateCandidatePasscode,
@@ -31,6 +32,7 @@ import {
 import { createExamHistoryRecord, fetchExamHistory } from './services/supabaseService';
 import { getStoredTheme, applyTheme } from './utils/theme';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
+import { logAdminAction } from './utils/auditLog';
 import { Lock, ShieldCheck } from 'lucide-react';
 
 // Views that strictly require Master Administrator authentication
@@ -42,6 +44,7 @@ const ADMIN_PROTECTED_VIEWS = [
   'scheduled-exams',
   'scheduler',
   'subjects',
+  'audit-integrity',
   'admin-dashboard',
   'admin-portal'
 ];
@@ -184,6 +187,7 @@ export default function App() {
   };
 
   const handleLockAdminSession = () => {
+    logAdminAction({ action: 'admin_logout', target: 'Admin Console', details: 'Administrator locked session' });
     setIsAdminAuthenticated(false);
     try {
       sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
@@ -323,6 +327,7 @@ export default function App() {
         timeSpentSeconds,
         submittedAt: new Date().toISOString(),
         submissionType: completedData.submissionType || 'manual',
+        auditSummary: completedData.auditSummary || null,
         subjectScores,
         answers,
         examQuestionsBySubject,
@@ -512,7 +517,7 @@ export default function App() {
                 />
               )}
 
-              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams'].includes(currentView) && (
+              {['candidates', 'candidate-results', 'question-bank', 'subjects', 'scheduled-exams', 'audit-integrity'].includes(currentView) && (
                 <AdminLayout
                   activeView={currentView}
                   onNavigate={handleNavigate}
@@ -540,6 +545,10 @@ export default function App() {
                     <ExamScheduler
                       onDirectLaunchExam={handleDirectLaunchScheduledExam}
                     />
+                  )}
+
+                  {currentView === 'audit-integrity' && (
+                    <AuditIntegrityPanel />
                   )}
                 </AdminLayout>
               )}

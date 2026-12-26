@@ -8,6 +8,7 @@ import { getQuestionBank } from '../utils/storage';
 import JambCalculator from './JambCalculator';
 import MathText from './MathText';
 import Question from './Question';
+import { logExamEvent, summarizeAttemptAudit } from '../utils/auditLog';
 
 export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) {
   const { examType, candidateName, candidateReg, subjects, durationMinutes } = examConfig;
@@ -89,16 +90,70 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const [isMobilePaletteOpen, setIsMobilePaletteOpen] = useState(false);
   const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
 
+  const attemptId = examConfig.attemptId || draftKey;
+  const examTitle = examConfig.scheduledExamTitle || examType || 'JAMB UTME';
+
   useEffect(() => {
-    const goOffline = () => setIsOffline(true);
-    const goOnline = () => setIsOffline(false);
+    logExamEvent({
+      attemptId,
+      candidateId: examConfig.candidateId || '',
+      candidateName,
+      username: candidateReg,
+      examTitle,
+      eventType: savedDraft ? 'session_restored' : 'exam_started',
+      details: savedDraft ? 'Recovered draft after browser refresh/reload' : `${subjects.length} subject(s)`
+    });
+  }, []);
+
+  useEffect(() => {
+    const goOffline = () => {
+      setIsOffline(true);
+      if (!isSubmittedRef.current) {
+        logExamEvent({
+          attemptId,
+          candidateId: examConfig.candidateId || '',
+          candidateName,
+          username: candidateReg,
+          examTitle,
+          eventType: 'network_offline',
+          details: 'Connection lost; answers saved locally'
+        });
+      }
+    };
+    const goOnline = () => {
+      setIsOffline(false);
+      if (!isSubmittedRef.current) {
+        logExamEvent({
+          attemptId,
+          candidateId: examConfig.candidateId || '',
+          candidateName,
+          username: candidateReg,
+          examTitle,
+          eventType: 'network_reconnected',
+          details: 'Network connection restored'
+        });
+      }
+    };
+    const onVisChange = () => {
+      if (isSubmittedRef.current) return;
+      logExamEvent({
+        attemptId,
+        candidateId: examConfig.candidateId || '',
+        candidateName,
+        username: candidateReg,
+        examTitle,
+        eventType: document.visibilityState === 'hidden' ? 'tab_hidden' : 'tab_returned'
+      });
+    };
     window.addEventListener('offline', goOffline);
     window.addEventListener('online', goOnline);
+    document.addEventListener('visibilitychange', onVisChange);
     return () => {
       window.removeEventListener('offline', goOffline);
       window.removeEventListener('online', goOnline);
+      document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, []);
+  }, [attemptId, examConfig.candidateId, candidateName, candidateReg, examTitle]);
 
   // Compile list of questions for each subject in this exam with anti-malpractice shuffling
   const examQuestionsBySubject = useMemo(() => {
@@ -156,12 +211,24 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     setShowSubmitConfirm(false);
 
     try {
+      logExamEvent({
+        attemptId,
+        candidateId: examConfig.candidateId || '',
+        candidateName,
+        username: candidateReg,
+        examTitle,
+        eventType: submissionType === 'auto' ? 'exam_auto_submitted' : 'exam_submitted',
+        details: `Answered ${Object.keys(answers).length} question(s)`
+      });
+      const auditSummary = summarizeAttemptAudit(attemptId);
+
       await onFinishExam({
         examConfig,
         answers,
         flagged,
         examQuestionsBySubject,
         submissionType,
+        auditSummary,
         timeSpentSeconds: isUntimed ? elapsedSeconds : Math.max(0, (durationMinutes || 60) * 60 - timeLeft)
       });
 

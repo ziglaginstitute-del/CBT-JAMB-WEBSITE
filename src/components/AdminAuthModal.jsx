@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ShieldCheck, ShieldAlert, Lock, Eye, EyeOff, X, KeyRound, AlertCircle, Sparkles } from 'lucide-react';
 import { verifyAdminPassword, ADMIN_SESSION_STORAGE_KEY } from '../data/defaultSettings';
+import { logAdminAction } from '../utils/auditLog';
 
 export default function AdminAuthModal({ isOpen, onClose, onSuccess }) {
   const [passcode, setPasscode] = useState('');
@@ -35,6 +36,7 @@ export default function AdminAuthModal({ isOpen, onClose, onSuccess }) {
 
     const isValid = verifyAdminPassword(passcode);
     if (isValid) {
+      logAdminAction({ action: 'admin_login', target: 'Admin Console', details: 'Master administrator authenticated' });
       // Store in session storage
       try {
         sessionStorage.setItem(ADMIN_SESSION_STORAGE_KEY, 'true');

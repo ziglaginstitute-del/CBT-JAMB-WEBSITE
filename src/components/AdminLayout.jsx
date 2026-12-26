@@ -10,6 +10,7 @@ const ADMIN_MODULES = [
   { id: 'candidate-results', label: 'Gradebook', icon: BarChart3, description: 'Scores, rankings & release' },
   { id: 'question-bank', label: 'Question Bank', icon: Layers, description: 'Questions, LaTeX & imports' },
   { id: 'scheduled-exams', label: 'Mocks Scheduler', icon: Calendar, description: 'Batches, windows & PINs' },
+  { id: 'audit-integrity', label: 'Audit & Security', icon: ShieldCheck, description: 'Events, timestamps & logs' },
 ];
 
 export default function AdminLayout({

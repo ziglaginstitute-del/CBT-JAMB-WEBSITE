@@ -12,6 +12,7 @@ import {
   releaseExamMockQuestionsToGeneralBank, autoReleaseExpiredMockQuestions,
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
+import { logAdminAction } from '../utils/auditLog';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
 
@@ -145,6 +146,11 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     }
     if (window.confirm(`Push ${mockCount} Mock-Only question(s) from "${exam.title}" into the General Question Bank so students can practice them?`)) {
       const released = releaseExamMockQuestionsToGeneralBank(exam);
+      logAdminAction({
+        action: 'release_mock_questions',
+        target: exam.title,
+        details: `Released ${released} mock-only question(s) to general bank`
+      });
       loadExams();
       showToast(`Released ${released} question(s) into the General Question Bank!`);
     }

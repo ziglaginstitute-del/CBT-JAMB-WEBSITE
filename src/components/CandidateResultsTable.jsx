@@ -9,6 +9,7 @@ import {
   getGlobalResultsReleased, setGlobalResultsReleased,
   toggleCandidateResultsReleased, updateCandidate, getAllSubjects 
 } from '../utils/storage';
+import { logAdminAction } from '../utils/auditLog';
 import SendResultEmailModal from './SendResultEmailModal';
 import StudentResultReviewModal from './StudentResultReviewModal';
 import BulkResultEmailModal from './BulkResultEmailModal';
@@ -74,6 +75,11 @@ export default function CandidateResultsTable() {
     const nextVal = !isGlobalReleased;
     setGlobalResultsReleased(nextVal);
     setIsGlobalReleased(nextVal);
+    logAdminAction({
+      action: nextVal ? 'release_all_results' : 'withhold_all_results',
+      target: 'Gradebook',
+      details: nextVal ? 'Global result release enabled' : 'Global result release withheld'
+    });
     loadData();
     showToast(nextVal 
       ? '✅ Official CBT Results APPROVED & RELEASED to students!' 
@@ -83,6 +89,11 @@ export default function CandidateResultsTable() {
 
   const handleToggleCandidateRelease = (candId) => {
     const nextVal = toggleCandidateResultsReleased(candId);
+    logAdminAction({
+      action: nextVal ? 'release_candidate_result' : 'withhold_candidate_result',
+      target: candId,
+      details: nextVal ? 'Individual result released' : 'Individual result withheld'
+    });
     loadData();
     showToast(nextVal ? 'Result released for this candidate.' : 'Result withheld for this candidate.');
   };
