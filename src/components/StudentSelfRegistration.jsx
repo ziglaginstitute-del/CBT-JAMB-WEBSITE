@@ -165,8 +165,8 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       return;
     }
 
-    if (regMode === 'school_code' && !validatedSchoolCode) {
-      setErrorMessage('Please enter and verify your School Registration Code first.');
+    if (regMode === 'school_code' && !validatedSchoolCode && !schoolCodeInput.trim()) {
+      setErrorMessage('Please enter your School Registration Code.');
       return;
     }
     if (regMode === 'invitation' && !validatedInvite) {
@@ -186,6 +186,12 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         return;
       }
       let authUserId = null;
+
+      const effectiveCodeInfo = validatedSchoolCode || (
+        schoolCodeInput.trim()
+          ? { code: schoolCodeInput.trim().toUpperCase(), institutionName: 'Partner School' }
+          : null
+      );
 
       if (cleanEmail) {
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
@@ -221,7 +227,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
               examType,
               selectedSubjects,
               durationMinutes,
-              codeInfo: validatedSchoolCode || null,
+              codeInfo: effectiveCodeInfo,
               invitationInfo: validatedInvite || null
             }));
           } catch {
@@ -239,7 +245,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
       if (regMode === 'school_code') {
         const created = await consumeSchoolCodeRegistration({
-          codeInfo: validatedSchoolCode,
+          codeInfo: effectiveCodeInfo,
           fullName,
           username: cleanUsername,
           email: cleanEmail,

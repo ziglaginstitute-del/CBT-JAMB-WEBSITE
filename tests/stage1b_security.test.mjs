@@ -96,6 +96,34 @@ test('9. Frontend registration, Google Auth & submission enforce Stage 1B securi
   assert.match(supaServiceJs, /ignoreDuplicates:\s*true/);
 });
 
+test('11. Targeted Legacy RPC remediation revokes PUBLIC/anon, hardens is_admin search_path, and preserves independent & institutional registration', () => {
+  const targetedSql = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_targeted_legacy_rpc_remediation.sql'), 'utf8');
+  assert.match(targetedSql, /revoke all on function public\.candidate_login\(text, text\) from public, anon;/i);
+  assert.match(targetedSql, /revoke all on function public\.candidate_register\(text, text, text, text, text, text, jsonb\) from public, anon;/i);
+  assert.match(targetedSql, /revoke all on function public\.validate_school_registration_code\(text\) from public, anon;/i);
+  assert.match(targetedSql, /revoke all on function public\.has_institution_role\(uuid, text\[\]\) from public, anon;/i);
+  assert.match(targetedSql, /grant execute on function public\.has_institution_role\(uuid, text\[\]\) to authenticated, service_role;/i);
+  assert.match(targetedSql, /create or replace function public\.is_admin\(\)[\s\S]*?set search_path = pg_catalog, public, pg_temp/i);
+  assert.match(targetedSql, /revoke all on function public\.is_admin\(\) from public, anon;/i);
+  assert.match(targetedSql, /grant execute on function public\.is_admin\(\) to authenticated, service_role;/i);
+
+  const enrolmentJs = fs.readFileSync(path.join(rootDir, 'src/services/enrolmentService.js'), 'utf8');
+  const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  const supaServiceJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+
+  // No frontend code calls legacy plaintext RPCs
+  assert.doesNotMatch(enrolmentJs, /candidate_login|candidate_register/);
+  assert.doesNotMatch(regJsx, /candidate_login|candidate_register/);
+  assert.doesNotMatch(supaServiceJs, /candidate_login|candidate_register/);
+
+  // Independent & institutional registration paths remain intact
+  assert.match(regJsx, /registerIndependentCandidateViaRpc/);
+  assert.match(regJsx, /consumeSchoolCodeRegistration/);
+  assert.match(regJsx, /acceptCandidateInvitation/);
+  assert.match(enrolmentJs, /consume_school_code_registration/);
+  assert.match(enrolmentJs, /accept_candidate_invitation/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

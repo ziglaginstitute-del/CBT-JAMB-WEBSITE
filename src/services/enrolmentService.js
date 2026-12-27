@@ -221,14 +221,20 @@ export const validateSchoolCode = async (rawCode) => {
   const clean = (rawCode || '').trim().toUpperCase();
   if (!clean) return { valid: false, reason: 'Please enter a school registration code.' };
 
-  // Try Supabase RPC first
+  // Try Supabase RPC when authenticated; anonymous pre-checks must not block sign-up
   try {
-    const { data, error } = await supabase.rpc('validate_school_registration_code', { p_code: clean });
-    if (!error && data && typeof data.valid === 'boolean') {
-      return data;
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user) {
+      const { data, error } = await supabase.rpc('validate_school_registration_code', { p_code: clean });
+      if (!error && data && typeof data.valid === 'boolean') {
+        return { ...data, code: clean };
+      }
+      if (error) {
+        return { valid: false, reason: error.message || 'Could not validate school registration code.' };
+      }
     }
   } catch {
-    // Fallback to local check
+    // Fall through to local/deferred check when offline or unauthenticated
   }
 
   const local = readList(CODES_KEY).find((c) => c.code.toUpperCase() === clean);
