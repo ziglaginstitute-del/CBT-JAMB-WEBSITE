@@ -205,6 +205,7 @@ test('13. Two-segment login & school student Edge Function login: SQL RPCs, Edge
   assert.match(homeJsx, /upsertCandidateEnrolment/);
 
   const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  assert.doesNotMatch(regJsx, /regMode/);
   assert.doesNotMatch(regJsx, /School Code/);
   assert.doesNotMatch(regJsx, /Invitation Token/);
 });

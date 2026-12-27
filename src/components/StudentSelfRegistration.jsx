@@ -323,7 +323,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
             />
           </div>
 
-          {regMode === 'independent' && (
             <div>
               <label className="block text-[12px] font-semibold text-[#172B4D] dark:text-slate-200 mb-1.5">
                 Primary Examination Preparation Focus
@@ -345,7 +344,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
                 ))}
               </div>
             </div>
-          )}
         </div>
 
         {/* Section 2: Examination Credentials */}
