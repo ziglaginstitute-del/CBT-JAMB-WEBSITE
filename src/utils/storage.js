@@ -459,7 +459,21 @@ export const syncFromSupabase = async () => {
     await flushPendingCandidateSyncs();
 
     // 1. Sync Candidates safely by merging (preserve full multi-attempt examHistory)
-    const remoteCandidates = await fetchCandidates();
+    const [remoteCandidates, remoteHistoryRows] = await Promise.all([
+      fetchCandidates(),
+      fetchExamHistory().catch(() => null)
+    ]);
+    const historyByCandidateId = new Map();
+    if (Array.isArray(remoteHistoryRows)) {
+      remoteHistoryRows.forEach(hr => {
+        if (!hr?.candidateId) return;
+        if (!historyByCandidateId.has(hr.candidateId)) {
+          historyByCandidateId.set(hr.candidateId, []);
+        }
+        historyByCandidateId.get(hr.candidateId).push(hr);
+      });
+    }
+
     if (Array.isArray(remoteCandidates)) {
       const localCandidates = getCandidates();
       const localMap = new Map(localCandidates.map(c => [c.id, c]));
@@ -478,16 +492,19 @@ export const syncFromSupabase = async () => {
         return combined.sort((a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0));
       };
 
-      // Merge remote candidates with any local history
+      // Merge remote candidates with any local history & remote exam_history rows
       remoteCandidates.forEach(remote => {
         const local = localMap.get(remote.id);
+        const tableHist = historyByCandidateId.get(remote.id) || [];
+        const remoteHistBase = Array.isArray(remote.examHistory) && remote.examHistory.length > 0
+          ? remote.examHistory
+          : (remote.examResult?.submittedAt ? [remote.examResult] : []);
+        const remoteHist = mergeHistory(remoteHistBase, tableHist);
+
         if (local) {
           const localHist = Array.isArray(local.examHistory) && local.examHistory.length > 0
             ? local.examHistory
             : (local.examResult?.submittedAt ? [local.examResult] : []);
-          const remoteHist = Array.isArray(remote.examHistory) && remote.examHistory.length > 0
-            ? remote.examHistory
-            : (remote.examResult?.submittedAt ? [remote.examResult] : []);
           const mergedHistory = mergeHistory(localHist, remoteHist);
           const latestSub = mergedHistory[0];
           const latestSubTime = latestSub?.submittedAt ? new Date(latestSub.submittedAt).getTime() : 0;
@@ -511,7 +528,12 @@ export const syncFromSupabase = async () => {
             examResult: latestSub || remote.examResult || local.examResult
           });
         } else {
-          candidateMap.set(remote.id, remote);
+          const latestRemote = remoteHist[0] || remote.examResult || null;
+          candidateMap.set(remote.id, {
+            ...remote,
+            examHistory: remoteHist,
+            examResult: latestRemote
+          });
         }
       });
 
@@ -532,7 +554,8 @@ export const syncFromSupabase = async () => {
 
     // 2. Sync Questions safely (preserve diagramUrl, examStandard, questionFormat, marks)
     const remoteQuestions = await fetchQuestions();
-    if (remoteQuestions && Object.keys(remoteQuestions).length > 0) {
+    const isSchoolScoped = activeScope !== 'global' && activeScope !== 'platform_independent';
+    if (remoteQuestions && (Object.keys(remoteQuestions).length > 0 || isSchoolScoped)) {
       const localQuestions = getQuestionBank();
       const localById = new Map();
       Object.values(localQuestions).flat().forEach(lq => {
@@ -556,16 +579,18 @@ export const syncFromSupabase = async () => {
         });
       });
 
-      // Keep any locally added questions not yet in remote
-      Object.entries(localQuestions).forEach(([sub, list]) => {
-        if (!mergedBank[sub]) mergedBank[sub] = [];
-        const remoteIds = new Set(mergedBank[sub].map(q => q.id));
-        (list || []).forEach(lq => {
-          if (lq?.id && !remoteIds.has(lq.id)) {
-            mergedBank[sub].push(lq);
-          }
+      if (!isSchoolScoped) {
+        // Keep any locally added questions not yet in remote for platform/global mode
+        Object.entries(localQuestions).forEach(([sub, list]) => {
+          if (!mergedBank[sub]) mergedBank[sub] = [];
+          const remoteIds = new Set(mergedBank[sub].map(q => q.id));
+          (list || []).forEach(lq => {
+            if (lq?.id && !remoteIds.has(lq.id)) {
+              mergedBank[sub].push(lq);
+            }
+          });
         });
-      });
+      }
 
       saveQuestionBank(mergedBank);
     }
@@ -644,6 +669,11 @@ export const getQuestionBank = () => {
     }
   } catch (err) {
     console.error('Failed to parse question bank from localStorage', err);
+  }
+  // Do not seed platform demo questions into an isolated school institution's blank template
+  const scope = getActiveInstitutionScope();
+  if (scope !== 'global' && scope !== 'platform_independent') {
+    return {};
   }
   // Fallback / seed initial questions
   try {

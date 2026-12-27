@@ -41,6 +41,24 @@ export default function AdminLayout({
   const [memberships, setMemberships] = useState([]);
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [activeInst, setActiveInst] = useState(() => getActiveInstitution());
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
+
+  const handleSwitchWorkspace = async (val) => {
+    let nextInst = null;
+    let nextScope = 'global';
+    if (val === '__platform_independent__' && isPlatformAdmin) {
+      nextInst = PLATFORM_INDEPENDENT_WORKSPACE;
+      nextScope = 'platform_independent';
+    } else {
+      nextInst = memberships.find((m) => m.institutionId === val) || null;
+      nextScope = nextInst?.institutionId || 'global';
+    }
+    setActiveInst(nextInst);
+    setActiveInstitution(nextInst);
+    resetTenantLocalCache(nextScope);
+    await syncFromSupabase().catch(() => {});
+    setWorkspaceVersion((v) => v + 1);
+  };
 
   useEffect(() => {
     Promise.all([
@@ -211,21 +229,7 @@ export default function AdminLayout({
               </label>
               <select
                 value={activeInst?.scope === 'platform_independent' ? '__platform_independent__' : (activeInst?.institutionId || '')}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '__platform_independent__' && isPlatformAdmin) {
-                    setActiveInst(PLATFORM_INDEPENDENT_WORKSPACE);
-                    setActiveInstitution(PLATFORM_INDEPENDENT_WORKSPACE);
-                    resetTenantLocalCache('platform_independent');
-                    window.location.reload();
-                    return;
-                  }
-                  const found = memberships.find((m) => m.institutionId === val) || null;
-                  setActiveInst(found);
-                  setActiveInstitution(found);
-                  resetTenantLocalCache(found?.institutionId || 'global');
-                  window.location.reload();
-                }}
+                onChange={(e) => handleSwitchWorkspace(e.target.value)}
                 className="w-full px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-white font-semibold"
               >
                 {isPlatformAdmin && (
@@ -286,7 +290,7 @@ export default function AdminLayout({
       </aside>
 
       {/* Admin Module Content */}
-      <div className="flex-1 min-w-0 overflow-x-hidden">
+      <div key={workspaceVersion} className="flex-1 min-w-0 overflow-x-hidden">
         {children}
       </div>
     </div>

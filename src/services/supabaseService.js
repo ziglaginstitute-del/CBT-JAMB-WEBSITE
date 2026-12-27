@@ -571,12 +571,15 @@ const packOptionsWithMeta = (q) => {
 export const fetchQuestions = async () => {
   try {
     const activeInstId = getActiveInstitutionId();
+    const platformIndependent = isPlatformIndependentScope();
     let query = supabase
       .from('questions')
       .select('*')
       .order('created_at', { ascending: false });
     if (activeInstId) {
-      query = query.or(`owner_type.eq.platform,institution_id.eq.${activeInstId}`);
+      query = query.eq('institution_id', activeInstId);
+    } else if (platformIndependent) {
+      query = query.is('institution_id', null).eq('owner_type', 'platform');
     }
     const { data, error } = await query;
 
@@ -585,7 +588,9 @@ export const fetchQuestions = async () => {
       return null;
     }
 
-    if (!data || data.length === 0) return null;
+    if (!data || data.length === 0) {
+      return activeInstId ? {} : null;
+    }
 
     // Group rows by subject
     const bank = {};
@@ -879,18 +884,28 @@ export const fetchExamHistory = async () => {
       return null;
     }
 
-    return (data || []).map(row => ({
-      id: row.id,
-      timestamp: row.created_at,
-      score: row.score,
-      maxScore: row.max_score,
-      percentage: row.percentage,
-      timeSpentSeconds: row.time_spent_seconds,
-      examConfig: row.exam_config,
-      candidateId: row.candidate_id,
-      candidateName: row.candidate_name,
-      scheduledExamId: row.scheduled_exam_id
-    }));
+    return (data || []).map(row => {
+      const cfg = row.exam_config || {};
+      const isSched = Boolean(row.scheduled_exam_id);
+      return {
+        id: row.id,
+        timestamp: row.created_at,
+        submittedAt: row.created_at,
+        examType: row.exam_type || cfg.examType || 'JAMB UTME',
+        score: row.score,
+        totalScore: row.score,
+        maxScore: row.max_score,
+        percentage: row.percentage,
+        timeSpentSeconds: row.time_spent_seconds,
+        subjectScores: row.subject_scores || cfg.subjectScores || {},
+        examConfig: cfg,
+        candidateId: row.candidate_id,
+        candidateName: row.candidate_name,
+        scheduledExamId: row.scheduled_exam_id,
+        isScheduled: isSched,
+        resultsReleased: !isSched || Boolean(cfg.resultsReleased)
+      };
+    });
   } catch (err) {
     console.warn('Supabase network error in fetchExamHistory:', err);
     return null;

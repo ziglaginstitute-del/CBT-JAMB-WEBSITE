@@ -432,13 +432,25 @@ export default function App() {
                 }
               : {})
           };
+          const updatedHistory = Array.isArray(syncedCandidate.examHistory)
+            ? syncedCandidate.examHistory.map(att =>
+                att && att.id === mergedResult.id ? { ...att, ...mergedResult } : att
+              )
+            : [mergedResult];
           const updatedLocal = {
             ...syncedCandidate,
             resultsReleased: Boolean(serverData.resultsReleased),
-            examResult: mergedResult
+            examResult: mergedResult,
+            examHistory: updatedHistory
           };
           setActiveStudent(updatedLocal);
           setActiveStudentSession(updatedLocal);
+        } else if (!isScheduledExam) {
+          // Practice drill fallback (e.g., local SEED_QUESTIONS not in remote questions table)
+          await Promise.allSettled([
+            syncCandidateToCloud(syncedCandidate),
+            createExamHistoryRecord(compactHistoryRecord)
+          ]);
         }
       } else {
         await Promise.race([
