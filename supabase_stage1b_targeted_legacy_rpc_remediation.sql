@@ -7,13 +7,11 @@
 
 begin;
 
--- 1. Revoke PUBLIC and anon execution on legacy plaintext-password RPCs
---    (Preserves function definitions until Stage 2 retirement; frontend does not call them)
-revoke all on function public.candidate_login(text, text) from public, anon;
-grant execute on function public.candidate_login(text, text) to authenticated, service_role;
+-- 1. Revoke ALL execution (PUBLIC, anon, authenticated, service_role) on legacy plaintext-password RPCs
+--    (Confirmed zero frontend or backend dependencies; function definitions retained until Stage 2 drop)
+revoke all on function public.candidate_login(text, text) from public, anon, authenticated, service_role;
 
-revoke all on function public.candidate_register(text, text, text, text, text, text, jsonb) from public, anon;
-grant execute on function public.candidate_register(text, text, text, text, text, text, jsonb) to authenticated, service_role;
+revoke all on function public.candidate_register(text, text, text, text, text, text, jsonb) from public, anon, authenticated, service_role;
 
 -- 2. Revoke PUBLIC and anon execution on validate_school_registration_code
 revoke all on function public.validate_school_registration_code(text) from public, anon;

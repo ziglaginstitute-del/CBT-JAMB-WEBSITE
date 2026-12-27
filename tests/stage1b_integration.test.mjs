@@ -241,6 +241,14 @@ test('Isolated Supabase Integration Suite (Stage 1B & Stage 2)', async (t) => {
 
       const { error: missingRpcErr } = await indClient.rpc('nonexistent_stage1b_rpc_check');
       assert.ok(missingRpcErr, 'Missing RPC must return an error');
+
+      // Legacy plaintext-password RPCs must be blocked for authenticated & anon callers
+      const { error: legLoginErr } = await indClient.rpc('candidate_login', { p_identifier: 'x', p_password: 'y' });
+      assert.ok(legLoginErr, 'authenticated must not execute candidate_login');
+      const { error: legRegErr } = await indClient.rpc('candidate_register', {
+        p_id: 'cand-x', p_full_name: 'X', p_username: 'x', p_password: 'y'
+      });
+      assert.ok(legRegErr, 'authenticated must not execute candidate_register');
     });
 
     // 5. Score tampering, invalid question IDs, empty scheduled configs, candidate ownership & duplicates
