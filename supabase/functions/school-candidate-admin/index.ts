@@ -235,11 +235,9 @@ Deno.serve(async (req: Request) => {
     }
 
     await adminClient.from('audit_logs').insert({
-      actor_user_id: callerAuth.user.id,
-      action: 'school_candidates_provisioned',
-      target_type: 'institution',
-      target_id: institutionId,
       institution_id: institutionId,
+      actor_user_id: callerAuth.user.id,
+      event_type: 'school_candidates_provisioned',
       details: { count: provisioned.length }
     });
 
@@ -313,11 +311,10 @@ Deno.serve(async (req: Request) => {
     });
 
     await adminClient.from('audit_logs').insert({
-      actor_user_id: callerAuth.user.id,
-      action: 'school_candidate_password_reset',
-      target_type: 'candidate',
-      target_id: cand.id,
       institution_id: institutionId,
+      candidate_id: cand.id,
+      actor_user_id: callerAuth.user.id,
+      event_type: 'school_candidate_password_reset',
       details: { username: cand.username }
     });
 
@@ -361,11 +358,10 @@ Deno.serve(async (req: Request) => {
       .eq('id', cand.id);
 
     await adminClient.from('audit_logs').insert({
-      actor_user_id: callerAuth.user.id,
-      action: 'school_candidate_credentials_revoked',
-      target_type: 'candidate',
-      target_id: cand.id,
       institution_id: institutionId,
+      candidate_id: cand.id,
+      actor_user_id: callerAuth.user.id,
+      event_type: 'school_candidate_credentials_revoked',
       details: { username: cand.username }
     });
 

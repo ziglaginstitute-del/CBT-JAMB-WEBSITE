@@ -157,9 +157,9 @@ begin
   where id = v_cand.id;
 
   insert into public.audit_logs (
-    actor_user_id, action, target_type, target_id, institution_id, details
+    institution_id, candidate_id, actor_user_id, event_type, details
   ) values (
-    v_uid, 'school_password_changed', 'candidate', v_cand.id, v_cand.institution_id,
+    v_cand.institution_id, v_cand.id, v_uid, 'school_password_changed',
     jsonb_build_object('username', v_cand.username)
   );
 
@@ -254,10 +254,10 @@ begin
   where id = v_cand.id;
 
   insert into public.audit_logs (
-    actor_user_id, action, target_type, target_id, institution_id, details
+    institution_id, candidate_id, actor_user_id, event_type, details
   ) values (
-    v_uid, 'school_activation_invitation_created', 'candidate_invitation', v_inv_id::text, p_institution_id,
-    jsonb_build_object('candidateId', v_cand.id, 'expiresAt', v_expires_at)
+    p_institution_id, v_cand.id, v_uid, 'school_activation_invitation_created',
+    jsonb_build_object('invitationId', v_inv_id, 'candidateId', v_cand.id, 'expiresAt', v_expires_at)
   );
 
   return jsonb_build_object(
@@ -426,9 +426,9 @@ begin
         updated_at = now();
 
   insert into public.audit_logs (
-    actor_user_id, action, target_type, target_id, institution_id, details
+    institution_id, candidate_id, actor_user_id, event_type, details
   ) values (
-    p_user_id, 'school_activation_invitation_accepted', 'candidate', v_cand.id, v_inv.institution_id,
+    v_inv.institution_id, v_cand.id, p_user_id, 'school_activation_invitation_accepted',
     jsonb_build_object('invitationId', v_inv.id, 'username', v_cand.username)
   );
 
