@@ -301,8 +301,7 @@ Deno.serve(async (req: Request) => {
         must_change_password: true,
         credential_status: 'temporary',
         credential_issued_at: new Date().toISOString(),
-        credentials_revoked_at: null,
-        updated_at: new Date().toISOString()
+        credentials_revoked_at: null
       })
       .eq('id', cand.id);
 
@@ -354,8 +353,7 @@ Deno.serve(async (req: Request) => {
       .from('candidates')
       .update({
         credential_status: 'revoked',
-        credentials_revoked_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+        credentials_revoked_at: new Date().toISOString()
       })
       .eq('id', cand.id);
 

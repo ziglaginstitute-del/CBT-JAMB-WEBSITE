@@ -152,8 +152,7 @@ begin
   set must_change_password = false,
       credential_status = 'active',
       activated_at = coalesce(activated_at, now()),
-      password = '[AUTH_MANAGED]',
-      updated_at = now()
+      password = '[AUTH_MANAGED]'
   where id = v_cand.id;
 
   insert into public.audit_logs (
@@ -249,8 +248,7 @@ begin
   returning id into v_inv_id;
 
   update public.candidates
-  set credential_status = case when credential_status = 'active' then 'active' else 'invited' end,
-      updated_at = now()
+  set credential_status = case when credential_status = 'active' then 'active' else 'invited' end
   where id = v_cand.id;
 
   insert into public.audit_logs (
@@ -412,8 +410,7 @@ begin
       must_change_password = false,
       credential_status = 'active',
       activated_at = now(),
-      credentials_revoked_at = null,
-      updated_at = now()
+      credentials_revoked_at = null
   where id = v_cand.id;
 
   insert into public.candidate_institution_enrollments (

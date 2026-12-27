@@ -90,8 +90,7 @@ begin
   end if;
 
   update public.candidates
-  set user_id = p_user_id,
-      updated_at = now()
+  set user_id = p_user_id
   where id = v_cand.id;
 
   insert into public.candidate_institution_enrollments (
