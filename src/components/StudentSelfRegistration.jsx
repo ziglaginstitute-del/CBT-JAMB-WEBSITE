@@ -218,8 +218,9 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
         if (signUpData?.user && !signUpData?.session) {
           // Persist non-sensitive onboarding context only (NEVER store password)
+          // Use localStorage so it survives opening the verification link in a new tab
           try {
-            sessionStorage.setItem('prepcbt_pending_onboarding', JSON.stringify({
+            const pendingPayload = JSON.stringify({
               regMode,
               fullName: fullName.trim(),
               username: cleanUsername,
@@ -229,12 +230,14 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
               durationMinutes,
               codeInfo: effectiveCodeInfo,
               invitationInfo: validatedInvite || null
-            }));
+            });
+            localStorage.setItem('prepcbt_pending_onboarding', pendingPayload);
+            sessionStorage.setItem('prepcbt_pending_onboarding', pendingPayload);
           } catch {
             // Ignore storage errors
           }
           setPendingEmailNotice(
-            `Verification link sent to ${cleanEmail}. Please confirm your email in your inbox, then sign in with your email and passcode to activate your dashboard.`
+            `Verification link sent to ${cleanEmail}. Please check your email inbox (and spam folder), click the confirmation link, then sign in with your email/username and password to open your dashboard.`
           );
           setIsSubmitting(false);
           return;
@@ -357,6 +360,29 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         >
           <AlertCircle size={16} className="shrink-0 mt-0.5" />
           <span>{errorMessage}</span>
+        </div>
+      )}
+
+      {pendingEmailNotice && (
+        <div
+          className="p-4 rounded-xl bg-[#159A9C]/10 border border-[#159A9C]/35 text-[#102A43] dark:text-teal-200 text-[13px] space-y-2.5"
+          role="status"
+        >
+          <div className="flex items-start gap-2.5">
+            <Mail size={18} className="text-[#159A9C] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="font-semibold">Check your email to complete registration</p>
+              <p>{pendingEmailNotice}</p>
+            </div>
+          </div>
+          {onSwitchToLogin && (
+            <div>
+              <Button type="button" variant="primary" size="sm" onClick={onSwitchToLogin}>
+                <span>Proceed to Candidate Login</span>
+                <ArrowRight size={14} />
+              </Button>
+            </div>
+          )}
         </div>
       )}
 

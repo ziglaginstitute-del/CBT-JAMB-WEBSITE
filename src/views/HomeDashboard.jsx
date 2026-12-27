@@ -83,9 +83,11 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
       }
 
       if (authRes.success && authRes.user) {
-        // Complete deferred post-confirmation onboarding if pending
+        // Complete deferred post-confirmation onboarding if pending (supports cross-tab email links)
         try {
-          const rawPending = sessionStorage.getItem('prepcbt_pending_onboarding');
+          const rawPending =
+            localStorage.getItem('prepcbt_pending_onboarding') ||
+            sessionStorage.getItem('prepcbt_pending_onboarding');
           if (rawPending) {
             const pending = JSON.parse(rawPending);
             if (pending?.regMode === 'school_code' && pending.codeInfo) {
@@ -134,6 +136,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                 status: 'Pending'
               }, { skipCloudSync: true });
             }
+            localStorage.removeItem('prepcbt_pending_onboarding');
             sessionStorage.removeItem('prepcbt_pending_onboarding');
           }
         } catch (onbErr) {
@@ -145,6 +148,22 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
 
         // Retrieve candidate authoritatively by candidates.user_id = auth.uid()
         candidate = await fetchCandidateByAuthUserId(authRes.user.id);
+
+        // If the user confirmed their email on another device/browser and has no candidate row yet,
+        // auto-provision their independent candidate profile from their verified Auth metadata.
+        if (!candidate && authRes.user.email_confirmed_at && authRes.user.user_metadata?.username) {
+          const metaName = authRes.user.user_metadata.full_name || authRes.user.email.split('@')[0];
+          const metaUsername = String(authRes.user.user_metadata.username).trim().toLowerCase();
+          const rpcRes = await registerIndependentCandidateViaRpc({
+            fullName: metaName,
+            username: metaUsername,
+            examType: 'JAMB UTME',
+            registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry']
+          });
+          if (rpcRes?.success && rpcRes.data?.id) {
+            candidate = await fetchCandidateByAuthUserId(authRes.user.id);
+          }
+        }
         await syncFromSupabase().catch(() => {});
         if (!candidate) {
           const all = getCandidates();
