@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, UserPlus, FileSpreadsheet, Download, RefreshCw, 
-  Search, Trash2, Printer, Eye, CheckCircle2, Clock, 
+  Search, Trash2, Printer, Eye, EyeOff, CheckCircle2, Clock, 
   AlertTriangle, Key, Sparkles, BookOpen, ChevronRight, X, ArrowUpDown, Play,
   KeyRound, Check, ShieldAlert, Copy, Database, Cloud, Mail, Send, Lock, Unlock,
-  Calendar
+  Calendar, Building2, GraduationCap
 } from 'lucide-react';
 import { SUBJECTS } from '../data/questions';
 import { 
@@ -12,8 +12,10 @@ import {
   deleteCandidate, resetCandidateExam, bulkAddCandidates, 
   generateCandidateRegNo, generateCandidatePasscode, getScheduledExams,
   syncFromSupabase, getGlobalResultsReleased, setGlobalResultsReleased,
-  toggleCandidateResultsReleased, getAllSubjects 
+  toggleCandidateResultsReleased, getAllSubjects, findCandidateByUsername
 } from '../utils/storage';
+import { getActiveInstitution } from '../services/tenantService';
+import { Button, Input, Card } from './ui';
 import { checkSupabaseStatus, pushAllCandidatesToSupabase } from '../services/supabaseService';
 import CandidateExamSlipModal from './CandidateExamSlipModal';
 import DeleteCandidateModal from './DeleteCandidateModal';
@@ -85,15 +87,36 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   const [isSyncingSupabase, setIsSyncingSupabase] = useState(false);
 
   // Single Registration Form State
+  const activeWorkspaceInst = getActiveInstitution();
+  const isSchoolWorkspace = Boolean(activeWorkspaceInst?.institutionId && activeWorkspaceInst?.scope !== 'platform_independent');
+
+  const generateStudentIdentifier = (fullNameVal = '') => {
+    const letters = String(fullNameVal || '').replace(/[^a-zA-Z]/g, '').toLowerCase();
+    const namePrefix = (letters.slice(0, 3) || 'stu').padEnd(3, 'x').slice(0, 3);
+    const instPrefixRaw = isSchoolWorkspace
+      ? String(activeWorkspaceInst?.code || activeWorkspaceInst?.name || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase().slice(0, 4)
+      : '';
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const num = Math.floor(1000 + Math.random() * 9000);
+      const candidateIdStr = instPrefixRaw ? `${instPrefixRaw}-${namePrefix}-${num}` : `${namePrefix}-${num}`;
+      if (!findCandidateByUsername(candidateIdStr)) return candidateIdStr;
+    }
+    return instPrefixRaw ? `${instPrefixRaw}-${namePrefix}-${Date.now().toString().slice(-4)}` : `${namePrefix}-${Date.now().toString().slice(-4)}`;
+  };
+
   const [regFullName, setRegFullName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regExamType, setRegExamType] = useState('JAMB UTME');
   const [regCategory, setRegCategory] = useState('Science');
-  const [regUsername, setRegUsername] = useState(generateCandidateRegNo('JAMB UTME'));
+  const [regUsername, setRegUsername] = useState(() => generateStudentIdentifier(''));
+  const [isUsernameManuallyEdited, setIsUsernameManuallyEdited] = useState(false);
   const [regPassword, setRegPassword] = useState(generateCandidatePasscode());
+  const [showRegPassword, setShowRegPassword] = useState(true);
   const [regSubjects, setRegSubjects] = useState(['english', 'mathematics', 'physics', 'chemistry']);
   const [regScheduledExamId, setRegScheduledExamId] = useState('');
-  const [regCenter, setRegCenter] = useState('PrepCBT Center 01 (Main Auditorium)');
+  const [regCenter, setRegCenter] = useState(() =>
+    isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Partner School') : 'PrepCBT Online Portal (Independent)'
+  );
   const [regSeatNumber, setRegSeatNumber] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -210,16 +233,26 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       return;
     }
 
+    const cleanUser = regUsername.trim().toLowerCase();
+    if (findCandidateByUsername(cleanUser)) {
+      setFormError('This username / identifier is already taken. Click Regenerate to pick a new one.');
+      return;
+    }
+
     const newCandidate = addCandidate({
       fullName: regFullName.trim(),
       email: regEmail.trim(),
       examType: regExamType,
-      category: regCategory,
-      username: regUsername.trim(),
+      category: isSchoolWorkspace ? regCategory : 'Online Self-Service',
+      candidateType: isSchoolWorkspace ? 'institutional' : 'independent',
+      institutionId: isSchoolWorkspace ? activeWorkspaceInst.institutionId : null,
+      isSelfRegistered: !isSchoolWorkspace,
+      resultsReleased: !isSchoolWorkspace,
+      username: cleanUser,
       password: regPassword.trim(),
       registeredSubjects: regSubjects,
       scheduledExamId: regScheduledExamId || null,
-      center: regCenter || 'PrepCBT Center 01',
+      center: regCenter || (isSchoolWorkspace ? activeWorkspaceInst?.name : 'PrepCBT Online Portal (Independent)'),
       seatNumber: regSeatNumber.trim() || `Seat ${Math.floor(1 + Math.random() * 80)}`,
       status: 'Pending'
     });
@@ -233,7 +266,8 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
     // Reset Form for next candidate
     setRegFullName('');
     setRegEmail('');
-    setRegUsername(generateCandidateRegNo(regExamType));
+    setIsUsernameManuallyEdited(false);
+    setRegUsername(generateStudentIdentifier(''));
     setRegPassword(generateCandidatePasscode());
     setRegSeatNumber('');
     setFormError('');
@@ -1000,265 +1034,249 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
 
       {/* TAB 2: SINGLE CANDIDATE REGISTRATION */}
       {activeTab === 'register' && (
-        <div className="max-w-3xl mx-auto bg-slate-800/80 border border-slate-700/60 rounded-2xl p-6 sm:p-8 shadow-xl">
-          <div className="pb-5 border-b border-slate-700 mb-6">
-            <h2 className="text-xl font-black text-white flex items-center gap-2">
-              <UserPlus size={20} className="text-sky-400" />
-              <span>Register New Candidate</span>
-            </h2>
-            <p className="text-xs text-slate-300 mt-1">
-              Create student credentials with auto-generated Registration Number and secure CBT Passcode.
-            </p>
-          </div>
-
-          {/* Quick Presets */}
-          <div className="mb-6 space-y-2">
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">
-              Quick Subject Combination Presets:
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {PRESET_COMBINATIONS.map(preset => (
-                <button
-                  key={preset.name}
-                  type="button"
-                  onClick={() => handleApplyPreset(preset)}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-sky-600 hover:text-white border border-slate-700 rounded-lg text-xs font-semibold text-slate-300 transition"
-                >
-                  {preset.name}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <form onSubmit={handleRegisterSingle} className="space-y-5 text-xs sm:text-sm">
-            {/* Candidate Name */}
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                Candidate Full Name *
-              </label>
-              <input
-                type="text"
-                value={regFullName}
-                onChange={(e) => setRegFullName(e.target.value)}
-                placeholder="e.g. Chukwuma Emmanuel Obi"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-sky-500"
-              />
-            </div>
-
-            {/* Candidate Email Address (for score & breakdown delivery) */}
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1 flex items-center justify-between">
-                <span>Candidate Email Address</span>
-                <span className="text-[11px] text-sky-400 font-normal">Official score report target</span>
-              </label>
-              <input
-                type="email"
-                value={regEmail}
-                onChange={(e) => setRegEmail(e.target.value)}
-                placeholder="e.g. candidate@example.com"
-                className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white font-mono text-xs focus:outline-none focus:border-sky-500"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">
-                Scores and full question breakdowns will be delivered to this email address upon administrative release.
-              </p>
-            </div>
-
-            {/* Exam Type & Category */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Examination Type
-                </label>
-                <select
-                  value={regExamType}
-                  onChange={(e) => {
-                    setRegExamType(e.target.value);
-                    setRegUsername(generateCandidateRegNo(e.target.value));
-                  }}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-sky-500"
-                >
-                  <option value="JAMB UTME">JAMB UTME (4 Subjects)</option>
-                  <option value="WASSCE">WASSCE (Custom Subjects)</option>
-                </select>
+        <div className="max-w-2xl mx-auto">
+          <Card padding="p-6 sm:p-7" className="space-y-6">
+            {/* Header */}
+            <div className="flex items-start gap-3.5 pb-5 border-b border-[#E2E8F0] dark:border-slate-700">
+              <div className="w-11 h-11 rounded-lg bg-[#102A43] dark:bg-[#159A9C] flex items-center justify-center text-white shrink-0">
+                {isSchoolWorkspace ? <Building2 size={22} /> : <GraduationCap size={22} />}
               </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Discipline / Track
-                </label>
-                <select
-                  value={regCategory}
-                  onChange={(e) => setRegCategory(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-sky-500"
-                >
-                  <option value="Science">Physical Sciences / Engineering</option>
-                  <option value="Biological & Medical">Medical / Biological Sciences</option>
-                  <option value="Arts / Humanities">Arts / Humanities / Law</option>
-                  <option value="Commercial">Commercial / Management</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Scheduled Mock Batch Assignment */}
-            <div className="bg-slate-900/80 p-4 rounded-xl border border-sky-500/30 space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold uppercase tracking-wider text-sky-400">
-                  Assign Scheduled Mock Exam / Batch
-                </label>
-                <span className="text-[11px] text-emerald-400 font-semibold">Automatic PIN-Free Entry</span>
-              </div>
-              <select
-                value={regScheduledExamId}
-                onChange={(e) => setRegScheduledExamId(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-white font-medium focus:outline-none focus:border-sky-500 text-xs"
-              >
-                <option value="">— General Open Mock (No Specific Batch) —</option>
-                {scheduledExams.map(ex => (
-                  <option key={ex.id} value={ex.id}>
-                    {ex.title} • {ex.durationMinutes} mins (PIN: {ex.accessCode})
-                  </option>
-                ))}
-              </select>
-              <p className="text-[11px] text-slate-400">
-                When assigned to a batch, this candidate will be launched directly into their batch exam upon entering their Reg Number & Passcode (no PIN required).
-              </p>
-            </div>
-
-            {/* Auto Credentials */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-700/60">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold uppercase tracking-wider text-sky-400">
-                    Registration No / Username
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setRegUsername(generateCandidateRegNo(regExamType))}
-                    className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
-                  >
-                    <RefreshCw size={11} />
-                    <span>Regen</span>
-                  </button>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-[18px] font-semibold text-[#172B4D] dark:text-slate-100">
+                    {isSchoolWorkspace ? `Register Student — ${activeWorkspaceInst.name}` : 'Register Independent Student'}
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#159A9C]/10 text-[#159A9C] border border-[#159A9C]/25">
+                    {isSchoolWorkspace ? 'Institutional' : 'Platform-Wide'}
+                  </span>
                 </div>
-                <input
-                  type="text"
-                  value={regUsername}
-                  onChange={(e) => setRegUsername(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 font-mono font-bold text-sky-300 focus:outline-none focus:border-sky-500"
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                    Passcode / Password
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setRegPassword(generateCandidatePasscode())}
-                    className="text-[11px] text-slate-400 hover:text-white flex items-center gap-1"
-                  >
-                    <RefreshCw size={11} />
-                    <span>Regen</span>
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  value={regPassword}
-                  onChange={(e) => setRegPassword(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 font-mono font-bold text-amber-300 focus:outline-none focus:border-sky-500"
-                />
-              </div>
-            </div>
-
-            {/* Subject Selection (Personalized) */}
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                  Select Candidate's Registered Subjects ({regSubjects.length}{regExamType === 'JAMB UTME' ? '/4' : ''})
-                </label>
-                <span className="text-[11px] text-slate-400 italic">
-                  {regExamType === 'JAMB UTME' ? 'Exact 4 subjects required (English compulsory)' : 'Select subjects for this student'}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {allSubjects.map(sub => {
-                  const isSelected = regSubjects.includes(sub.id);
-                  const isMandatory = regExamType === 'JAMB UTME' && sub.mandatory;
-
-                  return (
-                    <button
-                      key={sub.id}
-                      type="button"
-                      onClick={() => toggleSubject(sub.id)}
-                      disabled={isMandatory}
-                      className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition ${
-                        isSelected
-                          ? 'bg-sky-500/20 border-sky-500 text-sky-200'
-                          : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500 hover:text-white'
-                      } ${isMandatory ? 'opacity-80 cursor-not-allowed' : ''}`}
-                    >
-                      <span className="font-semibold text-xs">{sub.name}</span>
-                      {isSelected && <CheckCircle2 size={14} className="text-sky-400" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Center, Hall & Seat */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Assigned Exam Center
-                </label>
-                <input
-                  type="text"
-                  value={regCenter}
-                  onChange={(e) => setRegCenter(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white focus:outline-none focus:border-sky-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Seat Number (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={regSeatNumber}
-                  onChange={(e) => setRegSeatNumber(e.target.value)}
-                  placeholder="e.g. Seat 24 (Auto if blank)"
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2 text-white font-mono focus:outline-none focus:border-sky-500"
-                />
+                <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
+                  {isSchoolWorkspace
+                    ? 'Create a unique login identifier (auto-built from the first 3 letters of the student’s name + number) and passcode for this school.'
+                    : 'Register an independent candidate with a unique username and passcode.'}
+                </p>
               </div>
             </div>
 
             {formError && (
-              <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center gap-2">
-                <AlertTriangle size={15} />
+              <div
+                className="p-3 rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/25 text-[#DC2626] dark:text-rose-300 text-[13px] flex items-start gap-2"
+                role="alert"
+              >
+                <AlertTriangle size={16} className="shrink-0 mt-0.5" />
                 <span>{formError}</span>
               </div>
             )}
 
-            <div className="pt-4 border-t border-slate-700 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setActiveTab('roster')}
-                className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-400 hover:text-white"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-sky-600/30 flex items-center gap-2"
-              >
-                <UserPlus size={15} />
-                <span>Save & Issue Examination Docket</span>
-              </button>
-            </div>
-          </form>
+            <form onSubmit={handleRegisterSingle} className="space-y-4">
+              {/* Full Name */}
+              <Input
+                label="Student Full Name"
+                required
+                value={regFullName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRegFullName(val);
+                  if (!isUsernameManuallyEdited) {
+                    setRegUsername(generateStudentIdentifier(val));
+                  }
+                  if (formError) setFormError('');
+                }}
+                placeholder="e.g. Femi Adeniyi"
+              />
+
+              {/* Unique Username / Identifier & Passcode */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[12px] font-semibold text-[#172B4D] dark:text-slate-200">
+                      Unique Username / Login ID *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsUsernameManuallyEdited(false);
+                        setRegUsername(generateStudentIdentifier(regFullName));
+                      }}
+                      className="text-[11px] font-semibold text-[#159A9C] hover:underline flex items-center gap-1"
+                    >
+                      <RefreshCw size={11} />
+                      <span>Regenerate</span>
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    required
+                    value={regUsername}
+                    onChange={(e) => {
+                      setIsUsernameManuallyEdited(true);
+                      setRegUsername(e.target.value.toLowerCase());
+                      if (formError) setFormError('');
+                    }}
+                    placeholder="e.g. fem-4821"
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#102A43] dark:text-teal-300 font-mono text-[13px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#159A9C]/30"
+                  />
+                  <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1">
+                    Auto-generated from first 3 letters + unique number
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[12px] font-semibold text-[#172B4D] dark:text-slate-200">
+                      Student Passcode *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setRegPassword(generateCandidatePasscode())}
+                      className="text-[11px] font-semibold text-[#159A9C] hover:underline flex items-center gap-1"
+                    >
+                      <RefreshCw size={11} />
+                      <span>Regenerate</span>
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showRegPassword ? 'text' : 'password'}
+                      required
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      className="w-full px-3.5 py-2.5 pr-10 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-amber-300 font-mono text-[13px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#159A9C]/30"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegPassword((v) => !v)}
+                      className="absolute right-2.5 top-2.5 text-[#64748B] hover:text-[#172B4D] dark:hover:text-white"
+                      aria-label={showRegPassword ? 'Hide passcode' : 'Show passcode'}
+                    >
+                      {showRegPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1">
+                    Give this username and passcode to the student to log in
+                  </p>
+                </div>
+              </div>
+
+              {/* Optional Email + Exam Type */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Email Address (Optional)"
+                  type="email"
+                  value={regEmail}
+                  onChange={(e) => setRegEmail(e.target.value)}
+                  placeholder="student@example.com"
+                />
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#172B4D] dark:text-slate-200 mb-1">
+                    Preferred Examination
+                  </label>
+                  <select
+                    value={regExamType}
+                    onChange={(e) => setRegExamType(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white text-[13px] focus:outline-none focus:ring-2 focus:ring-[#159A9C]/30"
+                  >
+                    <option value="JAMB UTME">JAMB UTME (4 Subjects)</option>
+                    <option value="WASSCE">WASSCE (Custom Subjects)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Quick Subject Presets */}
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
+                  Quick Subject Presets
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {PRESET_COMBINATIONS.map(preset => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => {
+                        setRegExamType(preset.examType);
+                        setRegCategory(preset.category);
+                        setRegSubjects(preset.subjects);
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900 hover:border-[#159A9C] hover:text-[#159A9C] text-[11px] font-semibold text-[#64748B] dark:text-slate-300 transition-colors"
+                    >
+                      {preset.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Subject Selection */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-[12px] font-semibold text-[#172B4D] dark:text-slate-200">
+                    Registered Subjects ({regSubjects.length}{regExamType === 'JAMB UTME' ? '/4' : ''})
+                  </label>
+                  <span className="text-[11px] text-[#64748B] dark:text-slate-400">
+                    {regExamType === 'JAMB UTME' ? '4 subjects (English compulsory)' : 'Select subjects'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {allSubjects.map(sub => {
+                    const isSelected = regSubjects.includes(sub.id);
+                    const isMandatory = regExamType === 'JAMB UTME' && sub.mandatory;
+                    return (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() => toggleSubject(sub.id)}
+                        disabled={isMandatory}
+                        className={`px-3 py-2 rounded-lg border text-left flex items-center justify-between text-xs font-semibold transition-colors ${
+                          isSelected
+                            ? 'bg-[#159A9C]/10 border-[#159A9C] text-[#102A43] dark:text-teal-300'
+                            : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-700 text-[#64748B] dark:text-slate-400 hover:border-[#159A9C]/50'
+                        } ${isMandatory ? 'opacity-80 cursor-not-allowed' : ''}`}
+                      >
+                        <span className="truncate">{sub.name}</span>
+                        {isSelected && <CheckCircle2 size={14} className="text-[#159A9C] shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Scheduled Exam & Seat */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#172B4D] dark:text-slate-200 mb-1">
+                    Assign Scheduled Mock (Optional)
+                  </label>
+                  <select
+                    value={regScheduledExamId}
+                    onChange={(e) => setRegScheduledExamId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white text-xs"
+                  >
+                    <option value="">— Student chooses on dashboard —</option>
+                    {scheduledExams.map(ex => (
+                      <option key={ex.id} value={ex.id}>
+                        {ex.title} • {ex.durationMinutes} mins
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Input
+                  label="Seat / Label (Optional)"
+                  value={regSeatNumber}
+                  onChange={(e) => setRegSeatNumber(e.target.value)}
+                  placeholder="Auto if blank"
+                />
+              </div>
+
+              <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-700 flex items-center justify-end gap-3">
+                <Button type="button" variant="secondary" onClick={() => setActiveTab('roster')}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary">
+                  <UserPlus size={15} />
+                  <span>Register Student &amp; Issue Login Slip</span>
+                </Button>
+              </div>
+            </form>
+          </Card>
         </div>
       )}
 
