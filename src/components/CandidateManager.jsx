@@ -217,19 +217,15 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   const handleRegisterSingle = (e) => {
     e.preventDefault();
     if (!regFullName.trim()) {
-      setFormError('Please enter candidate full name.');
-      return;
-    }
-    if (regExamType === 'JAMB UTME' && regSubjects.length !== 4) {
-      setFormError('JAMB candidates must have exactly 4 subjects.');
+      setFormError('Please enter student full name.');
       return;
     }
     if (!regUsername.trim()) {
-      setFormError('Please provide a valid registration number / username.');
+      setFormError('Please provide a registration identifier / username.');
       return;
     }
     if (!regPassword.trim()) {
-      setFormError('Please provide an exam passcode / password.');
+      setFormError('Please provide a passcode.');
       return;
     }
 
@@ -241,19 +237,19 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
 
     const newCandidate = addCandidate({
       fullName: regFullName.trim(),
-      email: regEmail.trim(),
-      examType: regExamType,
-      category: isSchoolWorkspace ? regCategory : 'Online Self-Service',
+      email: '',
+      examType: 'JAMB UTME',
+      category: isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Institutional') : 'Online Self-Service',
       candidateType: isSchoolWorkspace ? 'institutional' : 'independent',
       institutionId: isSchoolWorkspace ? activeWorkspaceInst.institutionId : null,
       isSelfRegistered: !isSchoolWorkspace,
       resultsReleased: !isSchoolWorkspace,
       username: cleanUser,
       password: regPassword.trim(),
-      registeredSubjects: regSubjects,
-      scheduledExamId: regScheduledExamId || null,
-      center: regCenter || (isSchoolWorkspace ? activeWorkspaceInst?.name : 'PrepCBT Online Portal (Independent)'),
-      seatNumber: regSeatNumber.trim() || `Seat ${Math.floor(1 + Math.random() * 80)}`,
+      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
+      scheduledExamId: null,
+      center: isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Partner School') : 'PrepCBT Online Portal (Independent)',
+      seatNumber: 'Seat 01',
       status: 'Pending'
     });
 
@@ -265,11 +261,9 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
 
     // Reset Form for next candidate
     setRegFullName('');
-    setRegEmail('');
     setIsUsernameManuallyEdited(false);
     setRegUsername(generateStudentIdentifier(''));
     setRegPassword(generateCandidatePasscode());
-    setRegSeatNumber('');
     setFormError('');
     setActiveTab('roster');
   };
@@ -1156,114 +1150,6 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                     Give this username and passcode to the student to log in
                   </p>
                 </div>
-              </div>
-
-              {/* Optional Email + Exam Type */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Input
-                  label="Email Address (Optional)"
-                  type="email"
-                  value={regEmail}
-                  onChange={(e) => setRegEmail(e.target.value)}
-                  placeholder="student@example.com"
-                />
-                <div>
-                  <label className="block text-[12px] font-semibold text-[#172B4D] dark:text-slate-200 mb-1">
-                    Preferred Examination
-                  </label>
-                  <select
-                    value={regExamType}
-                    onChange={(e) => setRegExamType(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white text-[13px] focus:outline-none focus:ring-2 focus:ring-[#159A9C]/30"
-                  >
-                    <option value="JAMB UTME">JAMB UTME (4 Subjects)</option>
-                    <option value="WASSCE">WASSCE (Custom Subjects)</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Quick Subject Presets */}
-              <div className="space-y-1.5">
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                  Quick Subject Presets
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {PRESET_COMBINATIONS.map(preset => (
-                    <button
-                      key={preset.name}
-                      type="button"
-                      onClick={() => {
-                        setRegExamType(preset.examType);
-                        setRegCategory(preset.category);
-                        setRegSubjects(preset.subjects);
-                      }}
-                      className="px-2.5 py-1 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-900 hover:border-[#159A9C] hover:text-[#159A9C] text-[11px] font-semibold text-[#64748B] dark:text-slate-300 transition-colors"
-                    >
-                      {preset.name}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Subject Selection */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[12px] font-semibold text-[#172B4D] dark:text-slate-200">
-                    Registered Subjects ({regSubjects.length}{regExamType === 'JAMB UTME' ? '/4' : ''})
-                  </label>
-                  <span className="text-[11px] text-[#64748B] dark:text-slate-400">
-                    {regExamType === 'JAMB UTME' ? '4 subjects (English compulsory)' : 'Select subjects'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {allSubjects.map(sub => {
-                    const isSelected = regSubjects.includes(sub.id);
-                    const isMandatory = regExamType === 'JAMB UTME' && sub.mandatory;
-                    return (
-                      <button
-                        key={sub.id}
-                        type="button"
-                        onClick={() => toggleSubject(sub.id)}
-                        disabled={isMandatory}
-                        className={`px-3 py-2 rounded-lg border text-left flex items-center justify-between text-xs font-semibold transition-colors ${
-                          isSelected
-                            ? 'bg-[#159A9C]/10 border-[#159A9C] text-[#102A43] dark:text-teal-300'
-                            : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-700 text-[#64748B] dark:text-slate-400 hover:border-[#159A9C]/50'
-                        } ${isMandatory ? 'opacity-80 cursor-not-allowed' : ''}`}
-                      >
-                        <span className="truncate">{sub.name}</span>
-                        {isSelected && <CheckCircle2 size={14} className="text-[#159A9C] shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Optional Scheduled Exam & Seat */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-                <div>
-                  <label className="block text-[12px] font-semibold text-[#172B4D] dark:text-slate-200 mb-1">
-                    Assign Scheduled Mock (Optional)
-                  </label>
-                  <select
-                    value={regScheduledExamId}
-                    onChange={(e) => setRegScheduledExamId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white text-xs"
-                  >
-                    <option value="">— Student chooses on dashboard —</option>
-                    {scheduledExams.map(ex => (
-                      <option key={ex.id} value={ex.id}>
-                        {ex.title} • {ex.durationMinutes} mins
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <Input
-                  label="Seat / Label (Optional)"
-                  value={regSeatNumber}
-                  onChange={(e) => setRegSeatNumber(e.target.value)}
-                  placeholder="Auto if blank"
-                />
               </div>
 
               <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-700 flex items-center justify-end gap-3">
