@@ -356,7 +356,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
           <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200">
             Enter School Registration Code
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               value={schoolCodeInput}
@@ -365,9 +365,9 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
                 setValidatedSchoolCode(null);
               }}
               placeholder="e.g. SCH-7A4B9C"
-              className="flex-1 px-3 py-2 rounded-lg text-sm font-mono uppercase border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
+              className="min-w-0 flex-1 px-3 py-2 rounded-lg text-sm font-mono uppercase border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
             />
-            <Button type="button" variant="primary" size="sm" onClick={handleValidateSchoolCode}>
+            <Button type="button" variant="primary" size="sm" onClick={handleValidateSchoolCode} className="whitespace-nowrap shrink-0">
               Verify Code
             </Button>
           </div>
@@ -394,7 +394,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
           <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200">
             Paste Invitation Token
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               value={inviteTokenInput}
@@ -402,10 +402,10 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
                 setInviteTokenInput(e.target.value);
                 setValidatedInvite(null);
               }}
-              placeholder="Paste token from invitation link"
-              className="flex-1 px-3 py-2 rounded-lg text-xs font-mono border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
+              placeholder="Paste invitation token"
+              className="min-w-0 flex-1 px-3 py-2 rounded-lg text-xs font-mono border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
             />
-            <Button type="button" variant="primary" size="sm" onClick={handleValidateInvite}>
+            <Button type="button" variant="primary" size="sm" onClick={handleValidateInvite} className="whitespace-nowrap shrink-0">
               Verify Invite
             </Button>
           </div>

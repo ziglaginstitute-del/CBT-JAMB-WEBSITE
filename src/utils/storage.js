@@ -1,3 +1,4 @@
+import { supabase } from '../supabaseClient';
 import { QUESTION_BANK as SEED_QUESTIONS, SUBJECTS } from '../data/questions';
 import {
   fetchCandidates,
@@ -435,6 +436,20 @@ export const resetTenantLocalCache = (newScope) => {
 
 export const syncFromSupabase = async () => {
   try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session?.user) {
+      // Unauthenticated visitors cannot read private tables (RLS/REVOKE); fetch public mocks only
+      try {
+        const { data: pubExams } = await supabase.rpc('get_public_scheduled_exams');
+        if (Array.isArray(pubExams)) {
+          localStorage.setItem(SCHEDULED_EXAMS_KEY, JSON.stringify(pubExams));
+        }
+      } catch {
+        // Ignore offline/public sync errors
+      }
+      return;
+    }
+
     const activeScope = getActiveInstitutionScope();
     const isScopedInstitution = activeScope !== 'global';
     resetTenantLocalCache(activeScope);

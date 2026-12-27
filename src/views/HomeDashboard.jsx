@@ -249,11 +249,12 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
               <span>Continue with Google Account</span>
             </Button>
 
-            <div className="relative flex items-center justify-center my-5">
-              <div className="border-t border-[#E2E8F0] dark:border-slate-700 w-full" />
-              <span className="bg-white dark:bg-slate-800 px-3 text-[11px] font-medium text-[#64748B] dark:text-slate-400 uppercase tracking-wider shrink-0">
+            <div className="flex items-center gap-3 my-5">
+              <div className="flex-1 border-t border-[#E2E8F0] dark:border-slate-700" />
+              <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400 uppercase tracking-wider shrink-0">
                 Or sign in manually
               </span>
+              <div className="flex-1 border-t border-[#E2E8F0] dark:border-slate-700" />
             </div>
 
             <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
@@ -308,12 +309,12 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                     </button>
                   }
                 />
-                <div className="flex items-center justify-between text-[12px] text-[#64748B] dark:text-slate-400">
+                <div className="flex items-center justify-between gap-2 text-[12px] text-[#64748B] dark:text-slate-400">
                   <span>Case-sensitive candidate access code</span>
                   <button
                     type="button"
                     onClick={() => setShowForgotHelp(true)}
-                    className="text-[#159A9C] hover:underline font-medium"
+                    className="text-[#159A9C] hover:underline font-medium whitespace-nowrap shrink-0"
                   >
                     Forgot passcode?
                   </button>
