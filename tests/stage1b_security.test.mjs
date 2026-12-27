@@ -126,6 +126,54 @@ test('11. Targeted Legacy RPC remediation revokes PUBLIC/anon/authenticated on l
   assert.match(enrolmentJs, /accept_candidate_invitation/);
 });
 
+test('12. Independent candidate fixes: email_verified sync trigger/RPC, username Edge Function login & platform-wide admin workspace', () => {
+  const indFixSql = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_independent_candidate_fixes.sql'), 'utf8');
+  assert.match(indFixSql, /create or replace function public\.guard_independent_profile_fields\(\)[\s\S]*?security invoker/i);
+  assert.match(indFixSql, /current_user in \('postgres', 'supabase_admin', 'service_role'\)/i);
+  assert.match(indFixSql, /create or replace function public\.sync_independent_email_verification\(\)/i);
+  assert.match(indFixSql, /revoke all on function public\.sync_independent_email_verification\(\) from public, anon;/i);
+  assert.match(indFixSql, /grant execute on function public\.sync_independent_email_verification\(\) to authenticated;/i);
+
+  const edgeFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/candidate-username-login/index.ts'), 'utf8');
+  assert.match(edgeFn, /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.match(edgeFn, /SUPABASE_ANON_KEY/);
+  assert.match(edgeFn, /authClient\.auth\.signInWithPassword/);
+  assert.match(edgeFn, /check_and_increment_username_login_rate_limit/);
+  assert.match(edgeFn, /resolve_auth_candidate_by_username/);
+  assert.doesNotMatch(edgeFn, /attemptsMap/);
+  assert.doesNotMatch(edgeFn, /\.ilike\(/);
+  assert.doesNotMatch(edgeFn, /status\s*:\s*403|genericFailure\(403/);
+  assert.match(edgeFn, /Invalid username or password\./);
+
+  const indFixSql2 = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_independent_candidate_fixes.sql'), 'utf8');
+  assert.match(indFixSql2, /create table if not exists public\.username_login_attempts/i);
+  assert.match(indFixSql2, /lower\(trim\(c\.username\)\)\s*=\s*v_clean_user/i);
+  assert.match(indFixSql2, /v_email_confirmed_at is null/i);
+  assert.match(indFixSql2, /revoke all on function public\.resolve_auth_candidate_by_username\(text\) from public, anon, authenticated;/i);
+  assert.match(indFixSql2, /revoke all on function public\.check_and_increment_username_login_rate_limit\(text, integer, integer\) from public, anon, authenticated;/i);
+
+  const rollbackSql = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_independent_candidate_fixes_rollback.sql'), 'utf8');
+  assert.match(rollbackSql, /drop table if exists public\.username_login_attempts;/i);
+  assert.match(rollbackSql, /create or replace function public\.guard_independent_profile_fields\(\)/i);
+  assert.match(rollbackSql, /create or replace function public\.register_independent_candidate\(/i);
+
+  const homeJsx = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+  const loginJsx = fs.readFileSync(path.join(rootDir, 'src/components/CandidateLogin.jsx'), 'utf8');
+  const adminLayoutJsx = fs.readFileSync(path.join(rootDir, 'src/components/AdminLayout.jsx'), 'utf8');
+  const supaServiceJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+
+  assert.match(homeJsx, /signInCandidateWithIdentifier/);
+  assert.match(homeJsx, /fetchCandidateByAuthUserId/);
+  assert.match(homeJsx, /legacyMatched\.password !== '\[AUTH_MANAGED\]'/);
+  assert.match(loginJsx, /signInCandidateWithIdentifier/);
+  assert.match(loginJsx, /legacyMatched\.password !== '\[AUTH_MANAGED\]'/);
+  assert.match(adminLayoutJsx, /PLATFORM_INDEPENDENT_WORKSPACE/);
+  assert.match(adminLayoutJsx, /fetchMyPlatformAdminStatus/);
+  assert.match(supaServiceJs, /isPlatformIndependentScope/);
+  assert.match(supaServiceJs, /sync_independent_email_verification/);
+  assert.match(supaServiceJs, /candidate-username-login/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

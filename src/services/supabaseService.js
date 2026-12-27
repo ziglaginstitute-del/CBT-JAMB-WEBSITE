@@ -19,14 +19,24 @@ export const getCurrentUserId = async () => {
   }
 };
 
-const getActiveInstitutionId = () => {
+const getActiveInstitutionRecord = () => {
   try {
     const raw = localStorage.getItem('prepcbt_active_institution');
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed?.institutionId || null;
+    return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
+};
+
+const getActiveInstitutionId = () => {
+  const parsed = getActiveInstitutionRecord();
+  if (!parsed || parsed.scope === 'platform_independent') return null;
+  return parsed.institutionId || null;
+};
+
+const isPlatformIndependentScope = () => {
+  const parsed = getActiveInstitutionRecord();
+  return parsed?.scope === 'platform_independent';
 };
 
 // Verify whether the current Supabase Auth session belongs to a Platform Admin or active Institution Staff
@@ -123,17 +133,64 @@ export const checkSupabaseStatus = async () => {
   }
 };
 
+const mapCandidateRow = (row) => {
+  const rawResult = row.exam_result || null;
+  const hasRealSubmission = Boolean(
+    rawResult && (rawResult.submittedAt || rawResult.totalScore !== undefined)
+  );
+  const cleanResult = hasRealSubmission
+    ? (() => {
+        const { examHistory: _ignored, ...rest } = rawResult;
+        return rest;
+      })()
+    : null;
+  const restoredHistory = Array.isArray(rawResult?.examHistory)
+    ? rawResult.examHistory.filter(att => att && (att.submittedAt || att.totalScore !== undefined))
+    : (cleanResult ? [cleanResult] : []);
+
+  const normalizedStatus =
+    hasRealSubmission && (row.status === 'Pending' || row.status === 'In Progress')
+      ? 'Completed'
+      : row.status;
+
+  return {
+    id: row.id,
+    userId: row.user_id || null,
+    candidateType: row.candidate_type || (row.institution_id ? 'institutional' : 'independent'),
+    institutionId: row.institution_id || null,
+    fullName: row.full_name,
+    examType: row.exam_type,
+    category: row.category,
+    username: row.username,
+    password: row.password,
+    email: row.email || rawResult?.email || '',
+    resultsReleased: row.results_released ?? rawResult?.resultsReleased ?? false,
+    registeredSubjects: row.registered_subjects || [],
+    center: row.center,
+    seatNumber: row.seat_number,
+    scheduledExamId: row.scheduled_exam_id,
+    status: normalizedStatus,
+    attemptStatus: cleanResult?.submissionType === 'auto' ? 'Auto-Submitted' : (hasRealSubmission ? 'Submitted' : (normalizedStatus === 'In Progress' ? 'In Progress' : 'Not Started')),
+    examResult: cleanResult,
+    examHistory: restoredHistory,
+    registeredAt: row.created_at
+  };
+};
+
 /**
- * Load all candidates belonging to the authenticated user
+ * Load all candidates belonging to the authenticated user / active admin workspace
  */
 export const fetchCandidates = async () => {
   try {
     const activeInstId = getActiveInstitutionId();
+    const platformIndependent = isPlatformIndependentScope();
     let query = supabase
       .from('candidates')
       .select('*')
       .order('created_at', { ascending: false });
-    if (activeInstId) {
+    if (platformIndependent) {
+      query = query.is('institution_id', null).eq('candidate_type', 'independent');
+    } else if (activeInstId) {
       query = query.eq('institution_id', activeInstId);
     }
     const { data, error } = await query;
@@ -151,48 +208,111 @@ export const fetchCandidates = async () => {
         !row.id?.startsWith('test-ping') &&
         !row.id?.startsWith('cand-seed-')
       )
-      .map(row => {
-        const rawResult = row.exam_result || null;
-        const hasRealSubmission = Boolean(
-          rawResult && (rawResult.submittedAt || rawResult.totalScore !== undefined)
-        );
-        const cleanResult = hasRealSubmission
-          ? (() => {
-              const { examHistory: _ignored, ...rest } = rawResult;
-              return rest;
-            })()
-          : null;
-        const restoredHistory = Array.isArray(rawResult?.examHistory)
-          ? rawResult.examHistory.filter(att => att && (att.submittedAt || att.totalScore !== undefined))
-          : (cleanResult ? [cleanResult] : []);
-
-        const normalizedStatus =
-          hasRealSubmission && (row.status === 'Pending' || row.status === 'In Progress')
-            ? 'Completed'
-            : row.status;
-
-        return {
-          id: row.id,
-          fullName: row.full_name,
-          examType: row.exam_type,
-          category: row.category,
-          username: row.username,
-          password: row.password,
-          email: row.email || rawResult?.email || '',
-          resultsReleased: row.results_released ?? rawResult?.resultsReleased ?? false,
-          registeredSubjects: row.registered_subjects || [],
-          center: row.center,
-          seatNumber: row.seat_number,
-          scheduledExamId: row.scheduled_exam_id,
-          status: normalizedStatus,
-          attemptStatus: cleanResult?.submissionType === 'auto' ? 'Auto-Submitted' : (hasRealSubmission ? 'Submitted' : (normalizedStatus === 'In Progress' ? 'In Progress' : 'Not Started')),
-          examResult: cleanResult,
-          examHistory: restoredHistory,
-          registeredAt: row.created_at
-        };
-      });
+      .map(mapCandidateRow);
   } catch (err) {
     console.warn('Supabase network error in fetchCandidates:', err);
+  }
+};
+
+/**
+ * Retrieve the authenticated candidate's own record via candidates.user_id = auth.uid().
+ */
+export const fetchCandidateByAuthUserId = async (authUserId) => {
+  try {
+    if (!authUserId) return null;
+    const { data, error } = await supabase
+      .from('candidates')
+      .select('*')
+      .eq('user_id', authUserId)
+      .limit(1)
+      .maybeSingle();
+    if (error || !data) return null;
+    return mapCandidateRow(data);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Synchronize candidate_independent_profiles.email_verified from auth.users.email_confirmed_at.
+ */
+export const syncIndependentEmailVerification = async () => {
+  try {
+    const { data, error } = await supabase.rpc('sync_independent_email_verification');
+    if (error) return { success: false, error };
+    return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+/**
+ * Authenticate a candidate with either Email + Password or Username + Password
+ * through Supabase Auth (direct signInWithPassword for emails; server-side
+ * Edge Function candidate-username-login for usernames).
+ */
+export const signInCandidateWithIdentifier = async ({ identifier, password }) => {
+  const cleanId = (identifier || '').trim().toLowerCase();
+  const cleanPass = password || '';
+  if (!cleanId || !cleanPass) {
+    return { success: false, error: 'Identifier and password are required.' };
+  }
+
+  try {
+    let authUser = null;
+
+    if (cleanId.includes('@')) {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: cleanId,
+        password: cleanPass
+      });
+      if (error) {
+        if (error.message?.toLowerCase().includes('email not confirmed')) {
+          return {
+            success: false,
+            emailNotConfirmed: true,
+            error: 'Please confirm your email address via the verification link sent to your inbox before signing in.'
+          };
+        }
+        return { success: false, error: 'Invalid username/email or password.' };
+      }
+      authUser = data?.user || null;
+    } else {
+      const { data, error } = await supabase.functions.invoke('candidate-username-login', {
+        body: { username: cleanId, password: cleanPass }
+      });
+
+      if (error) {
+        const status = error?.context?.status;
+        if (status === 429) {
+          return {
+            success: false,
+            error: 'Too many login attempts. Please wait 15 minutes and try again.'
+          };
+        }
+        return { success: false, error: 'Invalid username/email or password.' };
+      }
+
+      if (!data?.session?.access_token || !data?.session?.refresh_token) {
+        return { success: false, error: 'Invalid username/email or password.' };
+      }
+
+      const { data: sessData, error: sessErr } = await supabase.auth.setSession({
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token
+      });
+      if (sessErr || !sessData?.user) {
+        return { success: false, error: 'Could not establish authenticated session.' };
+      }
+      authUser = sessData.user;
+    }
+
+    if (authUser) {
+      await syncIndependentEmailVerification().catch(() => {});
+    }
+    return { success: Boolean(authUser), user: authUser };
+  } catch {
+    return { success: false, error: 'Invalid username/email or password.' };
   }
 };
 

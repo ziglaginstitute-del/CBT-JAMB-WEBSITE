@@ -410,6 +410,7 @@ export const getActiveInstitutionScope = () => {
   try {
     const raw = localStorage.getItem('prepcbt_active_institution');
     const parsed = raw ? JSON.parse(raw) : null;
+    if (parsed?.scope === 'platform_independent') return 'platform_independent';
     return parsed?.institutionId || 'global';
   } catch {
     return 'global';

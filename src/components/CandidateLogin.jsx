@@ -5,9 +5,9 @@ import {
   Sparkles, BookOpen, Clock, AlertCircle, HelpCircle, Check, MapPin,
   Mail, FileText, Printer, ExternalLink
 } from 'lucide-react';
-import { supabase } from '../supabaseClient';
+import { signInCandidateWithIdentifier, fetchCandidateByAuthUserId } from '../services/supabaseService';
 import { 
-  getCandidates, findCandidateByCredentials, findCandidateByEmail,
+  getCandidates, findCandidateByCredentials,
   getScheduledExams, getGlobalResultsReleased, getAllSubjects 
 } from '../utils/storage';
 import StudentResultReviewModal from './StudentResultReviewModal';
@@ -51,26 +51,34 @@ export default function CandidateLogin({ onLoginSuccess, onOpenAdminRoster }) {
     setErrorMessage('');
     let candidate = null;
 
-    if (userVal.trim().includes('@')) {
-      try {
-        const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-          email: userVal.trim().toLowerCase(),
-          password: passVal
-        });
-        if (!authErr && authData?.user) {
-          const all = getCandidates();
-          candidate =
-            all.find((c) => c.userId === authData.user.id) ||
-            findCandidateByEmail(authData.user.email) ||
-            null;
-        }
-      } catch {
-        // Fallback to legacy credential lookup
+    try {
+      const authRes = await signInCandidateWithIdentifier({
+        identifier: userVal,
+        password: passVal
+      });
+
+      if (authRes.emailNotConfirmed) {
+        setErrorMessage(authRes.error);
+        setVerifiedCandidate(null);
+        return;
       }
+
+      if (authRes.success && authRes.user) {
+        candidate = await fetchCandidateByAuthUserId(authRes.user.id);
+        if (!candidate) {
+          const all = getCandidates();
+          candidate = all.find((c) => c.userId === authRes.user.id) || null;
+        }
+      }
+    } catch {
+      // Fall through to legacy check for unbound accounts only
     }
 
     if (!candidate) {
-      candidate = findCandidateByCredentials(userVal, passVal);
+      const legacyMatched = findCandidateByCredentials(userVal, passVal);
+      if (legacyMatched && !legacyMatched.userId && legacyMatched.password !== '[AUTH_MANAGED]') {
+        candidate = legacyMatched;
+      }
     }
 
     if (!candidate) {

@@ -4,7 +4,11 @@ import {
   Eye, EyeOff, AlertCircle, UserPlus
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
+import {
+  registerIndependentCandidateViaRpc,
+  signInCandidateWithIdentifier,
+  fetchCandidateByAuthUserId
+} from '../services/supabaseService';
 import { consumeSchoolCodeRegistration, acceptCandidateInvitation } from '../services/enrolmentService';
 import {
   addCandidate,
@@ -65,101 +69,97 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
     setErrorMessage('');
     let candidate = null;
 
-    // 1. Prefer Supabase Auth signInWithPassword when logging in with email
-    if (userVal.trim().includes('@')) {
-      try {
-        const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-          email: userVal.trim().toLowerCase(),
-          password: passVal
-        });
-        if (!authErr && authData?.user) {
-          // Complete deferred post-confirmation onboarding if pending
-          try {
-            const rawPending = sessionStorage.getItem('prepcbt_pending_onboarding');
-            if (rawPending) {
-              const pending = JSON.parse(rawPending);
-              if (pending?.regMode === 'school_code' && pending.codeInfo) {
-                await consumeSchoolCodeRegistration({
-                  codeInfo: pending.codeInfo,
-                  fullName: pending.fullName,
-                  username: pending.username,
-                  email: authData.user.email
-                });
-              } else if (pending?.regMode === 'invitation' && pending.invitationInfo) {
-                await acceptCandidateInvitation({
-                  invitationInfo: pending.invitationInfo,
-                  fullName: pending.fullName,
-                  username: pending.username
-                });
-              } else if (pending?.fullName && pending?.username) {
-                const rpcRes = await registerIndependentCandidateViaRpc({
-                  fullName: pending.fullName,
-                  username: pending.username,
-                  examType: pending.examType || 'JAMB UTME',
-                  registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry']
-                });
-                if (!rpcRes?.success || !rpcRes.data?.id) {
-                  const isMissingRpc = rpcRes?.error?.code === '42883' || rpcRes?.error?.code === 'PGRST202';
-                  throw new Error(
-                    isMissingRpc
-                      ? 'Registration completion failed because the backend security RPC is not deployed. Please contact support.'
-                      : (rpcRes?.error?.message || 'Could not complete your candidate registration.')
-                  );
-                }
-                addCandidate({
-                  id: rpcRes.data.id,
-                  userId: authData.user.id,
-                  fullName: pending.fullName,
-                  username: pending.username,
-                  password: '[AUTH_MANAGED]',
-                  email: authData.user.email,
-                  examType: pending.examType || 'JAMB UTME',
-                  category: 'Online Self-Service',
-                  candidateType: 'independent',
-                  isSelfRegistered: true,
-                  resultsReleased: true,
-                  registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
-                  durationMinutes: pending.durationMinutes || 120,
-                  center: 'PrepCBT Online Portal (Independent)',
-                  status: 'Pending'
-                }, { skipCloudSync: true });
-              }
-              sessionStorage.removeItem('prepcbt_pending_onboarding');
-            }
-          } catch (onbErr) {
-            console.warn('Deferred email confirmation onboarding notice:', onbErr);
-            setErrorMessage(onbErr?.message || 'Could not complete post-verification onboarding. Please try again or contact support.');
-            setVerifiedCandidate(null);
-            return;
-          }
+    // 1. Authenticate via Supabase Auth for BOTH email and username identifiers
+    try {
+      const authRes = await signInCandidateWithIdentifier({
+        identifier: userVal,
+        password: passVal
+      });
 
-          await syncFromSupabase().catch(() => {});
-          const all = getCandidates();
-          candidate =
-            all.find((c) => c.userId === authData.user.id) ||
-            findCandidateByEmail(authData.user.email) ||
-            null;
-        } else if (authErr && authErr.message?.toLowerCase().includes('email not confirmed')) {
-          setErrorMessage('Please confirm your email address via the verification link sent to your inbox before signing in.');
+      if (authRes.emailNotConfirmed) {
+        setErrorMessage(authRes.error);
+        setVerifiedCandidate(null);
+        return;
+      }
+
+      if (authRes.success && authRes.user) {
+        // Complete deferred post-confirmation onboarding if pending
+        try {
+          const rawPending = sessionStorage.getItem('prepcbt_pending_onboarding');
+          if (rawPending) {
+            const pending = JSON.parse(rawPending);
+            if (pending?.regMode === 'school_code' && pending.codeInfo) {
+              await consumeSchoolCodeRegistration({
+                codeInfo: pending.codeInfo,
+                fullName: pending.fullName,
+                username: pending.username,
+                email: authRes.user.email
+              });
+            } else if (pending?.regMode === 'invitation' && pending.invitationInfo) {
+              await acceptCandidateInvitation({
+                invitationInfo: pending.invitationInfo,
+                fullName: pending.fullName,
+                username: pending.username
+              });
+            } else if (pending?.fullName && pending?.username) {
+              const rpcRes = await registerIndependentCandidateViaRpc({
+                fullName: pending.fullName,
+                username: pending.username,
+                examType: pending.examType || 'JAMB UTME',
+                registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry']
+              });
+              if (!rpcRes?.success || !rpcRes.data?.id) {
+                const isMissingRpc = rpcRes?.error?.code === '42883' || rpcRes?.error?.code === 'PGRST202';
+                throw new Error(
+                  isMissingRpc
+                    ? 'Registration completion failed because the backend security RPC is not deployed. Please contact support.'
+                    : (rpcRes?.error?.message || 'Could not complete your candidate registration.')
+                );
+              }
+              addCandidate({
+                id: rpcRes.data.id,
+                userId: authRes.user.id,
+                fullName: pending.fullName,
+                username: pending.username,
+                password: '[AUTH_MANAGED]',
+                email: authRes.user.email,
+                examType: pending.examType || 'JAMB UTME',
+                category: 'Online Self-Service',
+                candidateType: 'independent',
+                isSelfRegistered: true,
+                resultsReleased: true,
+                registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
+                durationMinutes: pending.durationMinutes || 120,
+                center: 'PrepCBT Online Portal (Independent)',
+                status: 'Pending'
+              }, { skipCloudSync: true });
+            }
+            sessionStorage.removeItem('prepcbt_pending_onboarding');
+          }
+        } catch (onbErr) {
+          console.warn('Deferred email confirmation onboarding notice:', onbErr);
+          setErrorMessage(onbErr?.message || 'Could not complete post-verification onboarding. Please try again or contact support.');
           setVerifiedCandidate(null);
           return;
         }
-      } catch (err) {
-        console.warn('Supabase Auth candidate login check failed:', err);
+
+        // Retrieve candidate authoritatively by candidates.user_id = auth.uid()
+        candidate = await fetchCandidateByAuthUserId(authRes.user.id);
+        await syncFromSupabase().catch(() => {});
+        if (!candidate) {
+          const all = getCandidates();
+          candidate = all.find((c) => c.userId === authRes.user.id) || null;
+        }
       }
+    } catch (err) {
+      console.warn('Supabase Auth candidate login check failed:', err);
     }
 
-    // 2. Fallback to legacy credential lookup (preserves existing username/regNo accounts)
+    // 2. Fallback ONLY for legacy unbound accounts (user_id IS NULL); never for [AUTH_MANAGED]
     if (!candidate) {
-      candidate = findCandidateByCredentials(userVal, passVal);
-    }
-
-    if (!candidate) {
-      try {
-        await syncFromSupabase();
-        candidate = findCandidateByCredentials(userVal, passVal);
-      } catch (err) {
-        console.warn('Supabase sync check failed:', err);
+      const legacyMatched = findCandidateByCredentials(userVal, passVal);
+      if (legacyMatched && !legacyMatched.userId && legacyMatched.password !== '[AUTH_MANAGED]') {
+        candidate = legacyMatched;
       }
     }
 

@@ -114,6 +114,49 @@ test('Isolated Supabase Integration Suite (Stage 1B & Stage 2)', async (t) => {
         .update({ institution_id: instA.id })
         .eq('id', regData.id);
       assert.ok(directUpdErr, 'Ordinary candidate cannot update protected identity fields');
+
+      // Email verification sync: confirmed Auth user gets email_verified = true, and cannot tamper directly
+      const { data: syncData, error: syncErr } = await indClient.rpc('sync_independent_email_verification');
+      assert.ifError(syncErr);
+      assert.equal(syncData.emailVerified, true);
+
+      const { data: profRow } = await indClient
+        .from('candidate_independent_profiles')
+        .select('email_verified')
+        .eq('candidate_id', regData.id)
+        .single();
+      assert.equal(profRow.email_verified, true, 'Verified Auth user must have email_verified = true');
+
+      // Idempotent re-registration does not duplicate candidate
+      const { data: reRegData, error: reRegErr } = await indClient.rpc('register_independent_candidate', {
+        p_full_name: 'Independent Tester',
+        p_username: `ind_${runId}`,
+        p_exam_type: 'JAMB UTME',
+        p_registered_subjects: ['english', 'mathematics', 'physics', 'chemistry']
+      });
+      assert.ifError(reRegErr);
+      assert.equal(reRegData.alreadyExists, true);
+      assert.equal(reRegData.id, regData.id);
+
+      // Exact username resolution: underscore/period/hyphen must NOT match wildcard variants
+      const { data: exactHit } = await admin.rpc('resolve_auth_candidate_by_username', { p_username: `ind_${runId}` });
+      assert.equal(exactHit?.userId, indUser.id);
+      const { data: wildcardMiss } = await admin.rpc('resolve_auth_candidate_by_username', { p_username: `ind_${runId.slice(0, 2)}%` });
+      assert.equal(wildcardMiss, null);
+
+      // Durable shared rate-limit table enforces limits across calls
+      const rlKey = `test-rl-${runId}`;
+      for (let i = 0; i < 3; i++) {
+        const { data: rl } = await admin.rpc('check_and_increment_username_login_rate_limit', {
+          p_rate_key: rlKey, p_max_attempts: 3, p_window_seconds: 900
+        });
+        assert.equal(rl.allowed, true);
+      }
+      const { data: rlBlocked } = await admin.rpc('check_and_increment_username_login_rate_limit', {
+        p_rate_key: rlKey, p_max_attempts: 3, p_window_seconds: 900
+      });
+      assert.equal(rlBlocked.allowed, false);
+      await admin.rpc('clear_username_login_rate_limit', { p_rate_key: rlKey });
     });
 
     // 2. School A vs School B isolation

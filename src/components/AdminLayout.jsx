@@ -5,10 +5,18 @@ import {
 } from 'lucide-react';
 import {
   fetchMyInstitutionMemberships,
+  fetchMyPlatformAdminStatus,
   getActiveInstitution,
   setActiveInstitution
 } from '../services/tenantService';
 import { resetTenantLocalCache, syncFromSupabase } from '../utils/storage';
+
+const PLATFORM_INDEPENDENT_WORKSPACE = {
+  scope: 'platform_independent',
+  institutionId: null,
+  name: 'Platform-Wide / Independent Candidates',
+  role: 'platform_admin'
+};
 
 const ADMIN_MODULES = [
   { id: 'candidates', label: 'Candidates', icon: Users, description: 'Roster, registration & credentials' },
@@ -31,16 +39,38 @@ export default function AdminLayout({
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [memberships, setMemberships] = useState([]);
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
   const [activeInst, setActiveInst] = useState(() => getActiveInstitution());
 
   useEffect(() => {
-    fetchMyInstitutionMemberships().then((list) => {
+    Promise.all([
+      fetchMyInstitutionMemberships().catch(() => []),
+      fetchMyPlatformAdminStatus().catch(() => false)
+    ]).then(([list, isPlat]) => {
       setMemberships(list);
-      if (list.length > 0 && (!activeInst || !list.some((m) => m.institutionId === activeInst.institutionId))) {
-        setActiveInst(list[0]);
-        setActiveInstitution(list[0]);
-        resetTenantLocalCache(list[0].institutionId);
-        syncFromSupabase();
+      setIsPlatformAdmin(Boolean(isPlat));
+
+      const currentIsPlatformMode = activeInst?.scope === 'platform_independent';
+      const currentIsMember = Boolean(activeInst?.institutionId && list.some((m) => m.institutionId === activeInst.institutionId));
+
+      if (isPlat) {
+        // Platform admins can stay in Platform-Wide Independent mode or any authorized institution;
+        // do not auto-lock them into list[0] if they have not chosen an institution.
+        if (!currentIsPlatformMode && !currentIsMember) {
+          setActiveInst(PLATFORM_INDEPENDENT_WORKSPACE);
+          setActiveInstitution(PLATFORM_INDEPENDENT_WORKSPACE);
+          resetTenantLocalCache('platform_independent');
+          syncFromSupabase();
+        }
+      } else {
+        // Non-platform admins can NEVER select platform-wide mode
+        if (currentIsPlatformMode || (list.length > 0 && !currentIsMember)) {
+          const fallback = list[0] || null;
+          setActiveInst(fallback);
+          setActiveInstitution(fallback);
+          resetTenantLocalCache(fallback?.institutionId || 'global');
+          syncFromSupabase();
+        }
       }
     }).catch(() => {});
   }, []);
@@ -174,15 +204,23 @@ export default function AdminLayout({
             </button>
           </div>
 
-          {!isCollapsed && memberships.length > 0 && (
+          {!isCollapsed && (isPlatformAdmin || memberships.length > 0) && (
             <div className="px-2 pb-2">
               <label className="block text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400 mb-1">
-                Active Institution
+                Active Workspace
               </label>
               <select
-                value={activeInst?.institutionId || ''}
+                value={activeInst?.scope === 'platform_independent' ? '__platform_independent__' : (activeInst?.institutionId || '')}
                 onChange={(e) => {
-                  const found = memberships.find((m) => m.institutionId === e.target.value) || null;
+                  const val = e.target.value;
+                  if (val === '__platform_independent__' && isPlatformAdmin) {
+                    setActiveInst(PLATFORM_INDEPENDENT_WORKSPACE);
+                    setActiveInstitution(PLATFORM_INDEPENDENT_WORKSPACE);
+                    resetTenantLocalCache('platform_independent');
+                    window.location.reload();
+                    return;
+                  }
+                  const found = memberships.find((m) => m.institutionId === val) || null;
                   setActiveInst(found);
                   setActiveInstitution(found);
                   resetTenantLocalCache(found?.institutionId || 'global');
@@ -190,6 +228,11 @@ export default function AdminLayout({
                 }}
                 className="w-full px-2.5 py-1.5 rounded-lg text-xs border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-white font-semibold"
               >
+                {isPlatformAdmin && (
+                  <option value="__platform_independent__">
+                    Platform-Wide / Independent Candidates
+                  </option>
+                )}
                 {memberships.map((m) => (
                   <option key={m.institutionId} value={m.institutionId}>
                     {m.name} ({m.role})
