@@ -243,7 +243,7 @@ begin
   insert into public.candidate_invitations (
     institution_id, enrollment_id, candidate_id, email, token_hash, expires_at, status, invitation_type
   ) values (
-    p_institution_id, v_enrolment_id, v_cand.id, nullif(lower(trim(coalesce(v_cand.email, ''))), ''),
+    p_institution_id, v_enrolment_id, v_cand.id, nullif(lower(trim(coalesce(v_cand.exam_result->>'email', ''))), ''),
     v_clean_hash, v_expires_at, 'pending', 'activation'
   )
   returning id into v_inv_id;

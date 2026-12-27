@@ -192,7 +192,6 @@ Deno.serve(async (req: Request) => {
           full_name: fullName,
           username,
           password: '[AUTH_MANAGED]',
-          email: null,
           exam_type: examType,
           category: instRow.name,
           candidate_type: 'institutional',
