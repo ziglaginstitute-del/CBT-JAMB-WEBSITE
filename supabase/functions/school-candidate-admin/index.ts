@@ -96,15 +96,16 @@ Deno.serve(async (req: Request) => {
   }
 
   // Authorize caller: must be platform admin OR owner/admin/staff of this institution
-  const [{ data: isPlat }, { data: hasInstRole }] = await Promise.all([
+  const [{ data: isPlat }, { data: isAdm }, { data: hasInstRole }] = await Promise.all([
     callerClient.rpc('is_platform_admin'),
+    callerClient.rpc('is_admin'),
     callerClient.rpc('has_institution_role', {
-      p_institution_id: institutionId,
+      p_inst_id: institutionId,
       p_roles: ['owner', 'admin', 'staff']
     })
   ]);
 
-  if (!isPlat && !hasInstRole) {
+  if (!isPlat && !isAdm && !hasInstRole) {
     return jsonResponse(403, { error: 'Unauthorised: you do not manage this institution.' });
   }
 
@@ -151,6 +152,7 @@ Deno.serve(async (req: Request) => {
         .from('candidates')
         .select('id, institution_id')
         .ilike('username', username)
+        .limit(1)
         .maybeSingle();
 
       if (existingByUser && existingByUser.id !== candidateId) {

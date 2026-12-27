@@ -366,13 +366,30 @@ export const signInSchoolStudentWithCredentials = async ({ username, password })
   }
 };
 
+const extractEdgeFunctionError = async (data, error, fallback) => {
+  if (data?.error) return data.error;
+  if (error?.context && typeof error.context.json === 'function') {
+    try {
+      const parsed = await error.context.json();
+      if (parsed?.error) return parsed.error;
+      if (parsed?.message) return parsed.message;
+    } catch {
+      // Ignore JSON parse errors
+    }
+  }
+  return error?.message || fallback;
+};
+
 export const provisionSchoolCandidatesViaEdge = async ({ institutionId, candidates }) => {
   if (!supabase) return { success: false, error: 'Supabase not configured.' };
   const { data, error } = await supabase.functions.invoke('school-candidate-admin', {
     body: { action: 'provision', institutionId, candidates },
   });
   if (error || !data?.success) {
-    return { success: false, error: data?.error || error?.message || 'Failed to provision school candidates.' };
+    return {
+      success: false,
+      error: await extractEdgeFunctionError(data, error, 'Failed to provision school candidates.'),
+    };
   }
   return { success: true, candidates: data.candidates || [] };
 };
@@ -383,7 +400,10 @@ export const resetSchoolCandidatePasswordViaEdge = async ({ institutionId, candi
     body: { action: 'reset_password', institutionId, candidateId, temporaryPassword },
   });
   if (error || !data?.success) {
-    return { success: false, error: data?.error || error?.message || 'Failed to reset candidate password.' };
+    return {
+      success: false,
+      error: await extractEdgeFunctionError(data, error, 'Failed to reset candidate password.'),
+    };
   }
   return data;
 };
@@ -394,7 +414,10 @@ export const revokeSchoolCandidateCredentialsViaEdge = async ({ institutionId, c
     body: { action: 'revoke_credentials', institutionId, candidateId },
   });
   if (error || !data?.success) {
-    return { success: false, error: data?.error || error?.message || 'Failed to revoke candidate credentials.' };
+    return {
+      success: false,
+      error: await extractEdgeFunctionError(data, error, 'Failed to revoke candidate credentials.'),
+    };
   }
   return data;
 };
@@ -405,7 +428,10 @@ export const createSchoolActivationInvitationViaEdge = async ({ institutionId, c
     body: { action: 'create_activation', institutionId, candidateId, expiresInDays },
   });
   if (error || !data?.success) {
-    return { success: false, error: data?.error || error?.message || 'Failed to create activation invitation.' };
+    return {
+      success: false,
+      error: await extractEdgeFunctionError(data, error, 'Failed to create activation invitation.'),
+    };
   }
   return data;
 };
@@ -416,7 +442,10 @@ export const verifySchoolActivationTokenViaEdge = async (token) => {
     body: { action: 'verify', token },
   });
   if (error || !data?.valid) {
-    return { valid: false, error: data?.error || error?.message || 'Invalid or expired activation token.' };
+    return {
+      valid: false,
+      error: await extractEdgeFunctionError(data, error, 'Invalid or expired activation token.'),
+    };
   }
   return data;
 };
@@ -427,7 +456,10 @@ export const activateSchoolStudentViaEdge = async ({ token, newPassword }) => {
     body: { action: 'activate', token, newPassword },
   });
   if (error || !data?.success || !data?.session?.access_token) {
-    return { success: false, error: data?.error || error?.message || 'Could not activate school account.' };
+    return {
+      success: false,
+      error: await extractEdgeFunctionError(data, error, 'Could not activate school account.'),
+    };
   }
   const { data: sessionData, error: sessErr } = await supabase.auth.setSession({
     access_token: data.session.access_token,
