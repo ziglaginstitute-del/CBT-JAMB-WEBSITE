@@ -88,6 +88,23 @@ export const updateInstitutionStatus = async (institutionId, nextStatus) => {
   }
 };
 
+export const deleteInstitution = async (institutionId) => {
+  try {
+    const { error } = await supabase
+      .from('institutions')
+      .delete()
+      .eq('id', institutionId);
+    if (error) return { success: false, error: error.message };
+    const current = getActiveInstitution();
+    if (current?.institutionId === institutionId) {
+      setActiveInstitution(null);
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Delete failed.' };
+  }
+};
+
 export const registerNewInstitution = async ({ name, code, contactEmail }) => {
   try {
     const { data, error } = await supabase.rpc('register_institution', {

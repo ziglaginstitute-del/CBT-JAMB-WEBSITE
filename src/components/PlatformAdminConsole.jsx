@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Globe, Building2, Plus, CheckCircle2, PauseCircle, RefreshCw, ShieldCheck, AlertCircle, UserPlus
+  Globe, Building2, Plus, CheckCircle2, PauseCircle, RefreshCw, ShieldCheck, AlertCircle, UserPlus, Trash2
 } from 'lucide-react';
 import {
   fetchMyPlatformAdminStatus,
   fetchAllInstitutionsForPlatform,
   updateInstitutionStatus,
+  deleteInstitution,
   registerNewInstitution,
   assignInstitutionMemberByEmail
 } from '../services/tenantService';
 import { logAdminAction } from '../utils/auditLog';
-import { Card, StatusBadge, EmptyState, Button } from './ui';
+import { Card, StatusBadge, EmptyState, Button, Modal } from './ui';
 
 export default function PlatformAdminConsole() {
   const [isPlatformAdmin, setIsPlatformAdmin] = useState(false);
@@ -25,10 +26,12 @@ export default function PlatformAdminConsole() {
   const [instCode, setInstCode] = useState('');
   const [contactEmail, setContactEmail] = useState('');
 
-  // Staff / Owner Assignment form
+  // Staff / Owner Assignment & Delete confirmation state
   const [assigningInst, setAssigningInst] = useState(null);
   const [staffEmail, setStaffEmail] = useState('');
   const [staffRole, setStaffRole] = useState('owner');
+  const [deletingInst, setDeletingInst] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const loadData = async () => {
     setIsLoading(true);
@@ -108,6 +111,27 @@ export default function PlatformAdminConsole() {
       setTimeout(() => setStatusMessage(''), 4000);
     } else {
       setErrorMessage(res.error || 'Could not assign staff member.');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingInst) return;
+    setIsDeleting(true);
+    setErrorMessage('');
+    const res = await deleteInstitution(deletingInst.id);
+    setIsDeleting(false);
+    if (res.success) {
+      logAdminAction({
+        action: 'delete_institution',
+        target: deletingInst.name,
+        details: `Deleted institution ${deletingInst.code}`
+      });
+      setStatusMessage(`Deleted institution "${deletingInst.name}" (${deletingInst.code}).`);
+      setDeletingInst(null);
+      setTimeout(() => setStatusMessage(''), 4000);
+      loadData();
+    } else {
+      setErrorMessage(res.error || 'Failed to delete institution.');
     }
   };
 
@@ -276,6 +300,15 @@ export default function PlatformAdminConsole() {
                             <span>Suspend</span>
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => setDeletingInst(inst)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-[#DC2626] text-[#64748B] hover:text-white dark:bg-slate-800 dark:text-slate-300 text-xs font-semibold transition-colors"
+                          title={`Delete ${inst.name}`}
+                        >
+                          <Trash2 size={12} />
+                          <span>Delete</span>
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -329,6 +362,37 @@ export default function PlatformAdminConsole() {
           </form>
         </Card>
       )}
+
+      <Modal
+        isOpen={Boolean(deletingInst)}
+        onClose={() => !isDeleting && setDeletingInst(null)}
+        title="Delete Institution"
+        description="Permanent multi-tenant cleanup"
+        size="sm"
+        footer={
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setDeletingInst(null)} disabled={isDeleting}>
+              Cancel
+            </Button>
+            <Button variant="danger" size="sm" onClick={handleConfirmDelete} loading={isDeleting}>
+              Confirm Delete
+            </Button>
+          </div>
+        }
+      >
+        {deletingInst && (
+          <div className="space-y-2 text-[13px] text-[#64748B] dark:text-slate-300">
+            <p>
+              Are you sure you want to permanently delete{' '}
+              <strong className="text-[#172B4D] dark:text-white">{deletingInst.name}</strong>{' '}
+              (<span className="font-mono">{deletingInst.code}</span>)?
+            </p>
+            <p className="text-xs text-[#DC2626] dark:text-rose-300">
+              This will remove its staff memberships, private questions, scheduled exams, and institutional candidate records. Independent candidates and their personal history are not affected.
+            </p>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
