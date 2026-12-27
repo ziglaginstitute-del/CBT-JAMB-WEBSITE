@@ -126,7 +126,16 @@ revoke all on table public.exam_history from public, anon;
 revoke all on table public.candidate_independent_profiles from public, anon;
 revoke all on table public.candidate_institution_enrollments from public, anon;
 
-grant select, insert, update, delete on table public.candidates to authenticated;
+grant select, insert, delete on table public.candidates to authenticated;
+revoke update on table public.candidates from authenticated;
+grant update (
+  full_name, exam_type, category, username, registered_subjects,
+  center, seat_number, scheduled_exam_id, status, exam_result,
+  extra_time_minutes, attendance_status, updated_at
+) on table public.candidates to authenticated;
+
+-- Protect audit_logs from modification or deletion by untrusted roles
+revoke update, delete on table public.audit_logs from public, anon, authenticated;
 grant select, insert, update, delete on table public.questions to authenticated;
 grant select, insert, update, delete on table public.scheduled_exams to authenticated;
 grant select, insert, update, delete on table public.exam_history to authenticated;
@@ -200,7 +209,7 @@ create policy "Candidates delete scoped"
 
 -- Protect sensitive candidate identity & auth fields using SECURITY INVOKER
 -- so current_user/auth.uid()/auth.role() reflect the actual caller.
--- Trusted server-side RPCs set transaction-local GUC prepcbt.trusted_rpc = 'on'.
+-- Inside SECURITY DEFINER RPCs owned by postgres, current_user is genuinely 'postgres'.
 create or replace function public.guard_candidate_identity_fields()
 returns trigger
 language plpgsql
@@ -208,14 +217,13 @@ security invoker
 set search_path = pg_catalog, public, pg_temp
 as $$
 declare
-  v_is_trusted_rpc boolean := (pg_catalog.current_setting('prepcbt.trusted_rpc', true) = 'on');
-  v_is_service boolean := (
-    auth.role() = 'service_role'
-    or (auth.uid() is null and current_user in ('postgres', 'supabase_admin', 'service_role'))
+  v_is_trusted_server boolean := (
+    current_user in ('postgres', 'supabase_admin', 'service_role')
+    or auth.role() = 'service_role'
   );
   v_is_platform boolean := public.is_platform_admin();
 begin
-  if v_is_trusted_rpc or v_is_service or v_is_platform then
+  if v_is_trusted_server or v_is_platform then
     return new;
   end if;
 
@@ -819,8 +827,6 @@ begin
       end if;
     end if;
 
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'on', true);
-
     update public.candidates
     set user_id = v_uid,
         updated_at = timezone('utc'::text, now())
@@ -828,7 +834,6 @@ begin
       and (user_id is null or user_id = v_uid);
 
     get diagnostics v_rows_updated = row_count;
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'off', true);
     if v_rows_updated <> 1 then
       raise exception 'Failed to bind candidate profile to authenticated user.';
     end if;
@@ -841,7 +846,6 @@ begin
     end if;
 
     v_cand_id := 'cand-' || replace(pg_catalog.gen_random_uuid()::text, '-', '');
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'on', true);
     insert into public.candidates (
       id, user_id, full_name, username, password, exam_type, category,
       candidate_type, institution_id, center, status, exam_result
@@ -850,7 +854,6 @@ begin
       'JAMB UTME', v_inst.name, 'institutional', v_inst.id, v_inst.name, 'Pending',
       jsonb_build_object('email', coalesce(nullif(trim(v_inv.email), ''), v_auth_email, ''), 'resultsReleased', false)
     );
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'off', true);
   end if;
 
   -- Enforce explicit enrolment lifecycle transitions (never reactivate suspended/withdrawn/completed)
@@ -1025,14 +1028,11 @@ begin
       raise exception 'Target candidate belongs to a different institution.';
     end if;
 
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'on', true);
-
     update public.candidates
     set user_id = v_uid, updated_at = timezone('utc'::text, now())
     where id = v_cand_id and (user_id is null or user_id = v_uid);
 
     get diagnostics v_rows_updated = row_count;
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'off', true);
     if v_rows_updated <> 1 then
       raise exception 'Failed to bind candidate profile to authenticated user.';
     end if;
@@ -1045,7 +1045,6 @@ begin
     end if;
 
     v_cand_id := 'cand-' || replace(pg_catalog.gen_random_uuid()::text, '-', '');
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'on', true);
     insert into public.candidates (
       id, user_id, full_name, username, password, exam_type, category,
       candidate_type, institution_id, center, status, exam_result
@@ -1054,7 +1053,6 @@ begin
       'JAMB UTME', v_inst.name, 'institutional', v_inst.id, v_inst.name, 'Pending',
       jsonb_build_object('email', coalesce(nullif(v_auth_email, ''), v_clean_email, ''), 'resultsReleased', false)
     );
-    perform pg_catalog.set_config('prepcbt.trusted_rpc', 'off', true);
   end if;
 
   -- Enforce explicit enrolment lifecycle transitions (never reactivate suspended/withdrawn/completed)
@@ -1607,7 +1605,7 @@ grant execute on function public.verify_scheduled_exam_pin(text) to authenticate
 -- 15. REMEDIATE submit_candidate_attempt
 --     Revokes PUBLIC/anon; enforces auth.uid() candidate ownership,
 --     institutional enrolment, deadline validation, duplicate prevention,
---     and trusted server-side scoring from public.questions.correct_option.
+--     and authoritative server-side scoring from scheduled_exams / questions.
 -- ============================================================================
 create or replace function public.submit_candidate_attempt(
   p_candidate_id text,
@@ -1635,13 +1633,17 @@ declare
   v_inst_id uuid := null;
   v_existing_attempt_cand_id text;
   v_responses jsonb := coalesce(p_exam_result->'responses', p_exam_result->'answers', '{}'::jsonb);
-  v_total_questions integer := 0;
+  v_allowed_qids text[] := null;
+  v_total_exam_questions integer := 0;
+  v_attempted_count integer := 0;
   v_correct_count integer := 0;
-  v_computed_max integer := greatest(1, coalesce(p_max_score, 400));
+  v_computed_max integer := 400;
   v_computed_score integer := 0;
   v_computed_pct numeric(5,2) := 0;
   v_computed_subjects jsonb := '{}'::jsonb;
   v_official_result jsonb;
+  v_bad_qid text;
+  v_bad_opt text;
 begin
   if v_uid is null then
     raise exception 'Authentication required to submit an examination attempt.';
@@ -1722,40 +1724,113 @@ begin
     ) then
       raise exception 'A submission already exists for this scheduled examination.';
     end if;
+
+    select array_agg(distinct coalesce(elem->>'id', trim(both '"' from elem::text)))
+    into v_allowed_qids
+    from pg_catalog.jsonb_each(coalesce(v_exam.questions_by_subject, '{}'::jsonb)) as subj(k, arr),
+         pg_catalog.jsonb_array_elements(case when pg_catalog.jsonb_typeof(arr) = 'array' then arr else '[]'::jsonb end) as elem
+    where coalesce(elem->>'id', trim(both '"' from elem::text)) <> '';
+
+    v_total_exam_questions := coalesce(array_length(v_allowed_qids, 1), 0);
+    v_computed_max := case
+      when lower(coalesce(v_exam.exam_type, '')) like '%jamb%' then 400
+      else greatest(100, v_total_exam_questions)
+    end;
   else
     v_inst_id := v_cand.institution_id;
+    v_computed_max := case
+      when lower(coalesce(p_exam_type, '')) like '%jamb%' then 400
+      else 100
+    end;
   end if;
 
-  -- Server-side scoring against authoritative public.questions.correct_option
+  select r.qid into v_bad_qid
+  from pg_catalog.jsonb_each_text(v_responses) as r(qid, val)
+  where nullif(trim(coalesce(r.val, '')), '') is not null
+    and not exists (
+      select 1 from public.questions q
+      where q.id = r.qid
+        and q.status = 'active'
+        and (
+          (v_is_scheduled and (v_allowed_qids is null or r.qid = any(v_allowed_qids)))
+          or (
+            not v_is_scheduled
+            and q.mock_only = false
+            and (
+              (q.owner_type = 'platform' and q.visibility = 'platform_shared')
+              or (
+                q.owner_type = 'institution'
+                and q.visibility = 'institution_private'
+                and exists (
+                  select 1
+                  from public.candidate_institution_enrollments e
+                  join public.institutions i on i.id = e.institution_id
+                  where e.candidate_id = v_cand.id
+                    and e.institution_id = q.institution_id
+                    and e.status = 'active'
+                    and i.status = 'active'
+                )
+              )
+            )
+          )
+        )
+    )
+  limit 1;
+
+  if v_bad_qid is not null then
+    raise exception 'Invalid or unauthorised question ID in submission: %', v_bad_qid;
+  end if;
+
+  select r.val into v_bad_opt
+  from pg_catalog.jsonb_each_text(v_responses) as r(qid, val)
+  join public.questions q on q.id = r.qid
+  where nullif(trim(coalesce(r.val, '')), '') is not null
+    and not exists (
+      select 1
+      from pg_catalog.jsonb_array_elements(case when pg_catalog.jsonb_typeof(q.options) = 'array' then q.options else '[]'::jsonb end) as opt
+      where upper(trim(coalesce(opt->>'id', opt->>'label', trim(both '"' from opt::text)))) = upper(trim(r.val))
+    )
+  limit 1;
+
+  if v_bad_opt is not null then
+    raise exception 'Invalid answer option submitted: %', v_bad_opt;
+  end if;
+
   select
     count(*),
-    count(*) filter (where upper(trim(coalesce(r.val, ''))) = upper(trim(q.correct_option)))
-  into v_total_questions, v_correct_count
+    count(*) filter (where upper(trim(r.val)) = upper(trim(q.correct_option)))
+  into v_attempted_count, v_correct_count
   from pg_catalog.jsonb_each_text(v_responses) as r(qid, val)
-  join public.questions q on q.id = r.qid;
+  join public.questions q on q.id = r.qid
+  where nullif(trim(coalesce(r.val, '')), '') is not null;
+
+  if not v_is_scheduled or v_total_exam_questions = 0 then
+    v_total_exam_questions := v_attempted_count;
+  end if;
 
   select coalesce(jsonb_object_agg(
     subj,
     jsonb_build_object(
       'correct', corr_cnt,
-      'total', tot_cnt,
-      'percentage', round((corr_cnt::numeric / greatest(tot_cnt, 1)) * 100, 2)
+      'attempted', att_cnt,
+      'percentage', round((corr_cnt::numeric / greatest(att_cnt, 1)) * 100, 2)
     )
   ), '{}'::jsonb)
   into v_computed_subjects
   from (
     select
       q.subject as subj,
-      count(*) as tot_cnt,
-      count(*) filter (where upper(trim(coalesce(r.val, ''))) = upper(trim(q.correct_option))) as corr_cnt
+      count(*) as att_cnt,
+      count(*) filter (where upper(trim(r.val)) = upper(trim(q.correct_option))) as corr_cnt
     from pg_catalog.jsonb_each_text(v_responses) as r(qid, val)
     join public.questions q on q.id = r.qid
+    where nullif(trim(coalesce(r.val, '')), '') is not null
     group by q.subject
   ) s;
 
-  if v_total_questions > 0 then
-    v_computed_pct := round((v_correct_count::numeric / v_total_questions) * 100, 2);
-    v_computed_score := round((v_correct_count::numeric / v_total_questions) * v_computed_max);
+  if v_total_exam_questions > 0 then
+    v_computed_pct := round((v_correct_count::numeric / v_total_exam_questions) * 100, 2);
+    v_computed_score := round((v_correct_count::numeric / v_total_exam_questions) * v_computed_max);
   else
     v_computed_pct := 0;
     v_computed_score := 0;
@@ -1763,14 +1838,15 @@ begin
 
   v_official_result := jsonb_build_object(
     'attemptId', trim(p_attempt_id),
-    'examType', p_exam_type,
+    'examType', coalesce(v_exam.exam_type, p_exam_type),
     'totalScore', v_computed_score,
     'maxScore', v_computed_max,
     'percentage', v_computed_pct,
     'subjectScores', v_computed_subjects,
-    'totalQuestionsGraded', v_total_questions,
+    'totalQuestions', v_total_exam_questions,
+    'attemptedCount', v_attempted_count,
     'correctCount', v_correct_count,
-    'gradingSource', case when v_total_questions > 0 then 'server_verified' else 'pending_verification' end,
+    'gradingSource', 'server_verified',
     'resultsReleased', v_released,
     'submittedAt', now(),
     'email', coalesce(v_cand.exam_result->>'email', '')
@@ -1787,7 +1863,8 @@ begin
     id, user_id, candidate_id, institution_id, scheduled_exam_id, exam_type,
     score, max_score, percentage, time_spent_seconds, subject_scores
   ) values (
-    trim(p_attempt_id), v_uid, v_cand.id, v_inst_id, nullif(trim(coalesce(p_scheduled_exam_id, '')), ''), p_exam_type,
+    trim(p_attempt_id), v_uid, v_cand.id, v_inst_id, nullif(trim(coalesce(p_scheduled_exam_id, '')), ''),
+    coalesce(v_exam.exam_type, p_exam_type),
     v_computed_score, v_computed_max, v_computed_pct, greatest(0, coalesce(p_time_spent_seconds, 0)), v_computed_subjects
   )
   on conflict (id) do nothing;
@@ -1797,7 +1874,9 @@ begin
     'status', 'Completed',
     'resultsReleased', v_released,
     'totalScore', case when v_released then v_computed_score else null end,
-    'percentage', case when v_released then v_computed_pct else null end
+    'maxScore', v_computed_max,
+    'percentage', case when v_released then v_computed_pct else null end,
+    'subjectScores', case when v_released then v_computed_subjects else null end
   );
 end;
 $$;

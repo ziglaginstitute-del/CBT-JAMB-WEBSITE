@@ -32,7 +32,8 @@ import {
   initElectronStorage,
   getActiveStudentSession, setActiveStudentSession, clearActiveStudentSession
 } from './utils/storage';
-import { createExamHistoryRecord, fetchExamHistory, verifyAdminSession, signOutAdminFromSupabase } from './services/supabaseService';
+import { supabase } from './supabaseClient';
+import { createExamHistoryRecord, fetchExamHistory, verifyAdminSession, signOutAdminFromSupabase, submitCandidateAttemptViaRpc } from './services/supabaseService';
 import { getStoredTheme, applyTheme } from './utils/theme';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
 import { logAdminAction } from './utils/auditLog';
@@ -405,15 +406,49 @@ export default function App() {
     const { questionsBySubject: _cfgQbs, ...compactConfig } = examConfig || {};
     const compactHistoryRecord = { ...historyRecord, examConfig: compactConfig };
 
-    // Await cloud persistence (with a 10s safety timeout; failed syncs are queued and auto-flushed on reconnect)
+    // Await authoritative RPC submission when Supabase Auth session is active; fallback to legacy sync otherwise
     try {
-      await Promise.race([
-        Promise.allSettled([
-          syncedCandidate ? syncCandidateToCloud(syncedCandidate) : Promise.resolve(true),
-          createExamHistoryRecord(compactHistoryRecord)
-        ]),
-        new Promise(resolve => setTimeout(resolve, 10000))
-      ]);
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user && syncedCandidate?.id) {
+        const rpcRes = await submitCandidateAttemptViaRpc({
+          candidateId: syncedCandidate.id,
+          attemptId: examConfig.attemptId || historyRecord.id,
+          scheduledExamId: examConfig.scheduledExamId || null,
+          examType: examConfig.examType || 'JAMB UTME',
+          timeSpentSeconds,
+          responses: answers
+        });
+        if (rpcRes?.success && rpcRes.data && syncedCandidate.examResult) {
+          const serverData = rpcRes.data;
+          const mergedResult = {
+            ...syncedCandidate.examResult,
+            resultsReleased: Boolean(serverData.resultsReleased),
+            ...(serverData.resultsReleased && serverData.totalScore !== null && serverData.totalScore !== undefined
+              ? {
+                  totalScore: serverData.totalScore,
+                  maxScore: serverData.maxScore || maxScore,
+                  percentage: serverData.percentage ?? percentage,
+                  subjectScores: serverData.subjectScores || subjectScores
+                }
+              : {})
+          };
+          const updatedLocal = {
+            ...syncedCandidate,
+            resultsReleased: Boolean(serverData.resultsReleased),
+            examResult: mergedResult
+          };
+          setActiveStudent(updatedLocal);
+          setActiveStudentSession(updatedLocal);
+        }
+      } else {
+        await Promise.race([
+          Promise.allSettled([
+            syncedCandidate ? syncCandidateToCloud(syncedCandidate) : Promise.resolve(true),
+            createExamHistoryRecord(compactHistoryRecord)
+          ]),
+          new Promise(resolve => setTimeout(resolve, 10000))
+        ]);
+      }
     } catch (e) {
       console.warn('Cloud submission sync notice:', e);
     }

@@ -753,3 +753,37 @@ export const createExamHistoryRecord = async (record) => {
     return null;
   }
 };
+
+/**
+ * Authoritative server-side examination submission via Stage 1B RPC.
+ * Sends candidate responses so the server computes & persists official scores.
+ */
+export const submitCandidateAttemptViaRpc = async ({
+  candidateId,
+  attemptId,
+  scheduledExamId = null,
+  examType = 'JAMB UTME',
+  timeSpentSeconds = 0,
+  responses = {}
+}) => {
+  try {
+    const { data, error } = await supabase.rpc('submit_candidate_attempt', {
+      p_candidate_id: candidateId,
+      p_attempt_id: attemptId,
+      p_scheduled_exam_id: scheduledExamId || null,
+      p_exam_type: examType,
+      p_total_score: 0,
+      p_max_score: 400,
+      p_percentage: 0,
+      p_time_spent_seconds: Math.max(0, Number(timeSpentSeconds) || 0),
+      p_subject_scores: {},
+      p_exam_result: { responses: responses || {} }
+    });
+    if (error) {
+      return { success: false, error };
+    }
+    return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};

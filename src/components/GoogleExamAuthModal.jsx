@@ -7,6 +7,7 @@ import {
 import { supabase } from '../supabaseClient';
 import { 
   findCandidateByEmail, 
+  getCandidates,
   addCandidate, 
   generateStrongPassword,
   generateUsernameFromEmail,
@@ -195,10 +196,18 @@ export default function GoogleExamAuthModal({
 
     localStorage.setItem('prepcbt_last_google_email', cleanEmail);
 
-    let existingCand = findCandidateByEmail(cleanEmail);
+    let authUserId = null;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      authUserId = sessionData?.session?.user?.id || null;
+    } catch {
+      // Ignore session check error
+    }
+
+    let existingCand = (authUserId && getCandidates().find(c => c.userId === authUserId)) || findCandidateByEmail(cleanEmail);
     if (!existingCand) {
       await syncFromSupabase().catch(() => {});
-      existingCand = findCandidateByEmail(cleanEmail);
+      existingCand = (authUserId && getCandidates().find(c => c.userId === authUserId)) || findCandidateByEmail(cleanEmail);
     }
 
     if (existingCand) {
@@ -218,10 +227,12 @@ export default function GoogleExamAuthModal({
       const cleanUsername = generateUsernameFromEmail(cleanEmail);
       const generatedPass = generateStrongPassword(10);
       const newCand = addCandidate({
+        userId: authUserId,
+        candidateType: 'independent',
         fullName: name,
         username: cleanUsername,
-        password: generatedPass,
-        email: email,
+        password: authUserId ? '[AUTH_MANAGED]' : generatedPass,
+        email: cleanEmail,
         examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
         category: examType === 'Topic Practice' ? 'Targeted Topic Practice' : 'Online Self-Service',
         registeredSubjects: selectedSubjects,
