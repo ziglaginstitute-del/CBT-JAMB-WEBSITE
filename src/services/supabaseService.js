@@ -197,24 +197,56 @@ export const fetchCandidates = async () => {
 };
 
 /**
- * Create a new candidate in Supabase
+ * Create a new candidate in Supabase.
+ * - Independent / self-registered candidates MUST go through register_independent_candidate RPC.
+ * - Institutional roster candidates MUST be inserted by an authorised institution admin
+ *   (or platform admin) without binding user_id from the client.
  */
 export const createCandidate = async (candidate) => {
   try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session?.user) {
+      return {
+        success: false,
+        error: new Error('Authenticated Supabase session is required to persist candidate records.')
+      };
+    }
+
+    const activeInstId = getActiveInstitutionId();
+    const isIndependent =
+      candidate.candidateType === 'independent' ||
+      candidate.isSelfRegistered === true ||
+      !activeInstId;
+
+    if (isIndependent && !candidate.institutionId && !activeInstId) {
+      return await registerIndependentCandidateViaRpc({
+        fullName: candidate.fullName,
+        username: candidate.username,
+        examType: candidate.examType || 'JAMB UTME',
+        registeredSubjects: candidate.registeredSubjects || ['english', 'mathematics', 'physics', 'chemistry']
+      });
+    }
+
+    const targetInstId = candidate.institutionId || activeInstId;
+    if (!targetInstId) {
+      return {
+        success: false,
+        error: new Error('An active institution workspace is required for institutional candidate creation.')
+      };
+    }
+
     const candidateEmail = candidate.email || candidate.examResult?.email || '';
     const isReleased = candidate.resultsReleased ?? candidate.examResult?.resultsReleased ?? false;
 
-    const activeInstId = getActiveInstitutionId();
     const row = {
       id: candidate.id,
-      ...(candidate.userId ? { user_id: candidate.userId } : {}),
-      ...(candidate.candidateType ? { candidate_type: candidate.candidateType } : {}),
-      ...(activeInstId ? { institution_id: activeInstId } : {}),
+      candidate_type: 'institutional',
+      institution_id: targetInstId,
       full_name: candidate.fullName,
       exam_type: candidate.examType || 'JAMB UTME',
       category: candidate.category || 'Science',
       username: candidate.username,
-      password: candidate.password,
+      password: candidate.password || '[AUTH_MANAGED]',
       registered_subjects: candidate.registeredSubjects || [],
       center: candidate.center || 'PrepCBT Center 01',
       seat_number: candidate.seatNumber || 'Seat 01',
@@ -234,7 +266,7 @@ export const createCandidate = async (candidate) => {
 
     const { data, error } = await supabase
       .from('candidates')
-      .upsert(row)
+      .insert(row)
       .select()
       .single();
 
@@ -250,7 +282,7 @@ export const createCandidate = async (candidate) => {
 };
 
 /**
- * Push all local candidates to Supabase in bulk
+ * Push institutional roster candidates to Supabase in bulk (insert-only, preserving existing records).
  */
 export const pushAllCandidatesToSupabase = async (candidatesList) => {
   try {
@@ -258,13 +290,41 @@ export const pushAllCandidatesToSupabase = async (candidatesList) => {
       return { success: true, count: 0 };
     }
 
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session?.user) {
+      return {
+        success: false,
+        error: new Error('Authenticated administrator session is required to sync candidates.')
+      };
+    }
+
+    const activeInstId = getActiveInstitutionId();
+    let isPlatform = false;
+    if (!activeInstId) {
+      const { data: platData } = await supabase.rpc('is_platform_admin');
+      isPlatform = Boolean(platData);
+    }
+
+    if (!activeInstId && !isPlatform) {
+      return {
+        success: false,
+        error: new Error('An active institution workspace or platform admin session is required to sync roster candidates.')
+      };
+    }
+
     const rows = candidatesList.map(c => ({
       id: c.id,
+      ...(activeInstId
+        ? { institution_id: activeInstId, candidate_type: 'institutional' }
+        : {
+            ...(c.institutionId ? { institution_id: c.institutionId } : {}),
+            candidate_type: c.candidateType || (c.institutionId ? 'institutional' : 'independent')
+          }),
       full_name: c.fullName,
       exam_type: c.examType || 'JAMB UTME',
       category: c.category || 'Science',
       username: c.username,
-      password: c.password,
+      password: c.password || '[AUTH_MANAGED]',
       registered_subjects: c.registeredSubjects || [],
       center: c.center || 'PrepCBT Center 01',
       seat_number: c.seatNumber || 'Seat 01',
@@ -273,9 +333,9 @@ export const pushAllCandidatesToSupabase = async (candidatesList) => {
       exam_result: c.examResult || null
     }));
 
-    const { data, error } = await supabase
+    const { error } = await supabase
       .from('candidates')
-      .upsert(rows);
+      .upsert(rows, { onConflict: 'id', ignoreDuplicates: true });
 
     if (error) {
       console.warn('Supabase pushAllCandidatesToSupabase error:', error.message);
@@ -809,6 +869,71 @@ export const registerIndependentCandidateViaRpc = async ({
       return { success: false, error };
     }
     return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+const sha256Hex = async (rawValue) => {
+  const bytes = new TextEncoder().encode(rawValue);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+};
+
+const generateRawLegacyClaimToken = () => {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randomBytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(randomBytes);
+  const chars = Array.from(randomBytes, (b) => alphabet[b % alphabet.length]);
+  return `PCBT-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}-${chars.slice(8, 12).join('')}-${chars.slice(12, 16).join('')}`;
+};
+
+/**
+ * Administrator helper: generates a cryptographically random one-time claim token,
+ * hashes it with SHA-256 before sending to issue_legacy_claim_token RPC, and returns
+ * ONLY the candidate-facing raw token for secure delivery (never exposing the hash).
+ */
+export const issueLegacyClaimTokenForCandidate = async (candidateId, expiresInHours = 48) => {
+  try {
+    const rawToken = generateRawLegacyClaimToken();
+    const tokenHash = await sha256Hex(rawToken);
+    const { data, error } = await supabase.rpc('issue_legacy_claim_token', {
+      p_candidate_id: candidateId,
+      p_token_hash: tokenHash,
+      p_expires_in_hours: expiresInHours
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error || new Error('Could not issue legacy claim token.') };
+    }
+    return {
+      success: true,
+      claimToken: rawToken,
+      tokenId: data.tokenId,
+      expiresAt: data.expiresAt
+    };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+/**
+ * Candidate helper: hashes a candidate-provided one-time claim token (if any)
+ * and calls link_legacy_candidate_account RPC under the authenticated session.
+ */
+export const linkLegacyCandidateAccountWithToken = async (candidateId, rawClaimToken = '') => {
+  try {
+    const cleanToken = String(rawClaimToken || '').trim().toUpperCase();
+    const tokenHash = cleanToken ? await sha256Hex(cleanToken) : null;
+    const { data, error } = await supabase.rpc('link_legacy_candidate_account', {
+      p_candidate_id: candidateId,
+      p_claim_token_hash: tokenHash
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error || new Error('Could not link legacy candidate account.') };
+    }
+    return { success: true, data };
   } catch (err) {
     return { success: false, error: err };
   }

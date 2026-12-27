@@ -33,7 +33,7 @@ as $$
 declare
   v_uid uuid := auth.uid();
   v_cand public.candidates%rowtype;
-  v_clean_hash text := trim(coalesce(p_token_hash, ''));
+  v_clean_hash text := lower(trim(coalesce(p_token_hash, '')));
   v_expires_at timestamptz := now() + make_interval(hours => greatest(1, coalesce(p_expires_in_hours, 48)));
   v_token_id uuid;
 begin
@@ -41,8 +41,8 @@ begin
     raise exception 'Authentication required.';
   end if;
 
-  if v_clean_hash = '' then
-    raise exception 'Hashed claim token is required.';
+  if v_clean_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'Hashed claim token must be a valid SHA-256 hex digest.';
   end if;
 
   select * into v_cand
@@ -63,6 +63,13 @@ begin
   if v_cand.user_id is not null then
     raise exception 'Candidate is already bound to a Supabase Auth identity.';
   end if;
+
+  -- Invalidate any prior unused tokens for this candidate so only the latest token is active
+  update public.legacy_account_claim_tokens
+  set expires_at = least(expires_at, now())
+  where candidate_id = v_cand.id
+    and used_at is null
+    and expires_at > now();
 
   insert into public.legacy_account_claim_tokens (
     candidate_id, institution_id, token_hash, expires_at, created_by
@@ -101,7 +108,7 @@ declare
   v_tok public.legacy_account_claim_tokens%rowtype;
   v_cand_email text;
   v_dup_count integer := 0;
-  v_clean_hash text := trim(coalesce(p_claim_token_hash, ''));
+  v_clean_hash text := lower(trim(coalesce(p_claim_token_hash, '')));
 begin
   if v_uid is null then
     raise exception 'Authentication required to link a candidate account.';

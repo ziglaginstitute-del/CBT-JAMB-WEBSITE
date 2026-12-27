@@ -1253,7 +1253,7 @@ export const saveCandidates = (candidates) => {
   }
 };
 
-export const addCandidate = (candidateData) => {
+export const addCandidate = (candidateData, options = {}) => {
   const candidates = getCandidates();
   const examType = candidateData.examType || 'JAMB UTME';
   const newCandidate = {
@@ -1274,8 +1274,10 @@ export const addCandidate = (candidateData) => {
   candidates.unshift(newCandidate);
   saveCandidates(candidates);
 
-  // Sync to Supabase in real-time
-  createCandidate(newCandidate).catch(e => console.warn('Supabase candidate create error', e));
+  // Sync to Supabase in real-time unless already persisted via an authoritative RPC
+  if (!options?.skipCloudSync) {
+    createCandidate(newCandidate).catch(e => console.warn('Supabase candidate create error', e));
+  }
 
   return newCandidate;
 };

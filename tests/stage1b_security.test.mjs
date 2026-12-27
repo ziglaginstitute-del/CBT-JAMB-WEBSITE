@@ -21,9 +21,12 @@ test('2. audit_logs cannot be updated or deleted by untrusted roles', () => {
   assert.match(stage1bSql, /revoke update, delete on table public\.audit_logs from public, anon, authenticated;/i);
 });
 
-test('3. submit_candidate_attempt derives marking_config maxScore, rejects empty scheduled exams, foreign qids, invalid options & duplicates', () => {
+test('3. submit_candidate_attempt validates marking_config without hardcoded fallbacks, rejects empty scheduled exams, foreign qids, invalid options & duplicates', () => {
   assert.match(stage1bSql, /Scheduled examination has no valid configured questions\./i);
-  assert.match(stage1bSql, /v_exam\.marking_config/i);
+  assert.match(stage1bSql, /Scheduled examination is missing a valid marking configuration\./i);
+  assert.match(stage1bSql, /Inconsistent marking configuration:/i);
+  assert.match(stage1bSql, /practice_1_mark_per_question/i);
+  assert.doesNotMatch(stage1bSql, /when lower\(coalesce\(v_exam\.exam_type, ''\)\) like '%jamb%' then 400\s+else v_total_exam_questions/i);
   assert.match(stage1bSql, /v_allowed_qids/i);
   assert.match(stage1bSql, /Invalid or unauthorised question ID in submission/i);
   assert.match(stage1bSql, /Invalid answer option submitted/i);
@@ -84,6 +87,13 @@ test('9. Frontend registration, Google Auth & submission enforce Stage 1B securi
   assert.match(regJsx, /registerIndependentCandidateViaRpc/);
   assert.match(regJsx, /prepcbt_pending_onboarding/);
   assert.match(homeJsx, /prepcbt_pending_onboarding/);
+  assert.doesNotMatch(regJsx, /error\?\.code !== '42883'/);
+  assert.doesNotMatch(enrolmentJs, /rpcErr\.code !== '42883'/);
+
+  const supaServiceJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(supaServiceJs, /issueLegacyClaimTokenForCandidate/);
+  assert.match(supaServiceJs, /linkLegacyCandidateAccountWithToken/);
+  assert.match(supaServiceJs, /ignoreDuplicates:\s*true/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

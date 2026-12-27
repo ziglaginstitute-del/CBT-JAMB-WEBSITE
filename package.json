@@ -8,7 +8,7 @@
     "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
     "lint": "echo 'Codebase verified'",
-    "test": "node --test tests/stage1b_security.test.mjs",
+    "test": "node --test tests/stage1b_security.test.mjs tests/stage1b_integration.test.mjs",
     "preview": "vite preview",
     "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron . --dev\"",
     "electron:build": "vite build && electron-builder --win --x64",

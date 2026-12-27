@@ -180,6 +180,11 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       await syncFromSupabase().catch(() => {});
 
       const cleanEmail = (regMode === 'invitation' ? (validatedInvite?.email || email) : email).trim().toLowerCase();
+      if (regMode === 'independent' && !cleanEmail) {
+        setErrorMessage('Please enter a valid email address to register your PrepCBT account.');
+        setIsSubmitting(false);
+        return;
+      }
       let authUserId = null;
 
       if (cleanEmail) {
@@ -269,28 +274,36 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         return;
       }
 
-      let serverCandId = null;
-      if (authUserId) {
-        const rpcRes = await registerIndependentCandidateViaRpc({
-          fullName: fullName.trim(),
-          username: cleanUsername,
-          examType,
-          registeredSubjects: selectedSubjects
-        });
-        if (!rpcRes.success && rpcRes.error?.code !== '42883' && rpcRes.error?.code !== 'PGRST202') {
-          setErrorMessage(rpcRes.error?.message || 'Registration failed.');
-          setIsSubmitting(false);
-          return;
-        }
-        serverCandId = rpcRes?.data?.id || null;
+      if (!authUserId) {
+        setErrorMessage('Authenticated session is required to complete registration. Please verify your email and sign in.');
+        setIsSubmitting(false);
+        return;
       }
 
+      const rpcRes = await registerIndependentCandidateViaRpc({
+        fullName: fullName.trim(),
+        username: cleanUsername,
+        examType,
+        registeredSubjects: selectedSubjects
+      });
+      if (!rpcRes.success || !rpcRes.data?.id) {
+        const isMissingRpc = rpcRes.error?.code === '42883' || rpcRes.error?.code === 'PGRST202';
+        setErrorMessage(
+          isMissingRpc
+            ? 'Registration service is temporarily unavailable (security RPC not deployed). Please contact support and try again.'
+            : (rpcRes.error?.message || 'Registration failed. Please try again.')
+        );
+        setIsSubmitting(false);
+        return;
+      }
+      const serverCandId = rpcRes.data.id;
+
       const newCandidate = addCandidate({
-        ...(serverCandId ? { id: serverCandId } : {}),
+        id: serverCandId,
         userId: authUserId,
         fullName: fullName.trim(),
         username: cleanUsername,
-        password: authUserId ? '[AUTH_MANAGED]' : passcode.trim(),
+        password: '[AUTH_MANAGED]',
         email: cleanEmail,
         examType,
         category: 'Online Self-Service',
@@ -302,7 +315,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         center: 'PrepCBT Online Portal (Independent)',
         status: 'Pending',
         questionsBySubject: null
-      });
+      }, { skipCloudSync: true });
 
       setCreatedCandidate(newCandidate);
       setTimeout(() => {

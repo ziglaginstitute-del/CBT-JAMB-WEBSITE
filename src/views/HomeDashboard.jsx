@@ -98,30 +98,39 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   examType: pending.examType || 'JAMB UTME',
                   registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry']
                 });
-                if (rpcRes?.success && rpcRes.data?.id) {
-                  addCandidate({
-                    id: rpcRes.data.id,
-                    userId: authData.user.id,
-                    fullName: pending.fullName,
-                    username: pending.username,
-                    password: '[AUTH_MANAGED]',
-                    email: authData.user.email,
-                    examType: pending.examType || 'JAMB UTME',
-                    category: 'Online Self-Service',
-                    candidateType: 'independent',
-                    isSelfRegistered: true,
-                    resultsReleased: true,
-                    registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
-                    durationMinutes: pending.durationMinutes || 120,
-                    center: 'PrepCBT Online Portal (Independent)',
-                    status: 'Pending'
-                  });
+                if (!rpcRes?.success || !rpcRes.data?.id) {
+                  const isMissingRpc = rpcRes?.error?.code === '42883' || rpcRes?.error?.code === 'PGRST202';
+                  throw new Error(
+                    isMissingRpc
+                      ? 'Registration completion failed because the backend security RPC is not deployed. Please contact support.'
+                      : (rpcRes?.error?.message || 'Could not complete your candidate registration.')
+                  );
                 }
+                addCandidate({
+                  id: rpcRes.data.id,
+                  userId: authData.user.id,
+                  fullName: pending.fullName,
+                  username: pending.username,
+                  password: '[AUTH_MANAGED]',
+                  email: authData.user.email,
+                  examType: pending.examType || 'JAMB UTME',
+                  category: 'Online Self-Service',
+                  candidateType: 'independent',
+                  isSelfRegistered: true,
+                  resultsReleased: true,
+                  registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
+                  durationMinutes: pending.durationMinutes || 120,
+                  center: 'PrepCBT Online Portal (Independent)',
+                  status: 'Pending'
+                }, { skipCloudSync: true });
               }
               sessionStorage.removeItem('prepcbt_pending_onboarding');
             }
           } catch (onbErr) {
             console.warn('Deferred email confirmation onboarding notice:', onbErr);
+            setErrorMessage(onbErr?.message || 'Could not complete post-verification onboarding. Please try again or contact support.');
+            setVerifiedCandidate(null);
+            return;
           }
 
           await syncFromSupabase().catch(() => {});

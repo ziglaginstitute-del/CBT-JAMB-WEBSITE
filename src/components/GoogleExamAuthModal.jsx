@@ -185,10 +185,19 @@ export default function GoogleExamAuthModal({
         examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
         registeredSubjects: selectedSubjects
       });
-      const serverCandId = rpcRes?.data?.id || null;
+      if (!rpcRes.success || !rpcRes.data?.id) {
+        const isMissingRpc = rpcRes.error?.code === '42883' || rpcRes.error?.code === 'PGRST202';
+        setErrorMessage(
+          isMissingRpc
+            ? 'Google registration is temporarily unavailable (security RPC not deployed). Please contact support.'
+            : (rpcRes.error?.message || 'Could not complete Google candidate registration.')
+        );
+        return;
+      }
+      const serverCandId = rpcRes.data.id;
 
       const newCand = addCandidate({
-        ...(serverCandId ? { id: serverCandId } : {}),
+        id: serverCandId,
         userId: verifiedUserId,
         candidateType: 'independent',
         fullName: name,
@@ -203,7 +212,7 @@ export default function GoogleExamAuthModal({
         status: 'Pending',
         isSelfRegistered: true,
         resultsReleased: true // Results will be shown immediately!
-      });
+      }, { skipCloudSync: true });
 
       if (onStudentLogin) {
         onStudentLogin(newCand);

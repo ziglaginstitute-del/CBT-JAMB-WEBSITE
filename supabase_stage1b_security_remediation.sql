@@ -186,7 +186,6 @@ create policy "Candidates insert scoped"
   with check (
     public.is_platform_admin()
     or (institution_id is not null and public.has_institution_role(institution_id, array['owner','admin']))
-    or (auth.uid() is not null and user_id = auth.uid() and institution_id is null and candidate_type = 'independent')
   );
 
 create policy "Candidates update scoped"
@@ -228,20 +227,15 @@ begin
   end if;
 
   if tg_op = 'INSERT' then
-    -- Independent candidate registering their own profile via Supabase Auth
-    if new.institution_id is null and auth.uid() is not null and new.user_id = auth.uid() then
-      new.candidate_type := 'independent';
-      return new;
-    end if;
-
     -- Institution administrator adding a roster candidate (cannot bind another user's auth.uid())
+    -- Independent candidate self-registration must go through register_independent_candidate().
     if new.institution_id is not null and public.has_institution_role(new.institution_id, array['owner','admin']) then
       new.user_id := null;
       new.candidate_type := 'institutional';
       return new;
     end if;
 
-    raise exception 'Unauthorised candidate identity creation.';
+    raise exception 'Unauthorised candidate identity creation. Use the approved registration RPC.';
   end if;
 
   if tg_op = 'UPDATE' then
@@ -1605,8 +1599,23 @@ grant execute on function public.verify_scheduled_exam_pin(text) to authenticate
 -- 15. REMEDIATE submit_candidate_attempt
 --     Revokes PUBLIC/anon; enforces auth.uid() candidate ownership,
 --     institutional enrolment, deadline validation, duplicate prevention,
---     and authoritative server-side scoring from scheduled_exams / questions.
+--     and authoritative server-side scoring from scheduled_exams.marking_config.
 -- ============================================================================
+alter table public.scheduled_exams
+  add column if not exists marking_config jsonb default '{}'::jsonb;
+
+-- Backfill legacy scheduled_exams that have empty marking_config so existing
+-- examination formats are explicitly configured rather than assumed at runtime.
+update public.scheduled_exams
+set marking_config = case
+  when lower(coalesce(exam_type, '')) like '%jamb%'
+    then jsonb_build_object('totalMarks', 400, 'mode', 'scaled')
+  else
+    jsonb_build_object('marksPerQuestion', 1, 'mode', 'per_question')
+end
+where marking_config is null
+   or marking_config = '{}'::jsonb;
+
 create or replace function public.submit_candidate_attempt(
   p_candidate_id text,
   p_attempt_id text,
@@ -1637,7 +1646,15 @@ declare
   v_total_exam_questions integer := 0;
   v_attempted_count integer := 0;
   v_correct_count integer := 0;
-  v_computed_max integer := 400;
+  v_total_marks_raw text;
+  v_max_score_raw text;
+  v_marks_per_q_raw text;
+  v_total_marks integer := null;
+  v_max_score_cfg integer := null;
+  v_marks_per_q integer := null;
+  v_explicit_total integer := null;
+  v_marking_rule text := 'scheduled_configured';
+  v_computed_max integer := 0;
   v_computed_score integer := 0;
   v_computed_pct numeric(5,2) := 0;
   v_computed_subjects jsonb := '{}'::jsonb;
@@ -1736,23 +1753,61 @@ begin
       raise exception 'Scheduled examination has no valid configured questions.';
     end if;
 
+    if v_exam.marking_config is null or pg_catalog.jsonb_typeof(v_exam.marking_config) <> 'object' then
+      raise exception 'Scheduled examination is missing a valid marking configuration.';
+    end if;
+
+    v_total_marks_raw := nullif(trim(coalesce(v_exam.marking_config->>'totalMarks', '')), '');
+    v_max_score_raw := nullif(trim(coalesce(v_exam.marking_config->>'maxScore', '')), '');
+    v_marks_per_q_raw := nullif(trim(coalesce(v_exam.marking_config->>'marksPerQuestion', '')), '');
+
+    if v_total_marks_raw is not null then
+      if v_total_marks_raw !~ '^-?[0-9]+$' or v_total_marks_raw::integer <= 0 then
+        raise exception 'Invalid marking configuration: totalMarks must be a positive integer.';
+      end if;
+      v_total_marks := v_total_marks_raw::integer;
+    end if;
+
+    if v_max_score_raw is not null then
+      if v_max_score_raw !~ '^-?[0-9]+$' or v_max_score_raw::integer <= 0 then
+        raise exception 'Invalid marking configuration: maxScore must be a positive integer.';
+      end if;
+      v_max_score_cfg := v_max_score_raw::integer;
+    end if;
+
+    if v_marks_per_q_raw is not null then
+      if v_marks_per_q_raw !~ '^-?[0-9]+$' or v_marks_per_q_raw::integer <= 0 then
+        raise exception 'Invalid marking configuration: marksPerQuestion must be a positive integer.';
+      end if;
+      v_marks_per_q := v_marks_per_q_raw::integer;
+    end if;
+
+    if v_total_marks is not null and v_max_score_cfg is not null and v_total_marks <> v_max_score_cfg then
+      raise exception 'Inconsistent marking configuration: totalMarks and maxScore do not match.';
+    end if;
+
+    v_explicit_total := coalesce(v_total_marks, v_max_score_cfg);
+
+    if v_explicit_total is not null and v_marks_per_q is not null
+       and v_explicit_total <> (v_total_exam_questions * v_marks_per_q) then
+      raise exception 'Inconsistent marking configuration: totalMarks does not match marksPerQuestion * questionCount.';
+    end if;
+
     v_computed_max := coalesce(
-      nullif((v_exam.marking_config->>'totalMarks')::integer, 0),
-      nullif((v_exam.marking_config->>'maxScore')::integer, 0),
+      v_explicit_total,
       case
-        when (v_exam.marking_config ? 'marksPerQuestion')
-          and ((v_exam.marking_config->>'marksPerQuestion')::integer > 0)
-        then v_total_exam_questions * (v_exam.marking_config->>'marksPerQuestion')::integer
+        when v_marks_per_q is not null then v_total_exam_questions * v_marks_per_q
         else null
-      end,
-      case
-        when lower(coalesce(v_exam.exam_type, '')) like '%jamb%' then 400
-        else v_total_exam_questions
       end
     );
+
+    if v_computed_max is null or v_computed_max <= 0 then
+      raise exception 'Scheduled examination is missing a valid marking configuration.';
+    end if;
   else
     v_inst_id := v_cand.institution_id;
-    v_computed_max := null;
+    v_marking_rule := 'practice_1_mark_per_question';
+    v_computed_max := 0;
   end if;
 
   select r.qid into v_bad_qid
@@ -1816,11 +1871,10 @@ begin
   where nullif(trim(coalesce(r.val, '')), '') is not null;
 
   if not v_is_scheduled then
+    -- Explicit practice marking rule: 1 mark per valid attempted question
     v_total_exam_questions := v_attempted_count;
-    v_computed_max := case
-      when lower(coalesce(p_exam_type, '')) like '%jamb%' then 400
-      else greatest(1, v_attempted_count)
-    end;
+    v_computed_max := v_attempted_count;
+    v_marking_rule := 'practice_1_mark_per_question';
   end if;
 
   select coalesce(jsonb_object_agg(
@@ -1862,6 +1916,7 @@ begin
     'attemptedCount', v_attempted_count,
     'correctCount', v_correct_count,
     'gradingSource', 'server_verified',
+    'markingRule', v_marking_rule,
     'resultsReleased', v_released,
     'submittedAt', now(),
     'email', coalesce(v_cand.exam_result->>'email', '')

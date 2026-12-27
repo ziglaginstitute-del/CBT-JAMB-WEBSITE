@@ -293,7 +293,7 @@ export const consumeSchoolCodeRegistration = async ({
           durationMinutes: 120,
           center: rpcRes.institutionName || codeInfo.institutionName || 'PrepCBT Partner School',
           status: 'Pending'
-        });
+        }, { skipCloudSync: true });
 
         upsertCandidateEnrolment({
           candidateId: rpcRes.candidateId,
@@ -308,12 +308,17 @@ export const consumeSchoolCodeRegistration = async ({
         return synced;
       }
 
-      if (rpcErr && rpcErr.code !== '42883' && rpcErr.code !== 'PGRST202') {
-        throw new Error(rpcErr.message || 'School code registration failed.');
+      if (rpcErr) {
+        const isMissingRpc = rpcErr.code === '42883' || rpcErr.code === 'PGRST202';
+        throw new Error(
+          isMissingRpc
+            ? 'School-code registration is unavailable because the backend security RPC is not deployed. Please contact support.'
+            : (rpcErr.message || 'School code registration failed.')
+        );
       }
     }
   } catch (err) {
-    if (err?.message && !String(err.message).includes('42883') && !String(err.message).includes('PGRST202')) {
+    if (err?.message) {
       throw err;
     }
   }
@@ -538,7 +543,7 @@ export const acceptCandidateInvitation = async ({
           durationMinutes: 120,
           center: rpcRes.institutionName || invitationInfo.institutionName || 'PrepCBT Partner School',
           status: 'Pending'
-        });
+        }, { skipCloudSync: true });
 
         upsertCandidateEnrolment({
           candidateId: rpcRes.candidateId,
@@ -551,12 +556,17 @@ export const acceptCandidateInvitation = async ({
         return synced;
       }
 
-      if (rpcErr && rpcErr.code !== '42883' && rpcErr.code !== 'PGRST202') {
-        throw new Error(rpcErr.message || 'Invitation acceptance failed.');
+      if (rpcErr) {
+        const isMissingRpc = rpcErr.code === '42883' || rpcErr.code === 'PGRST202';
+        throw new Error(
+          isMissingRpc
+            ? 'Invitation acceptance is unavailable because the backend security RPC is not deployed. Please contact support.'
+            : (rpcErr.message || 'Invitation acceptance failed.')
+        );
       }
     }
   } catch (err) {
-    if (err?.message && !String(err.message).includes('42883') && !String(err.message).includes('PGRST202')) {
+    if (err?.message) {
       throw err;
     }
   }
