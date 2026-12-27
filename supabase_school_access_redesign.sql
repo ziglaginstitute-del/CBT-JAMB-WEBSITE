@@ -445,4 +445,50 @@ $$;
 revoke all on function public.consume_school_activation_invitation(text, uuid) from public, anon, authenticated;
 grant execute on function public.consume_school_activation_invitation(text, uuid) to service_role;
 
+-- 8. Ensure resolve_auth_candidate_by_username only resolves independent candidates
+create or replace function public.resolve_auth_candidate_by_username(
+  p_username text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  v_clean_user text := lower(trim(coalesce(p_username, '')));
+  v_match_count integer := 0;
+  v_cand public.candidates%rowtype;
+begin
+  if v_clean_user = '' or v_clean_user !~ '^[a-z0-9._-]{3,64}$' then
+    return null;
+  end if;
+
+  select count(*) into v_match_count
+  from public.candidates c
+  where lower(trim(c.username)) = v_clean_user
+    and c.candidate_type = 'independent'
+    and c.user_id is not null;
+
+  if v_match_count <> 1 then
+    return null;
+  end if;
+
+  select c.* into v_cand
+  from public.candidates c
+  where lower(trim(c.username)) = v_clean_user
+    and c.candidate_type = 'independent'
+    and c.user_id is not null
+  limit 1;
+
+  return jsonb_build_object(
+    'candidateId', v_cand.id,
+    'userId', v_cand.user_id,
+    'username', v_cand.username
+  );
+end;
+$$;
+
+revoke all on function public.resolve_auth_candidate_by_username(text) from public, anon, authenticated;
+grant execute on function public.resolve_auth_candidate_by_username(text) to service_role;
+
 commit;
