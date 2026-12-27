@@ -4,6 +4,7 @@ import {
   RefreshCw, Eye, EyeOff, GraduationCap, CheckCircle2, Building2, Key, Link2
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
 import {
   addCandidate,
   findCandidateByUsername,
@@ -205,6 +206,22 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         }
 
         if (signUpData?.user && !signUpData?.session) {
+          // Persist non-sensitive onboarding context only (NEVER store password)
+          try {
+            sessionStorage.setItem('prepcbt_pending_onboarding', JSON.stringify({
+              regMode,
+              fullName: fullName.trim(),
+              username: cleanUsername,
+              email: cleanEmail,
+              examType,
+              selectedSubjects,
+              durationMinutes,
+              codeInfo: validatedSchoolCode || null,
+              invitationInfo: validatedInvite || null
+            }));
+          } catch {
+            // Ignore storage errors
+          }
           setPendingEmailNotice(
             `Verification link sent to ${cleanEmail}. Please confirm your email in your inbox, then sign in with your email and passcode to activate your dashboard.`
           );
@@ -252,7 +269,24 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         return;
       }
 
+      let serverCandId = null;
+      if (authUserId) {
+        const rpcRes = await registerIndependentCandidateViaRpc({
+          fullName: fullName.trim(),
+          username: cleanUsername,
+          examType,
+          registeredSubjects: selectedSubjects
+        });
+        if (!rpcRes.success && rpcRes.error?.code !== '42883' && rpcRes.error?.code !== 'PGRST202') {
+          setErrorMessage(rpcRes.error?.message || 'Registration failed.');
+          setIsSubmitting(false);
+          return;
+        }
+        serverCandId = rpcRes?.data?.id || null;
+      }
+
       const newCandidate = addCandidate({
+        ...(serverCandId ? { id: serverCandId } : {}),
         userId: authUserId,
         fullName: fullName.trim(),
         username: cleanUsername,

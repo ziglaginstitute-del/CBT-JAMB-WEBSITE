@@ -5,11 +5,11 @@ import {
   Sparkles, X, Award, AlertCircle, GraduationCap, ChevronRight
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
 import { 
   findCandidateByEmail, 
   getCandidates,
   addCandidate, 
-  generateStrongPassword,
   generateUsernameFromEmail,
   syncFromSupabase,
   getAllSubjects,
@@ -50,30 +50,9 @@ export default function GoogleExamAuthModal({
   const [isCountdownPaused, setIsCountdownPaused] = useState(false);
   const [autoLaunchEnabled, setAutoLaunchEnabled] = useState(true);
 
-  // Check on mount and listen to Supabase OAuth events
+  // Check on mount and listen strictly to verified Supabase Auth OAuth sessions
   useEffect(() => {
     if (!isOpen) return;
-
-    // If this device already registered with a Gmail account, auto-sign in to their dashboard
-    const savedEmail = localStorage.getItem('prepcbt_last_google_email');
-    if (savedEmail) {
-      setGoogleEmail(savedEmail);
-      const localExisting = findCandidateByEmail(savedEmail);
-      if (localExisting && onStudentLogin) {
-        onStudentLogin(localExisting);
-        onClose();
-        return;
-      }
-      syncFromSupabase()
-        .then(() => {
-          const syncedExisting = findCandidateByEmail(savedEmail);
-          if (syncedExisting && onStudentLogin) {
-            onStudentLogin(syncedExisting);
-            onClose();
-          }
-        })
-        .catch(() => {});
-    }
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user?.email) {
@@ -83,7 +62,7 @@ export default function GoogleExamAuthModal({
                      email.split('@')[0];
         setGoogleEmail(email);
         setStudentName(name);
-        handleProcessGoogleUser(email, name);
+        handleProcessGoogleUser(email, name, session.user.id);
       }
     }).catch(err => {
       console.warn('Supabase auth session check notice:', err);
@@ -97,7 +76,7 @@ export default function GoogleExamAuthModal({
                      email.split('@')[0];
         setGoogleEmail(email);
         setStudentName(name);
-        handleProcessGoogleUser(email, name);
+        handleProcessGoogleUser(email, name, session.user.id);
       }
     });
 
@@ -171,43 +150,18 @@ export default function GoogleExamAuthModal({
     }
   };
 
-  const handleManualGoogleSubmit = (e) => {
-    e.preventDefault();
-    if (!googleEmail.trim()) {
-      setErrorMessage('Please enter your Google Email address.');
-      return;
-    }
-    if (!googleEmail.includes('@')) {
-      setErrorMessage('Please enter a valid Google email address (e.g. name@gmail.com).');
-      return;
-    }
-
-    const email = googleEmail.trim().toLowerCase();
-    const name = studentName.trim() || email.split('@')[0].replace(/[._]/g, ' ').toUpperCase();
-    
-    localStorage.setItem('prepcbt_last_google_email', email);
-    handleProcessGoogleUser(email, name);
-  };
-
-  const handleProcessGoogleUser = async (email, name) => {
+  const handleProcessGoogleUser = async (email, name, verifiedUserId = null) => {
     setErrorMessage('');
     const cleanEmail = (email || '').trim().toLowerCase();
-    if (!cleanEmail) return;
-
-    localStorage.setItem('prepcbt_last_google_email', cleanEmail);
-
-    let authUserId = null;
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      authUserId = sessionData?.session?.user?.id || null;
-    } catch {
-      // Ignore session check error
+    if (!cleanEmail || !verifiedUserId) {
+      setErrorMessage('Google sign-in requires a verified Supabase Auth session.');
+      return;
     }
 
-    let existingCand = (authUserId && getCandidates().find(c => c.userId === authUserId)) || findCandidateByEmail(cleanEmail);
+    let existingCand = getCandidates().find(c => c.userId === verifiedUserId) || findCandidateByEmail(cleanEmail);
     if (!existingCand) {
       await syncFromSupabase().catch(() => {});
-      existingCand = (authUserId && getCandidates().find(c => c.userId === authUserId)) || findCandidateByEmail(cleanEmail);
+      existingCand = getCandidates().find(c => c.userId === verifiedUserId) || findCandidateByEmail(cleanEmail);
     }
 
     if (existingCand) {
@@ -223,15 +177,23 @@ export default function GoogleExamAuthModal({
       setStep('completed-notice');
       return;
     } else {
-      // Create new self-registered Google candidate with a clean username and strong password
+      // Create new self-registered Google candidate via Stage 1B RPC (never stores plaintext password)
       const cleanUsername = generateUsernameFromEmail(cleanEmail);
-      const generatedPass = generateStrongPassword(10);
+      const rpcRes = await registerIndependentCandidateViaRpc({
+        fullName: name,
+        username: cleanUsername,
+        examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
+        registeredSubjects: selectedSubjects
+      });
+      const serverCandId = rpcRes?.data?.id || null;
+
       const newCand = addCandidate({
-        userId: authUserId,
+        ...(serverCandId ? { id: serverCandId } : {}),
+        userId: verifiedUserId,
         candidateType: 'independent',
         fullName: name,
         username: cleanUsername,
-        password: authUserId ? '[AUTH_MANAGED]' : generatedPass,
+        password: '[AUTH_MANAGED]',
         email: cleanEmail,
         examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
         category: examType === 'Topic Practice' ? 'Targeted Topic Practice' : 'Online Self-Service',
@@ -339,121 +301,9 @@ export default function GoogleExamAuthModal({
               </button>
 
               <div className="text-center text-[11px] text-slate-400">
-                Direct OAuth authentication
+                Verified Google OAuth authentication via Supabase Auth. If Google sign-in is unavailable, please close this modal and use standard Email + Password registration.
               </div>
             </div>
-
-            <div className="relative flex items-center justify-center">
-              <div className="border-t border-slate-700/80 w-full"></div>
-              <span className="bg-slate-900 px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
-                Or Instant Google Email Registration
-              </span>
-            </div>
-
-            {/* Direct Google Email Form */}
-            <form onSubmit={handleManualGoogleSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300 uppercase">
-                    Your Full Name
-                  </label>
-                  <div className="relative">
-                    <User size={16} className="absolute left-3.5 top-3.5 text-slate-400" />
-                    <input
-                      type="text"
-                      value={studentName}
-                      onChange={(e) => setStudentName(e.target.value)}
-                      placeholder="e.g. Ibrahim Adebayo"
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white text-xs sm:text-sm focus:outline-none focus:border-sky-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300 uppercase">
-                    Google Email Address *
-                  </label>
-                  <div className="relative">
-                    <Mail size={16} className="absolute left-3.5 top-3.5 text-slate-400" />
-                    <input
-                      type="email"
-                      value={googleEmail}
-                      onChange={(e) => setGoogleEmail(e.target.value)}
-                      placeholder="e.g. student@gmail.com"
-                      className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white text-xs sm:text-sm focus:outline-none focus:border-sky-500"
-                      required
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Exam Category Quick Selector */}
-              <div className="space-y-2 pt-1">
-                <label className="block text-xs font-semibold text-slate-300 uppercase">
-                  Select Examination Category
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'JAMB UTME', name: 'JAMB UTME Mock', time: '120 Mins', qs: '180 Qs' },
-                    { id: 'WASSCE', name: 'WASSCE / WAEC', time: '150 Mins', qs: '40 Qs/Sub' },
-                    { id: 'Topic Practice', name: 'Topic Drill', time: '45 Mins', qs: 'Focused' }
-                  ].map(cat => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => {
-                        setExamType(cat.id);
-                        if (cat.id === 'JAMB UTME') setDurationMinutes(120);
-                        if (cat.id === 'WASSCE') setDurationMinutes(150);
-                        if (cat.id === 'Topic Practice') setDurationMinutes(45);
-                      }}
-                      className={`p-3 rounded-xl border text-left transition ${
-                        examType === cat.id
-                          ? 'bg-sky-500/20 border-sky-500 text-white shadow-sm'
-                          : 'bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      <div className="font-bold text-xs">{cat.name}</div>
-                      <div className="text-[10px] text-slate-400 mt-0.5">{cat.time} • {cat.qs}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Subject Presets */}
-              <div className="space-y-1.5 pt-1">
-                <label className="block text-xs font-semibold text-slate-300 uppercase">
-                  Subject Combination Preset
-                </label>
-                <select
-                  value={SUBJECT_PRESETS.findIndex(p => JSON.stringify(p.subjects) === JSON.stringify(selectedSubjects))}
-                  onChange={(e) => {
-                    const idx = Number(e.target.value);
-                    if (idx >= 0 && SUBJECT_PRESETS[idx]) {
-                      setSelectedSubjects(SUBJECT_PRESETS[idx].subjects);
-                    }
-                  }}
-                  className="w-full py-2.5 px-3 bg-slate-950 border border-slate-700 rounded-xl text-white text-xs focus:outline-none focus:border-sky-500"
-                >
-                  {SUBJECT_PRESETS.map((p, i) => (
-                    <option key={i} value={i}>
-                      {p.name} ({p.subjects.map(s => allSubjects.find(sub => sub.id === s)?.name || s).join(', ')})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="pt-3">
-                <button
-                  type="submit"
-                  className="w-full py-3.5 px-4 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2"
-                >
-                  <span>Continue with Google & View Exam Briefing</span>
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-            </form>
-
           </div>
         )}
 

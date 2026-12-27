@@ -787,3 +787,29 @@ export const submitCandidateAttemptViaRpc = async ({
     return { success: false, error: err };
   }
 };
+
+/**
+ * Register an independent candidate via Stage 1B SECURITY DEFINER RPC.
+ * Uses the active Supabase Auth session; prevents duplicate profiles.
+ */
+export const registerIndependentCandidateViaRpc = async ({
+  fullName,
+  username,
+  examType = 'JAMB UTME',
+  registeredSubjects = ['english', 'mathematics', 'physics', 'chemistry']
+}) => {
+  try {
+    const { data, error } = await supabase.rpc('register_independent_candidate', {
+      p_full_name: fullName,
+      p_username: username,
+      p_exam_type: examType,
+      p_registered_subjects: registeredSubjects
+    });
+    if (error) {
+      return { success: false, error };
+    }
+    return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};

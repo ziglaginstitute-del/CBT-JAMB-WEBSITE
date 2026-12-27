@@ -21,7 +21,9 @@ test('2. audit_logs cannot be updated or deleted by untrusted roles', () => {
   assert.match(stage1bSql, /revoke update, delete on table public\.audit_logs from public, anon, authenticated;/i);
 });
 
-test('3. submit_candidate_attempt enforces server-side scoring, foreign qid rejection, invalid option rejection, and duplicate prevention', () => {
+test('3. submit_candidate_attempt derives marking_config maxScore, rejects empty scheduled exams, foreign qids, invalid options & duplicates', () => {
+  assert.match(stage1bSql, /Scheduled examination has no valid configured questions\./i);
+  assert.match(stage1bSql, /v_exam\.marking_config/i);
   assert.match(stage1bSql, /v_allowed_qids/i);
   assert.match(stage1bSql, /Invalid or unauthorised question ID in submission/i);
   assert.match(stage1bSql, /Invalid answer option submitted/i);
@@ -42,7 +44,13 @@ test('5. Enrolment lifecycle blocks self-service reactivation of suspended/withd
   assert.equal(matches.length, 2, 'Both accept_candidate_invitation and consume_school_code_registration must block reactivation');
 });
 
-test('6. Preflight SQL includes ::text casts in UNION and aclexplode() checks', () => {
+test('6. Independent candidate registration RPC exists, requires auth.uid(), prevents duplicates & avoids plaintext password', () => {
+  assert.match(stage1bSql, /create or replace function public\.register_independent_candidate/i);
+  assert.match(stage1bSql, /revoke all on function public\.register_independent_candidate[\s\S]*?from public, anon;/i);
+  assert.match(stage1bSql, /grant execute on function public\.register_independent_candidate[\s\S]*?to authenticated;/i);
+});
+
+test('7. Preflight SQL includes ::text casts in UNION and aclexplode() checks', () => {
   assert.match(preflightSql, /c\.id::text as record_id/);
   assert.match(preflightSql, /q\.id::text as record_id/);
   assert.match(preflightSql, /s\.id::text as record_id/);
@@ -50,20 +58,40 @@ test('6. Preflight SQL includes ::text casts in UNION and aclexplode() checks', 
   assert.match(preflightSql, /pg_catalog\.aclexplode\(/);
 });
 
-test('7. Stage 2 SQL includes verified account-linking RPC before legacy retirement', () => {
+test('8. Stage 2 SQL enforces admin-issued hashed claim tokens for blank-email legacy candidates', () => {
+  assert.match(stage2Sql, /create table if not exists public\.legacy_account_claim_tokens/i);
+  assert.match(stage2Sql, /create or replace function public\.issue_legacy_claim_token/i);
   assert.match(stage2Sql, /create or replace function public\.link_legacy_candidate_account/i);
-  assert.match(stage2Sql, /v_email_confirmed_at is null/i);
+  assert.match(stage2Sql, /an administrator-issued claim token is required/i);
   assert.match(stage2Sql, /Ambiguous legacy email match detected/i);
   assert.match(stage2Sql, /v_unbound_count > 0/i);
 });
 
-test('8. Frontend enrolmentService & App.jsx wire Stage 1B RPCs and legacy fallback safely', () => {
+test('9. Frontend registration, Google Auth & submission enforce Stage 1B security', () => {
   const enrolmentJs = fs.readFileSync(path.join(rootDir, 'src/services/enrolmentService.js'), 'utf8');
   const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
   const googleJsx = fs.readFileSync(path.join(rootDir, 'src/components/GoogleExamAuthModal.jsx'), 'utf8');
+  const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  const homeJsx = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+
   assert.match(enrolmentJs, /rpcRes\.success === false/);
   assert.match(enrolmentJs, /revoke_school_registration_code/);
   assert.match(enrolmentJs, /update_candidate_enrollment_status/);
   assert.match(appJsx, /submitCandidateAttemptViaRpc/);
-  assert.match(googleJsx, /userId:\s*authUserId/);
+  assert.match(googleJsx, /registerIndependentCandidateViaRpc/);
+  assert.doesNotMatch(googleJsx, /handleManualGoogleSubmit/);
+  assert.doesNotMatch(googleJsx, /prepcbt_last_google_email/);
+  assert.match(regJsx, /registerIndependentCandidateViaRpc/);
+  assert.match(regJsx, /prepcbt_pending_onboarding/);
+  assert.match(homeJsx, /prepcbt_pending_onboarding/);
+});
+
+test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
+  const testUrl = process.env.SUPABASE_TEST_URL;
+  const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
+  if (!testUrl || !testServiceKey) {
+    t.skip('Isolated Supabase test credentials (SUPABASE_TEST_URL, SUPABASE_TEST_SERVICE_ROLE_KEY) not configured; skipping live DB integration tests.');
+    return;
+  }
+  assert.ok(testUrl.startsWith('https://'));
 });

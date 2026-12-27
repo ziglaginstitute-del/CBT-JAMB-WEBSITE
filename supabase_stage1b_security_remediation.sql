@@ -1732,16 +1732,27 @@ begin
     where coalesce(elem->>'id', trim(both '"' from elem::text)) <> '';
 
     v_total_exam_questions := coalesce(array_length(v_allowed_qids, 1), 0);
-    v_computed_max := case
-      when lower(coalesce(v_exam.exam_type, '')) like '%jamb%' then 400
-      else greatest(100, v_total_exam_questions)
-    end;
+    if v_total_exam_questions = 0 then
+      raise exception 'Scheduled examination has no valid configured questions.';
+    end if;
+
+    v_computed_max := coalesce(
+      nullif((v_exam.marking_config->>'totalMarks')::integer, 0),
+      nullif((v_exam.marking_config->>'maxScore')::integer, 0),
+      case
+        when (v_exam.marking_config ? 'marksPerQuestion')
+          and ((v_exam.marking_config->>'marksPerQuestion')::integer > 0)
+        then v_total_exam_questions * (v_exam.marking_config->>'marksPerQuestion')::integer
+        else null
+      end,
+      case
+        when lower(coalesce(v_exam.exam_type, '')) like '%jamb%' then 400
+        else v_total_exam_questions
+      end
+    );
   else
     v_inst_id := v_cand.institution_id;
-    v_computed_max := case
-      when lower(coalesce(p_exam_type, '')) like '%jamb%' then 400
-      else 100
-    end;
+    v_computed_max := null;
   end if;
 
   select r.qid into v_bad_qid
@@ -1804,8 +1815,12 @@ begin
   join public.questions q on q.id = r.qid
   where nullif(trim(coalesce(r.val, '')), '') is not null;
 
-  if not v_is_scheduled or v_total_exam_questions = 0 then
+  if not v_is_scheduled then
     v_total_exam_questions := v_attempted_count;
+    v_computed_max := case
+      when lower(coalesce(p_exam_type, '')) like '%jamb%' then 400
+      else greatest(1, v_attempted_count)
+    end;
   end if;
 
   select coalesce(jsonb_object_agg(
@@ -2054,5 +2069,119 @@ $$;
 
 revoke all on function public.candidate_register(text, text, text, text, text, text, jsonb) from public;
 grant execute on function public.candidate_register(text, text, text, text, text, text, jsonb) to anon, authenticated;
+
+-- ============================================================================
+-- 17. AUTHORITATIVE MARKING CONFIG & INDEPENDENT CANDIDATE REGISTRATION RPC
+-- ============================================================================
+alter table public.scheduled_exams
+  add column if not exists marking_config jsonb default '{}'::jsonb;
+
+create or replace function public.register_independent_candidate(
+  p_full_name text,
+  p_username text,
+  p_exam_type text default 'JAMB UTME',
+  p_registered_subjects jsonb default '["english", "mathematics", "physics", "chemistry"]'::jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public, auth, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_auth_email text;
+  v_email_confirmed_at timestamptz;
+  v_existing public.candidates%rowtype;
+  v_clean_user text := lower(trim(coalesce(p_username, '')));
+  v_cand_id text;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required to register an independent candidate.';
+  end if;
+
+  select lower(trim(u.email)), u.email_confirmed_at
+    into v_auth_email, v_email_confirmed_at
+  from auth.users u
+  where u.id = v_uid;
+
+  if not found or coalesce(v_auth_email, '') = '' then
+    raise exception 'Verified Supabase Auth email is required.';
+  end if;
+
+  -- Return existing profile if already bound to this Auth user (prevents duplicates)
+  select * into v_existing
+  from public.candidates c
+  where c.user_id = v_uid
+  limit 1;
+
+  if found then
+    return jsonb_build_object(
+      'success', true,
+      'alreadyExists', true,
+      'id', v_existing.id,
+      'fullName', v_existing.full_name,
+      'username', v_existing.username,
+      'email', v_auth_email,
+      'examType', v_existing.exam_type,
+      'candidateType', v_existing.candidate_type
+    );
+  end if;
+
+  if trim(coalesce(p_full_name, '')) = '' or v_clean_user = '' then
+    raise exception 'Full name and username are required.';
+  end if;
+
+  if exists (select 1 from public.candidates where lower(trim(username)) = v_clean_user) then
+    raise exception 'Username is already taken.';
+  end if;
+
+  v_cand_id := 'cand-' || replace(pg_catalog.gen_random_uuid()::text, '-', '');
+
+  insert into public.candidates (
+    id, user_id, full_name, username, password, exam_type, category,
+    candidate_type, institution_id, registered_subjects, center, seat_number,
+    status, exam_result
+  ) values (
+    v_cand_id,
+    v_uid,
+    trim(p_full_name),
+    v_clean_user,
+    '[AUTH_MANAGED]',
+    coalesce(nullif(trim(p_exam_type), ''), 'JAMB UTME'),
+    'Online Self-Service',
+    'independent',
+    null,
+    coalesce(p_registered_subjects, '["english", "mathematics", "physics", "chemistry"]'::jsonb),
+    'PrepCBT Online Portal (Independent)',
+    'Online',
+    'Pending',
+    jsonb_build_object('email', v_auth_email, 'resultsReleased', true)
+  );
+
+  insert into public.candidate_independent_profiles (
+    candidate_id, preferred_exams, email_verified, updated_at
+  ) values (
+    v_cand_id,
+    jsonb_build_array(coalesce(nullif(trim(p_exam_type), ''), 'JAMB UTME')),
+    (v_email_confirmed_at is not null),
+    now()
+  )
+  on conflict (candidate_id) do nothing;
+
+  return jsonb_build_object(
+    'success', true,
+    'alreadyExists', false,
+    'id', v_cand_id,
+    'fullName', trim(p_full_name),
+    'username', v_clean_user,
+    'email', v_auth_email,
+    'examType', coalesce(nullif(trim(p_exam_type), ''), 'JAMB UTME'),
+    'candidateType', 'independent'
+  );
+end;
+$$;
+
+revoke all on function public.register_independent_candidate(text, text, text, jsonb) from public, anon;
+grant execute on function public.register_independent_candidate(text, text, text, jsonb) to authenticated;
 
 commit;

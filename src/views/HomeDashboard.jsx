@@ -4,7 +4,10 @@ import {
   Eye, EyeOff, AlertCircle, UserPlus
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
+import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
+import { consumeSchoolCodeRegistration, acceptCandidateInvitation } from '../services/enrolmentService';
 import {
+  addCandidate,
   findCandidateByCredentials,
   findCandidateByEmail,
   getCandidates,
@@ -70,6 +73,57 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           password: passVal
         });
         if (!authErr && authData?.user) {
+          // Complete deferred post-confirmation onboarding if pending
+          try {
+            const rawPending = sessionStorage.getItem('prepcbt_pending_onboarding');
+            if (rawPending) {
+              const pending = JSON.parse(rawPending);
+              if (pending?.regMode === 'school_code' && pending.codeInfo) {
+                await consumeSchoolCodeRegistration({
+                  codeInfo: pending.codeInfo,
+                  fullName: pending.fullName,
+                  username: pending.username,
+                  email: authData.user.email
+                });
+              } else if (pending?.regMode === 'invitation' && pending.invitationInfo) {
+                await acceptCandidateInvitation({
+                  invitationInfo: pending.invitationInfo,
+                  fullName: pending.fullName,
+                  username: pending.username
+                });
+              } else if (pending?.fullName && pending?.username) {
+                const rpcRes = await registerIndependentCandidateViaRpc({
+                  fullName: pending.fullName,
+                  username: pending.username,
+                  examType: pending.examType || 'JAMB UTME',
+                  registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry']
+                });
+                if (rpcRes?.success && rpcRes.data?.id) {
+                  addCandidate({
+                    id: rpcRes.data.id,
+                    userId: authData.user.id,
+                    fullName: pending.fullName,
+                    username: pending.username,
+                    password: '[AUTH_MANAGED]',
+                    email: authData.user.email,
+                    examType: pending.examType || 'JAMB UTME',
+                    category: 'Online Self-Service',
+                    candidateType: 'independent',
+                    isSelfRegistered: true,
+                    resultsReleased: true,
+                    registeredSubjects: pending.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
+                    durationMinutes: pending.durationMinutes || 120,
+                    center: 'PrepCBT Online Portal (Independent)',
+                    status: 'Pending'
+                  });
+                }
+              }
+              sessionStorage.removeItem('prepcbt_pending_onboarding');
+            }
+          } catch (onbErr) {
+            console.warn('Deferred email confirmation onboarding notice:', onbErr);
+          }
+
           await syncFromSupabase().catch(() => {});
           const all = getCandidates();
           candidate =
