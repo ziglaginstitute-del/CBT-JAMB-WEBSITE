@@ -173,7 +173,13 @@ const mapCandidateRow = (row) => {
     attemptStatus: cleanResult?.submissionType === 'auto' ? 'Auto-Submitted' : (hasRealSubmission ? 'Submitted' : (normalizedStatus === 'In Progress' ? 'In Progress' : 'Not Started')),
     examResult: cleanResult,
     examHistory: restoredHistory,
-    registeredAt: row.created_at
+    registeredAt: row.created_at,
+    mustChangePassword: Boolean(row.must_change_password),
+    credentialStatus: row.credential_status || 'active',
+    credentialIssuedAt: row.credential_issued_at || null,
+    activatedAt: row.activated_at || null,
+    credentialsRevokedAt: row.credentials_revoked_at || null,
+    classGroup: row.class_group || null
   };
 };
 
@@ -351,10 +357,103 @@ export const signInSchoolStudentWithCredentials = async ({ username, password })
       success: Boolean(sessionData?.user || data?.user),
       user: sessionData?.user || data?.user,
       institution: data?.institution || null,
+      mustChangePassword: Boolean(data?.mustChangePassword),
+      credentialStatus: data?.credentialStatus || 'active',
+      classGroup: data?.classGroup || null,
     };
   } catch {
-    return { success: false, error: 'Invalid school username or passcode.' };
+    return { success: false, error: 'Invalid school username or password.' };
   }
+};
+
+export const provisionSchoolCandidatesViaEdge = async ({ institutionId, candidates }) => {
+  if (!supabase) return { success: false, error: 'Supabase not configured.' };
+  const { data, error } = await supabase.functions.invoke('school-candidate-admin', {
+    body: { action: 'provision', institutionId, candidates },
+  });
+  if (error || !data?.success) {
+    return { success: false, error: data?.error || error?.message || 'Failed to provision school candidates.' };
+  }
+  return { success: true, candidates: data.candidates || [] };
+};
+
+export const resetSchoolCandidatePasswordViaEdge = async ({ institutionId, candidateId, temporaryPassword }) => {
+  if (!supabase) return { success: false, error: 'Supabase not configured.' };
+  const { data, error } = await supabase.functions.invoke('school-candidate-admin', {
+    body: { action: 'reset_password', institutionId, candidateId, temporaryPassword },
+  });
+  if (error || !data?.success) {
+    return { success: false, error: data?.error || error?.message || 'Failed to reset candidate password.' };
+  }
+  return data;
+};
+
+export const revokeSchoolCandidateCredentialsViaEdge = async ({ institutionId, candidateId }) => {
+  if (!supabase) return { success: false, error: 'Supabase not configured.' };
+  const { data, error } = await supabase.functions.invoke('school-candidate-admin', {
+    body: { action: 'revoke_credentials', institutionId, candidateId },
+  });
+  if (error || !data?.success) {
+    return { success: false, error: data?.error || error?.message || 'Failed to revoke candidate credentials.' };
+  }
+  return data;
+};
+
+export const createSchoolActivationInvitationViaEdge = async ({ institutionId, candidateId, expiresInDays = 7 }) => {
+  if (!supabase) return { success: false, error: 'Supabase not configured.' };
+  const { data, error } = await supabase.functions.invoke('school-candidate-admin', {
+    body: { action: 'create_activation', institutionId, candidateId, expiresInDays },
+  });
+  if (error || !data?.success) {
+    return { success: false, error: data?.error || error?.message || 'Failed to create activation invitation.' };
+  }
+  return data;
+};
+
+export const verifySchoolActivationTokenViaEdge = async (token) => {
+  if (!supabase) return { valid: false, error: 'Supabase not configured.' };
+  const { data, error } = await supabase.functions.invoke('school-student-activate', {
+    body: { action: 'verify', token },
+  });
+  if (error || !data?.valid) {
+    return { valid: false, error: data?.error || error?.message || 'Invalid or expired activation token.' };
+  }
+  return data;
+};
+
+export const activateSchoolStudentViaEdge = async ({ token, newPassword }) => {
+  if (!supabase) return { success: false, error: 'Supabase not configured.' };
+  const { data, error } = await supabase.functions.invoke('school-student-activate', {
+    body: { action: 'activate', token, newPassword },
+  });
+  if (error || !data?.success || !data?.session?.access_token) {
+    return { success: false, error: data?.error || error?.message || 'Could not activate school account.' };
+  }
+  const { data: sessionData, error: sessErr } = await supabase.auth.setSession({
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+  });
+  if (sessErr) {
+    return { success: false, error: 'Account activated, but session setup failed. Please sign in.' };
+  }
+  return {
+    success: true,
+    user: sessionData?.user || data.user,
+    institution: data.institution || null,
+  };
+};
+
+export const completeSchoolFirstLoginPasswordChange = async (newPassword) => {
+  if (!supabase) return { success: false, error: 'Supabase not configured.' };
+  const { error: authErr } = await supabase.auth.updateUser({ password: newPassword });
+  if (authErr) {
+    return { success: false, error: authErr.message || 'Could not update password.' };
+  }
+  const { data, error: rpcErr } = await supabase.rpc('complete_school_password_change');
+  if (rpcErr || !data?.success) {
+    return { success: false, error: rpcErr?.message || 'Password updated, but profile sync failed.' };
+  }
+  return { success: true, data };
 };
 
 /**

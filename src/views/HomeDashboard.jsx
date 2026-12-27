@@ -1,13 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import {
   Key, Lock, User, ShieldCheck, CheckCircle2, ArrowRight,
-  Eye, EyeOff, AlertCircle, UserPlus
+  Eye, EyeOff, AlertCircle, UserPlus, Building2, Link2
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import {
   registerIndependentCandidateViaRpc,
   signInCandidateWithIdentifier,
   signInSchoolStudentWithCredentials,
+  verifySchoolActivationTokenViaEdge,
+  activateSchoolStudentViaEdge,
   fetchCandidateByAuthUserId
 } from '../services/supabaseService';
 import {
@@ -22,7 +24,8 @@ import {
   getCandidates,
   getScheduledExams,
   syncFromSupabase,
-  getGlobalResultsReleased
+  getGlobalResultsReleased,
+  isStrongPassword
 } from '../utils/storage';
 import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
@@ -41,6 +44,13 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [errorMessage, setErrorMessage] = useState('');
   const [showForgotHelp, setShowForgotHelp] = useState(false);
 
+  // School Candidate Activation Invitation states
+  const [schoolActivationMode, setSchoolActivationMode] = useState(false);
+  const [activationToken, setActivationToken] = useState('');
+  const [verifiedActivation, setVerifiedActivation] = useState(null);
+  const [activationPassword, setActivationPassword] = useState('');
+  const [activationLoading, setActivationLoading] = useState(false);
+
   // Verification Modal state
   const [verifiedCandidate, setVerifiedCandidate] = useState(null);
   const [assignedExam, setAssignedExam] = useState(null);
@@ -50,12 +60,86 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [reviewCandidate, setReviewCandidate] = useState(null);
   const [withheldNoticeCandidate, setWithheldNoticeCandidate] = useState(null);
 
-  // Automatically pop Google Modal if user returned from OAuth redirect
+  // Automatically pop Google Modal or School Activation if returned from redirect/link
   useEffect(() => {
     if (window.location.hash.includes('access_token') || window.location.search.includes('code=')) {
       setShowGoogleModal(true);
     }
+    const params = new URLSearchParams(window.location.search);
+    const actToken = params.get('activate');
+    if (actToken) {
+      setAuthMode('login');
+      setLoginSegment('school');
+      setSchoolActivationMode(true);
+      setActivationToken(actToken);
+      setActivationLoading(true);
+      verifySchoolActivationTokenViaEdge(actToken).then((res) => {
+        setActivationLoading(false);
+        if (res.valid) {
+          setVerifiedActivation(res);
+        } else {
+          setErrorMessage(res.error || 'Invalid or expired school activation link.');
+        }
+      });
+    }
   }, []);
+
+  const handleVerifyActivationToken = async () => {
+    setErrorMessage('');
+    if (!activationToken.trim()) {
+      setErrorMessage('Please enter your school activation token.');
+      return;
+    }
+    setActivationLoading(true);
+    const res = await verifySchoolActivationTokenViaEdge(activationToken.trim());
+    setActivationLoading(false);
+    if (!res.valid) {
+      setVerifiedActivation(null);
+      setErrorMessage(res.error || 'Invalid or expired activation token.');
+      return;
+    }
+    setVerifiedActivation(res);
+  };
+
+  const handleCompleteSchoolActivation = async (e) => {
+    e.preventDefault();
+    setErrorMessage('');
+    if (!verifiedActivation) {
+      setErrorMessage('Please verify your activation token first.');
+      return;
+    }
+    if (!isStrongPassword(activationPassword)) {
+      setErrorMessage('Password must be at least 8 characters and include letters, numbers, and a special character (e.g. !@#$%&*?).');
+      return;
+    }
+    setActivationLoading(true);
+    const res = await activateSchoolStudentViaEdge({
+      token: activationToken.trim(),
+      newPassword: activationPassword.trim()
+    });
+    setActivationLoading(false);
+    if (!res.success || !res.user) {
+      setErrorMessage(res.error || 'Could not activate school account.');
+      return;
+    }
+    let candidate = await fetchCandidateByAuthUserId(res.user.id);
+    await syncFromSupabase().catch(() => {});
+    if (!candidate) {
+      candidate = getCandidates().find((c) => c.userId === res.user.id) || null;
+    }
+    if (candidate && res.institution?.institutionId) {
+      upsertCandidateEnrolment({
+        candidateId: candidate.id,
+        institutionId: res.institution.institutionId,
+        institutionName: res.institution.institutionName || 'School Institution',
+        status: 'active',
+        registrationSource: 'invitation'
+      });
+    }
+    if (candidate && onStudentLogin) {
+      onStudentLogin({ ...candidate, mustChangePassword: false });
+    }
+  };
 
   const handleLoginSubmit = async (e) => {
     e.preventDefault();
@@ -103,6 +187,15 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
             status: 'active',
             registrationSource: 'admin_roster'
           });
+        }
+
+        if (candidate) {
+          candidate = {
+            ...candidate,
+            mustChangePassword: Boolean(schoolRes.mustChangePassword),
+            credentialStatus: schoolRes.credentialStatus || candidate.credentialStatus,
+            classGroup: schoolRes.classGroup || candidate.classGroup || null
+          };
         }
       } catch (err) {
         console.warn('School student login failed:', err);
@@ -334,7 +427,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           }}
           tabs={[
             { id: 'login', label: 'Candidate Login', icon: Key },
-            { id: 'register', label: 'New Student Registration', icon: UserPlus }
+            { id: 'register', label: 'Independent Registration', icon: UserPlus }
           ]}
         />
       </div>
@@ -369,12 +462,13 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   : 'Enter your examination docket details or continue with Google.'}
               </p>
 
-              {/* Login Segment Toggle: Independent vs School Student */}
+              {/* Login Segment Toggle: Independent Candidate vs School Candidate */}
               <div className="grid grid-cols-2 gap-1.5 p-1 mt-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700">
                 {[
-                  { id: 'independent', label: 'Independent' },
-                  { id: 'school', label: 'School Student' }
+                  { id: 'independent', label: 'Independent Candidate', icon: User },
+                  { id: 'school', label: 'School Candidate', icon: Building2 }
                 ].map((seg) => {
+                  const Icon = seg.icon;
                   const active = loginSegment === seg.id;
                   return (
                     <button
@@ -382,20 +476,107 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                       type="button"
                       onClick={() => {
                         setLoginSegment(seg.id);
+                        setSchoolActivationMode(false);
                         setErrorMessage('');
                       }}
-                      className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
                         active
-                          ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                          ? (seg.id === 'school'
+                              ? 'bg-[#F28C28] text-white'
+                              : 'bg-[#102A43] text-white dark:bg-[#159A9C]')
                           : 'text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-white'
                       }`}
                     >
-                      {seg.label}
+                      <Icon size={13} />
+                      <span>{seg.label}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
+
+            {loginSegment === 'school' && schoolActivationMode ? (
+              <form onSubmit={handleCompleteSchoolActivation} className="space-y-4" noValidate>
+                {errorMessage && (
+                  <div
+                    className="p-3 rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/25 text-[#DC2626] dark:text-rose-300 text-[13px] flex items-start gap-2"
+                    role="alert"
+                  >
+                    <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                    <span>{errorMessage}</span>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200">
+                    School Activation Token
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={activationToken}
+                      onChange={(e) => {
+                        setActivationToken(e.target.value);
+                        setVerifiedActivation(null);
+                      }}
+                      placeholder="Paste activation token from your school"
+                      className="min-w-0 flex-1 px-3 py-2 rounded-lg text-xs font-mono border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
+                    />
+                    <Button type="button" variant="secondary" size="sm" loading={activationLoading} onClick={handleVerifyActivationToken}>
+                      Verify
+                    </Button>
+                  </div>
+                </div>
+
+                {verifiedActivation && (
+                  <div className="p-3 rounded-xl bg-[#159A9C]/10 border border-[#159A9C]/30 text-xs space-y-1 text-[#102A43] dark:text-teal-200">
+                    <p className="font-semibold">School: {verifiedActivation.institutionName}</p>
+                    <p>Student: <strong>{verifiedActivation.fullName}</strong> (<span className="font-mono">{verifiedActivation.username}</span>)</p>
+                  </div>
+                )}
+
+                {verifiedActivation && (
+                  <Input
+                    label="Create Your Password"
+                    required
+                    type={showPassword ? 'text' : 'password'}
+                    value={activationPassword}
+                    onChange={(e) => setActivationPassword(e.target.value)}
+                    placeholder="Min. 8 chars (letters, numbers & symbol)"
+                    leftIcon={Lock}
+                    rightElement={
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] font-medium text-[#64748B]"
+                      >
+                        {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                        <span>{showPassword ? 'Hide' : 'Show'}</span>
+                      </button>
+                    }
+                  />
+                )}
+
+                <Button type="submit" variant="teal" size="lg" loading={activationLoading} className="w-full" disabled={!verifiedActivation}>
+                  <span>Activate School Account</span>
+                  <ArrowRight size={16} />
+                </Button>
+
+                <div className="text-center pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSchoolActivationMode(false);
+                      setErrorMessage('');
+                    }}
+                    className="text-xs font-semibold text-[#159A9C] hover:underline"
+                  >
+                    Back to School Username & Password Sign In
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
 
             {loginSegment === 'independent' && (
               <>
@@ -518,11 +699,26 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   </button>
                 </div>
               ) : (
-                <p className="pt-2 text-center text-[12px] text-[#64748B] dark:text-slate-400">
-                  School accounts are created by your school administrator.
-                </p>
+                <div className="pt-2 text-center space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSchoolActivationMode(true);
+                      setErrorMessage('');
+                    }}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#159A9C] hover:underline"
+                  >
+                    <Link2 size={13} />
+                    <span>Have an activation invitation? Activate account</span>
+                  </button>
+                  <p className="text-[11px] text-[#64748B] dark:text-slate-400">
+                    School accounts are provisioned by your school administrator.
+                  </p>
+                </div>
               )}
             </form>
+              </>
+            )}
 
             <div className="mt-5 pt-4 border-t border-[#E2E8F0] dark:border-slate-700 flex items-center justify-between text-[12px] text-[#64748B] dark:text-slate-400">
               <span className="flex items-center gap-1.5">

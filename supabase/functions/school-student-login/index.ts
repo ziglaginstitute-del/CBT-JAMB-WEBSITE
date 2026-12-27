@@ -1,8 +1,7 @@
 // Supabase Edge Function: school-student-login
-// Authenticates an institutional student using the unique username/identifier
-// and passcode issued by their School Admin, ensures a bound Supabase Auth
-// session + active institution enrolment, and returns a genuine Auth session
-// along with the school's name and ID.
+// Authenticates an institutional student using the username/identifier
+// and password issued by their School Admin (or set via activation),
+// strictly via Supabase Auth (zero plaintext passwords in public.candidates).
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
@@ -47,7 +46,7 @@ const jsonResponse = (status: number, body: Record<string, unknown>) =>
     headers: { ...corsHeaders, 'Content-Type': 'application/json' }
   });
 
-const uniformFailure = () => jsonResponse(401, { error: 'Invalid school username or passcode.' });
+const uniformFailure = () => jsonResponse(401, { error: 'Invalid school username or password.' });
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -112,60 +111,33 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(429, { error: 'Too many login attempts. Please wait 15 minutes and try again.' });
   }
 
-  // Exact lookup of institutional candidate
-  const { data: cand, error: candErr } = await adminClient.rpc('resolve_school_candidate_for_login', {
-    p_username: cleanUsername
-  });
-
-  if (candErr || !cand?.candidateId || !cand?.institutionId) {
-    return uniformFailure();
-  }
-
-  // Verify admin-issued passcode if stored on candidate row (unless already [AUTH_MANAGED])
-  const storedPass = String(cand.password || '').trim();
-  if (storedPass !== '[AUTH_MANAGED]' && storedPass !== password) {
-    return uniformFailure();
-  }
-
-  // Ensure an internal Auth identity exists & is bound to this school candidate
-  const safeSlug = String(cand.candidateId).toLowerCase().replace(/[^a-z0-9-]/g, '');
-  let authEmail = `school.${safeSlug}@student.prepcbt.internal`;
-  let authUserId = cand.userId as string | null;
-
-  if (authUserId) {
-    const { data: existingUser } = await adminClient.auth.admin.getUserById(authUserId);
-    if (existingUser?.user?.email) {
-      authEmail = existingUser.user.email;
-    }
-    if (storedPass !== '[AUTH_MANAGED]') {
-      await adminClient.auth.admin.updateUserById(authUserId, { password, email_confirm: true }).catch(() => {});
-    }
-  } else {
-    const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
-      email: authEmail,
-      password,
-      email_confirm: true,
-      user_metadata: {
-        role: 'candidate',
-        candidate_type: 'institutional',
-        institution_id: cand.institutionId
-      }
-    });
-    if (createErr || !created?.user?.id) {
-      return uniformFailure();
-    }
-    authUserId = created.user.id;
-    await adminClient.rpc('bind_school_candidate_auth_and_enrolment', {
-      p_candidate_id: cand.candidateId,
-      p_user_id: authUserId
-    });
-  }
-
-  // Sign in via anon-key client to issue a genuine Supabase Auth session
   const authClient = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false }
   });
 
+  // Exact lookup of institutional candidate (non-revoked, active institution)
+  const { data: cand, error: candErr } = await adminClient.rpc('resolve_school_candidate_for_login', {
+    p_username: cleanUsername
+  });
+
+  let authEmail = '';
+  if (!candErr && cand?.candidateId && cand?.institutionId && cand?.userId && cand?.credentialStatus !== 'revoked') {
+    const { data: existingUser } = await adminClient.auth.admin.getUserById(cand.userId);
+    if (existingUser?.user?.email) {
+      authEmail = existingUser.user.email;
+    }
+  }
+
+  // Timing equalization when username is unknown or unprovisioned
+  if (!authEmail) {
+    await authClient.auth.signInWithPassword({
+      email: 'nonexistent-school-timing-pad@invalid.local',
+      password
+    }).catch(() => {});
+    return uniformFailure();
+  }
+
+  // Authenticate strictly through Supabase Auth
   const { data: authData, error: authErr } = await authClient.auth.signInWithPassword({
     email: authEmail,
     password
@@ -174,6 +146,12 @@ Deno.serve(async (req: Request) => {
   if (authErr || !authData?.session || !authData?.user) {
     return uniformFailure();
   }
+
+  // Ensure enrolment is active
+  await adminClient.rpc('bind_school_candidate_auth_and_enrolment', {
+    p_candidate_id: cand.candidateId,
+    p_user_id: authData.user.id
+  }).catch(() => {});
 
   await Promise.all([
     adminClient.rpc('clear_username_login_rate_limit', { p_rate_key: ipUserKey }),
@@ -195,6 +173,9 @@ Deno.serve(async (req: Request) => {
       institutionId: cand.institutionId,
       institutionName: cand.institutionName,
       institutionCode: cand.institutionCode
-    }
+    },
+    mustChangePassword: Boolean(cand.mustChangePassword),
+    credentialStatus: cand.credentialStatus || 'active',
+    classGroup: cand.classGroup || null
   });
 });

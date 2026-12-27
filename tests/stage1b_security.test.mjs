@@ -210,6 +210,40 @@ test('13. Two-segment login & school student Edge Function login: SQL RPCs, Edge
   assert.doesNotMatch(regJsx, /Invitation Token/);
 });
 
+test('14. School & Independent Access Redesign: no plaintext passwords, activation Edge Function, first-login password change & rollback', () => {
+  const redesignSql = fs.readFileSync(path.join(rootDir, 'supabase_school_access_redesign.sql'), 'utf8');
+  const rollbackSql = fs.readFileSync(path.join(rootDir, 'supabase_school_access_redesign_rollback.sql'), 'utf8');
+  assert.match(redesignSql, /must_change_password boolean not null default false/i);
+  assert.match(redesignSql, /create or replace function public\.complete_school_password_change\(\)/i);
+  assert.match(redesignSql, /create or replace function public\.create_school_activation_invitation\(/i);
+  assert.match(redesignSql, /create or replace function public\.consume_school_activation_invitation\(/i);
+  assert.match(rollbackSql, /drop function if exists public\.consume_school_activation_invitation/i);
+  assert.match(rollbackSql, /drop function if exists public\.complete_school_password_change/i);
+
+  const schoolLoginFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-login/index.ts'), 'utf8');
+  assert.doesNotMatch(schoolLoginFn, /cand\.password/);
+
+  const adminFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-candidate-admin/index.ts'), 'utf8');
+  assert.match(adminFn, /has_institution_role/);
+  assert.match(adminFn, /revoke_credentials/);
+
+  const activateFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-activate/index.ts'), 'utf8');
+  assert.match(activateFn, /consume_school_activation_invitation/);
+
+  const homeJsx = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+  assert.match(homeJsx, /Independent Candidate/);
+  assert.match(homeJsx, /School Candidate/);
+  assert.match(homeJsx, /activateSchoolStudentViaEdge/);
+
+  const candMgrJsx = fs.readFileSync(path.join(rootDir, 'src/components/CandidateManager.jsx'), 'utf8');
+  assert.match(candMgrJsx, /provisionSchoolCandidatesViaEdge/);
+  assert.match(candMgrJsx, /revokeSchoolCandidateCredentialsViaEdge/);
+  assert.doesNotMatch(candMgrJsx, /'Passcode'/);
+
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  assert.match(dashJsx, /completeSchoolFirstLoginPasswordChange/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

@@ -4,7 +4,7 @@ import {
   Search, Trash2, Printer, Eye, EyeOff, CheckCircle2, Clock, 
   AlertTriangle, Key, Sparkles, BookOpen, ChevronRight, X, ArrowUpDown, Play,
   KeyRound, Check, ShieldAlert, Copy, Database, Cloud, Mail, Send, Lock, Unlock,
-  Calendar, Building2, GraduationCap
+  Calendar, Building2, GraduationCap, Link2, Ban
 } from 'lucide-react';
 import { SUBJECTS } from '../data/questions';
 import { 
@@ -16,7 +16,14 @@ import {
 } from '../utils/storage';
 import { getActiveInstitution } from '../services/tenantService';
 import { Button, Input, Card } from './ui';
-import { checkSupabaseStatus, pushAllCandidatesToSupabase } from '../services/supabaseService';
+import {
+  checkSupabaseStatus,
+  pushAllCandidatesToSupabase,
+  provisionSchoolCandidatesViaEdge,
+  resetSchoolCandidatePasswordViaEdge,
+  revokeSchoolCandidateCredentialsViaEdge,
+  createSchoolActivationInvitationViaEdge
+} from '../services/supabaseService';
 import CandidateExamSlipModal from './CandidateExamSlipModal';
 import DeleteCandidateModal from './DeleteCandidateModal';
 import SendResultEmailModal from './SendResultEmailModal';
@@ -112,6 +119,10 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   const [isUsernameManuallyEdited, setIsUsernameManuallyEdited] = useState(false);
   const [regPassword, setRegPassword] = useState(generateCandidatePasscode());
   const [showRegPassword, setShowRegPassword] = useState(true);
+  const [regOnboardingMode, setRegOnboardingMode] = useState('credentials'); // 'credentials' | 'invitation'
+  const [regClassGroup, setRegClassGroup] = useState('');
+  const [isProvisioning, setIsProvisioning] = useState(false);
+  const [issuedCredentialModal, setIssuedCredentialModal] = useState(null);
   const [regSubjects, setRegSubjects] = useState(['english', 'mathematics', 'physics', 'chemistry']);
   const [regScheduledExamId, setRegScheduledExamId] = useState('');
   const [regCenter, setRegCenter] = useState(() =>
@@ -214,7 +225,7 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
     }
   };
 
-  const handleRegisterSingle = (e) => {
+  const handleRegisterSingle = async (e) => {
     e.preventDefault();
     if (!regFullName.trim()) {
       setFormError('Please enter student full name.');
@@ -224,8 +235,8 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       setFormError('Please provide a registration identifier / username.');
       return;
     }
-    if (!regPassword.trim()) {
-      setFormError('Please provide a passcode.');
+    if (regOnboardingMode === 'credentials' && !regPassword.trim()) {
+      setFormError('Please provide a temporary passcode.');
       return;
     }
 
@@ -235,31 +246,111 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       return;
     }
 
+    if (isSchoolWorkspace) {
+      setIsProvisioning(true);
+      try {
+        const provRes = await provisionSchoolCandidatesViaEdge({
+          institutionId: activeWorkspaceInst.institutionId,
+          candidates: [{
+            fullName: regFullName.trim(),
+            username: cleanUser,
+            temporaryPassword: regOnboardingMode === 'credentials' ? regPassword.trim() : undefined,
+            classGroup: regClassGroup.trim() || null,
+            onboardingMode: regOnboardingMode
+          }]
+        });
+
+        if (!provRes.success || !provRes.candidates?.[0]) {
+          setFormError(provRes.error || 'Could not provision school student.');
+          setIsProvisioning(false);
+          return;
+        }
+
+        const item = provRes.candidates[0];
+        let activationUrl = null;
+        if (regOnboardingMode === 'invitation') {
+          const invRes = await createSchoolActivationInvitationViaEdge({
+            institutionId: activeWorkspaceInst.institutionId,
+            candidateId: item.id,
+            expiresInDays: 7
+          });
+          if (invRes.success && invRes.token) {
+            activationUrl = `${window.location.origin}/?activate=${invRes.token}`;
+          }
+        }
+
+        addCandidate({
+          id: item.id,
+          fullName: item.fullName,
+          email: '',
+          examType: 'JAMB UTME',
+          category: activeWorkspaceInst?.name || 'Institutional',
+          candidateType: 'institutional',
+          institutionId: activeWorkspaceInst.institutionId,
+          isSelfRegistered: false,
+          resultsReleased: false,
+          username: item.username,
+          password: '[AUTH_MANAGED]',
+          mustChangePassword: Boolean(item.mustChangePassword),
+          credentialStatus: item.credentialStatus,
+          classGroup: item.classGroup || null,
+          registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
+          scheduledExamId: null,
+          center: activeWorkspaceInst?.name || 'Partner School',
+          seatNumber: 'Seat 01',
+          status: 'Pending'
+        }, { skipCloudSync: true });
+
+        loadData();
+        setIssuedCredentialModal({
+          title: regOnboardingMode === 'invitation'
+            ? 'Student Activation Invitation Created'
+            : 'One-Time Student Credentials Issued',
+          subtitle: regOnboardingMode === 'invitation'
+            ? 'Share this single-use activation link with the student so they can set their own password.'
+            : 'Copy and distribute these temporary credentials now. For security, the password is not stored in the database or CSV exports.',
+          items: [{
+            fullName: item.fullName,
+            username: item.username,
+            temporaryPassword: item.temporaryPassword || null,
+            activationUrl
+          }]
+        });
+        showToast(`Provisioned ${item.fullName} (${item.username}) securely!`);
+        setRegFullName('');
+        setRegClassGroup('');
+        setIsUsernameManuallyEdited(false);
+        setRegUsername(generateStudentIdentifier(''));
+        setRegPassword(generateCandidatePasscode());
+        setFormError('');
+        setActiveTab('roster');
+      } finally {
+        setIsProvisioning(false);
+      }
+      return;
+    }
+
     const newCandidate = addCandidate({
       fullName: regFullName.trim(),
       email: '',
       examType: 'JAMB UTME',
-      category: isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Institutional') : 'Online Self-Service',
-      candidateType: isSchoolWorkspace ? 'institutional' : 'independent',
-      institutionId: isSchoolWorkspace ? activeWorkspaceInst.institutionId : null,
-      isSelfRegistered: !isSchoolWorkspace,
-      resultsReleased: !isSchoolWorkspace,
+      category: 'Online Self-Service',
+      candidateType: 'independent',
+      institutionId: null,
+      isSelfRegistered: true,
+      resultsReleased: true,
       username: cleanUser,
-      password: regPassword.trim(),
+      password: '[AUTH_MANAGED]',
       registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry'],
       scheduledExamId: null,
-      center: isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Partner School') : 'PrepCBT Online Portal (Independent)',
+      center: 'PrepCBT Online Portal (Independent)',
       seatNumber: 'Seat 01',
       status: 'Pending'
     });
 
     loadData();
     showToast(`Registered ${newCandidate.fullName} (${newCandidate.username}) successfully!`);
-    
-    // Automatically display their official exam slip
     setSelectedCandidateSlip(newCandidate);
-
-    // Reset Form for next candidate
     setRegFullName('');
     setIsUsernameManuallyEdited(false);
     setRegUsername(generateStudentIdentifier(''));
@@ -301,7 +392,7 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   };
 
   // CSV Import Handler
-  const handleImportCsv = () => {
+  const handleImportCsv = async () => {
     if (!csvText.trim()) {
       setCsvError('Please paste CSV data or upload a file.');
       return;
@@ -315,27 +406,27 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       }
 
       // Expected columns: fullName, examType, subjects, username, password
-      const header = lines[0].toLowerCase().split(',').map(h => h.trim().replace(/['"]/g, ''));
       const parsedCandidates = [];
 
       for (let i = 1; i < lines.length; i++) {
         const row = lines[i].split(',').map(r => r.trim().replace(/['"]/g, ''));
-        if (row.length >= 2 && row[0]) {
+        if (row.length >= 1 && row[0]) {
           const name = row[0];
           const type = row[1] || 'JAMB UTME';
-          const subsRaw = row[2] || 'english,mathematics,physics,chemistry';
+          const subsRaw = row[2] || 'english;mathematics;physics;chemistry';
           const subs = subsRaw.split(';').map(s => s.trim().toLowerCase());
-          const user = row[3] || generateCandidateRegNo(type);
+          const user = (row[3] || generateStudentIdentifier(name)).toLowerCase();
           const pass = row[4] || generateCandidatePasscode();
 
           parsedCandidates.push({
             fullName: name,
             examType: type,
-            category: 'General',
+            category: isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Institutional') : 'General',
             registeredSubjects: subs,
             username: user,
-            password: pass,
-            center: 'PrepCBT Center 01',
+            temporaryPassword: pass,
+            password: '[AUTH_MANAGED]',
+            center: isSchoolWorkspace ? (activeWorkspaceInst?.name || 'Partner School') : 'PrepCBT Center 01',
             seatNumber: `Seat ${i}`,
             status: 'Pending'
           });
@@ -347,13 +438,60 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
         return;
       }
 
-      bulkAddCandidates(parsedCandidates);
+      if (isSchoolWorkspace) {
+        setIsProvisioning(true);
+        const provRes = await provisionSchoolCandidatesViaEdge({
+          institutionId: activeWorkspaceInst.institutionId,
+          candidates: parsedCandidates.map((c) => ({
+            fullName: c.fullName,
+            username: c.username,
+            temporaryPassword: c.temporaryPassword,
+            examType: c.examType,
+            registeredSubjects: c.registeredSubjects,
+            onboardingMode: 'credentials'
+          }))
+        });
+        setIsProvisioning(false);
+        if (!provRes.success) {
+          setCsvError(provRes.error || 'Bulk school provisioning failed.');
+          return;
+        }
+        bulkAddCandidates(
+          provRes.candidates.map((item, idx) => ({
+            id: item.id,
+            fullName: item.fullName,
+            username: item.username,
+            password: '[AUTH_MANAGED]',
+            candidateType: 'institutional',
+            institutionId: activeWorkspaceInst.institutionId,
+            examType: parsedCandidates[idx]?.examType || 'JAMB UTME',
+            registeredSubjects: parsedCandidates[idx]?.registeredSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
+            mustChangePassword: true,
+            credentialStatus: 'temporary',
+            status: 'Pending'
+          })),
+          { skipCloudSync: true }
+        );
+        setIssuedCredentialModal({
+          title: `Batch Provisioned ${provRes.candidates.length} School Students`,
+          subtitle: 'Copy or print these one-time temporary credentials now. They are never stored in plaintext or CSV exports.',
+          items: provRes.candidates.map((item) => ({
+            fullName: item.fullName,
+            username: item.username,
+            temporaryPassword: item.temporaryPassword
+          }))
+        });
+      } else {
+        bulkAddCandidates(parsedCandidates);
+      }
+
       loadData();
       showToast(`Imported ${parsedCandidates.length} candidates from CSV!`);
       setCsvText('');
       setCsvError('');
       setActiveTab('roster');
     } catch (err) {
+      setIsProvisioning(false);
       setCsvError('Error parsing CSV: ' + err.message);
     }
   };
@@ -364,13 +502,13 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       return;
     }
 
-    const headers = ['Full Name', 'Exam Type', 'Category', 'Registration Number / Username', 'Passcode', 'Registered Subjects', 'Status', 'Total Score', 'Percentage', 'Time Submitted'];
+    const headers = ['Full Name', 'Exam Type', 'Category', 'Registration Number / Username', 'Credential Status', 'Registered Subjects', 'Status', 'Total Score', 'Percentage', 'Time Submitted'];
     const rows = candidates.map(c => [
       `"${c.fullName || ''}"`,
       `"${c.examType || 'JAMB UTME'}"`,
       `"${c.category || 'General'}"`,
       `"${c.username || ''}"`,
-      `"${c.password || ''}"`,
+      `"${c.credentialStatus || 'active'}"`,
       `"${(c.registeredSubjects || []).join(';')}"`,
       `"${c.status || 'Pending'}"`,
       c.examResult ? c.examResult.totalScore : '',
@@ -402,7 +540,7 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
     setResetCopied(false);
   };
 
-  const handleConfirmResetPassword = (e) => {
+  const handleConfirmResetPassword = async (e) => {
     e?.preventDefault();
     if (!resetPasswordCandidate) return;
     const cleanPass = newPasscodeVal.trim();
@@ -411,14 +549,78 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       return;
     }
 
-    const updated = updateCandidate(resetPasswordCandidate.id, { password: cleanPass });
-    loadData();
-    showToast(`Passcode for ${resetPasswordCandidate.fullName} updated to ${cleanPass}!`);
-    // update local state if slip open
-    if (selectedCandidateSlip?.id === resetPasswordCandidate.id) {
-      setSelectedCandidateSlip({ ...selectedCandidateSlip, password: cleanPass });
+    if (isSchoolWorkspace) {
+      const res = await resetSchoolCandidatePasswordViaEdge({
+        institutionId: activeWorkspaceInst.institutionId,
+        candidateId: resetPasswordCandidate.id,
+        temporaryPassword: cleanPass
+      });
+      if (!res.success) {
+        showToast(res.error || 'Failed to reset school student password.');
+        return;
+      }
+      updateCandidate(resetPasswordCandidate.id, {
+        password: '[AUTH_MANAGED]',
+        mustChangePassword: true,
+        credentialStatus: 'temporary'
+      });
+      loadData();
+      setIssuedCredentialModal({
+        title: 'Temporary Password Reset',
+        subtitle: 'Distribute this one-time temporary password to the student. They will be required to change it on first login.',
+        items: [{
+          fullName: resetPasswordCandidate.fullName,
+          username: resetPasswordCandidate.username,
+          temporaryPassword: res.temporaryPassword
+        }]
+      });
+      setResetPasswordCandidate(null);
+      return;
     }
+
+    updateCandidate(resetPasswordCandidate.id, { password: '[AUTH_MANAGED]' });
+    loadData();
+    showToast(`Password reset recorded for ${resetPasswordCandidate.fullName}.`);
     setResetPasswordCandidate(null);
+  };
+
+  const handleRevokeCredentials = async (cand) => {
+    if (!isSchoolWorkspace) return;
+    const res = await revokeSchoolCandidateCredentialsViaEdge({
+      institutionId: activeWorkspaceInst.institutionId,
+      candidateId: cand.id
+    });
+    if (!res.success) {
+      showToast(res.error || 'Could not revoke credentials.');
+      return;
+    }
+    updateCandidate(cand.id, { credentialStatus: 'revoked' });
+    loadData();
+    showToast(`Revoked login credentials for ${cand.fullName}.`);
+  };
+
+  const handleIssueActivationForCandidate = async (cand) => {
+    if (!isSchoolWorkspace) return;
+    const res = await createSchoolActivationInvitationViaEdge({
+      institutionId: activeWorkspaceInst.institutionId,
+      candidateId: cand.id,
+      expiresInDays: 7
+    });
+    if (!res.success || !res.token) {
+      showToast(res.error || 'Could not generate activation link.');
+      return;
+    }
+    updateCandidate(cand.id, { credentialStatus: 'invited' });
+    loadData();
+    setIssuedCredentialModal({
+      title: 'Activation Invitation Link Generated',
+      subtitle: 'Single-use link valid for 7 days. The student will set their own password.',
+      items: [{
+        fullName: cand.fullName,
+        username: cand.username,
+        activationUrl: `${window.location.origin}/?activate=${res.token}`
+      }]
+    });
   };
 
   const handleDelete = (cand) => {
@@ -978,10 +1180,29 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                               <button
                                 onClick={() => handleOpenResetPassword(cand)}
                                 className="p-1.5 text-amber-400 hover:text-amber-200 hover:bg-amber-500/20 rounded-lg transition"
-                                title="Reset / Change Candidate Passcode"
+                                title="Reset / Issue Temporary Passcode"
                               >
                                 <KeyRound size={15} />
                               </button>
+
+                              {isSchoolWorkspace && (
+                                <>
+                                  <button
+                                    onClick={() => handleIssueActivationForCandidate(cand)}
+                                    className="p-1.5 text-teal-400 hover:text-teal-200 hover:bg-teal-500/20 rounded-lg transition"
+                                    title="Generate Single-Use Activation Link"
+                                  >
+                                    <Link2 size={15} />
+                                  </button>
+                                  <button
+                                    onClick={() => handleRevokeCredentials(cand)}
+                                    className="p-1.5 text-orange-400 hover:text-orange-200 hover:bg-orange-500/20 rounded-lg transition"
+                                    title="Revoke Student Credentials"
+                                  >
+                                    <Ban size={15} />
+                                  </button>
+                                </>
+                              )}
 
                               {/* Login As This Candidate Shortcut */}
                               {onDirectLoginCandidate && (
@@ -1063,21 +1284,53 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
             )}
 
             <form onSubmit={handleRegisterSingle} className="space-y-4">
+              {isSchoolWorkspace && (
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700">
+                  {[
+                    { id: 'credentials', label: 'Method 1: Temp Password' },
+                    { id: 'invitation', label: 'Method 2: Activation Link' }
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setRegOnboardingMode(m.id)}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                        regOnboardingMode === m.id
+                          ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                          : 'text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-white'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* Full Name */}
-              <Input
-                label="Student Full Name"
-                required
-                value={regFullName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setRegFullName(val);
-                  if (!isUsernameManuallyEdited) {
-                    setRegUsername(generateStudentIdentifier(val));
-                  }
-                  if (formError) setFormError('');
-                }}
-                placeholder="e.g. Femi Adeniyi"
-              />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Input
+                  label="Student Full Name"
+                  required
+                  value={regFullName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setRegFullName(val);
+                    if (!isUsernameManuallyEdited) {
+                      setRegUsername(generateStudentIdentifier(val));
+                    }
+                    if (formError) setFormError('');
+                  }}
+                  placeholder="e.g. Femi Adeniyi"
+                />
+                {isSchoolWorkspace && (
+                  <Input
+                    label="Class / Group (Optional)"
+                    value={regClassGroup}
+                    onChange={(e) => setRegClassGroup(e.target.value)}
+                    placeholder="e.g. SS3 Science A"
+                  />
+                )}
+              </div>
 
               {/* Unique Username / Identifier & Passcode */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1115,10 +1368,11 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                   </p>
                 </div>
 
+                {(!isSchoolWorkspace || regOnboardingMode === 'credentials') && (
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[12px] font-semibold text-[#172B4D] dark:text-slate-200">
-                      Student Passcode *
+                      Temporary Passcode *
                     </label>
                     <button
                       type="button"
@@ -1147,9 +1401,10 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                     </button>
                   </div>
                   <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-1">
-                    Give this username and passcode to the student to log in
+                    Student must change this temporary passcode on first login
                   </p>
                 </div>
+                )}
               </div>
 
               <div className="pt-4 border-t border-[#E2E8F0] dark:border-slate-700 flex items-center justify-end gap-3">
@@ -1680,6 +1935,74 @@ Emmanuel Okafor,JAMB UTME,english;mathematics;economics;commerce,JAMB/2026/803,P
           candidate={viewingResultCandidate}
           onClose={() => setViewingResultCandidate(null)}
         />
+      )}
+
+      {/* One-Time Credential / Activation Link Distribution Modal */}
+      {issuedCredentialModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#102A43] dark:text-white">{issuedCredentialModal.title}</h3>
+                <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">{issuedCredentialModal.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIssuedCredentialModal(null)}
+                className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto space-y-2.5">
+              {issuedCredentialModal.items.map((it, idx) => (
+                <div key={idx} className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-slate-800/70 border border-[#E2E8F0] dark:border-slate-700 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#172B4D] dark:text-white">{it.fullName}</span>
+                    <span className="font-mono font-bold text-[#102A43] dark:text-teal-300">{it.username}</span>
+                  </div>
+                  {it.temporaryPassword && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-[#64748B] dark:text-slate-400">
+                        Temp Password: <strong className="font-mono text-[#F28C28]">{it.temporaryPassword}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(`Username: ${it.username}\nPassword: ${it.temporaryPassword}`);
+                          showToast('Copied credentials to clipboard.');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#102A43] text-white text-[11px] font-semibold"
+                      >
+                        <Copy size={11} /> Copy
+                      </button>
+                    </div>
+                  )}
+                  {it.activationUrl && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="font-mono text-[11px] truncate text-[#159A9C]">{it.activationUrl}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(it.activationUrl);
+                          showToast('Copied activation link to clipboard.');
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#159A9C] text-white text-[11px] font-semibold shrink-0"
+                      >
+                        <Copy size={11} /> Copy Link
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-2">
+              <Button type="button" variant="primary" size="sm" onClick={() => setIssuedCredentialModal(null)}>
+                Done
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

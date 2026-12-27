@@ -17,6 +17,7 @@ import {
   fetchWorkspaceScheduledExams
 } from '../services/enrolmentService';
 import { supabase } from '../supabaseClient';
+import { completeSchoolFirstLoginPasswordChange } from '../services/supabaseService';
 import { 
   getAllSubjects, 
   getQuestionBank, 
@@ -25,7 +26,9 @@ import {
   getCandidates,
   updateCandidate,
   syncFromSupabase,
-  resolveLiveScheduledExamQuestions
+  resolveLiveScheduledExamQuestions,
+  isStrongPassword,
+  setActiveStudentSession
 } from '../utils/storage';
 import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
@@ -64,6 +67,11 @@ export default function StudentDashboard({
   const [isBinding, setIsBinding] = useState(false);
   const [selectedReviewAttempt, setSelectedReviewAttempt] = useState(null);
   const [showSlipModal, setShowSlipModal] = useState(false);
+  const [mustChangePw, setMustChangePw] = useState(() => Boolean(student?.mustChangePassword));
+  const [newPwInput, setNewPwInput] = useState('');
+  const [confirmPwInput, setConfirmPwInput] = useState('');
+  const [pwChangeErr, setPwChangeErr] = useState('');
+  const [isSavingPw, setIsSavingPw] = useState(false);
   
   // Custom Exam Builder States
   const [selectedExamType, setSelectedExamType] = useState('JAMB UTME'); // 'JAMB UTME' | 'WASSCE' | 'Topic Practice'
@@ -369,6 +377,12 @@ export default function StudentDashboard({
                 <span>
                   Username: <strong className="font-mono text-[#102A43] dark:text-teal-300">{student.username}</strong>
                 </span>
+                {student.classGroup && (
+                  <>
+                    <span aria-hidden="true">•</span>
+                    <span>Group: <strong className="text-[#172B4D] dark:text-slate-200">{student.classGroup}</strong></span>
+                  </>
+                )}
                 {student.email && (
                   <>
                     <span aria-hidden="true">•</span>
@@ -399,21 +413,23 @@ export default function StudentDashboard({
               </select>
             )}
 
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setJoinCodeInput('');
-                setJoinError('');
-                setJoinSuccess('');
-                setShowJoinSchoolModal(true);
-              }}
-              title="Join a school using a School Registration Code or Invitation Token"
-            >
-              <Building2 size={14} />
-              <span>Join a School</span>
-            </Button>
+            {student?.candidateType !== 'institutional' && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setJoinCodeInput('');
+                  setJoinError('');
+                  setJoinSuccess('');
+                  setShowJoinSchoolModal(true);
+                }}
+                title="Join a school using a School Registration Code or Invitation Token"
+              >
+                <Building2 size={14} />
+                <span>Join a School</span>
+              </Button>
+            )}
 
             <Button
               type="button"
@@ -1866,6 +1882,95 @@ export default function StudentDashboard({
           candidate={student}
           onClose={() => setShowSlipModal(false)}
         />
+      )}
+
+      {/* Required First-Login Temporary Password Change Modal */}
+      {mustChangePw && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+          <Card padding="p-6" className="w-full max-w-md space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#F28C28]/15 text-[#F28C28] flex items-center justify-center shrink-0">
+                <Lock size={18} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-[#102A43] dark:text-white">
+                  Set Your New Password
+                </h3>
+                <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
+                  You signed in with a temporary school passcode. Please set a private, strong password to continue to your dashboard.
+                </p>
+              </div>
+            </div>
+
+            {pwChangeErr && (
+              <div className="p-2.5 rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/25 text-[#DC2626] dark:text-rose-300 text-xs">
+                {pwChangeErr}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPwChangeErr('');
+                if (!isStrongPassword(newPwInput)) {
+                  setPwChangeErr('Password must be at least 8 characters and include letters, numbers, and a special character (e.g. !@#$%&*?).');
+                  return;
+                }
+                if (newPwInput !== confirmPwInput) {
+                  setPwChangeErr('Passwords do not match.');
+                  return;
+                }
+                setIsSavingPw(true);
+                const res = await completeSchoolFirstLoginPasswordChange(newPwInput.trim());
+                setIsSavingPw(false);
+                if (!res.success) {
+                  setPwChangeErr(res.error || 'Could not update password.');
+                  return;
+                }
+                const updated = updateCandidate(student.id, {
+                  mustChangePassword: false,
+                  credentialStatus: 'active',
+                  password: '[AUTH_MANAGED]'
+                });
+                if (updated) {
+                  setActiveStudentSession(updated);
+                }
+                setMustChangePw(false);
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200 mb-1">
+                  New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPwInput}
+                  onChange={(e) => setNewPwInput(e.target.value)}
+                  placeholder="Min. 8 chars (letters, numbers & symbol)"
+                  className="w-full px-3 py-2 rounded-lg text-sm border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200 mb-1">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={confirmPwInput}
+                  onChange={(e) => setConfirmPwInput(e.target.value)}
+                  placeholder="Re-enter your new password"
+                  className="w-full px-3 py-2 rounded-lg text-sm border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-[#172B4D] dark:text-white"
+                />
+              </div>
+              <Button type="submit" variant="teal" size="lg" loading={isSavingPw} className="w-full">
+                Save Password & Enter Dashboard
+              </Button>
+            </form>
+          </Card>
+        </div>
       )}
 
     </div>
