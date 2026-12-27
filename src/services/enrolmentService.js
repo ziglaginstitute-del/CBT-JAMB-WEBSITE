@@ -113,7 +113,24 @@ export const upsertCandidateEnrolment = ({
   return record;
 };
 
-export const updateEnrolmentStatus = (enrolmentId, nextStatus) => {
+export const updateEnrolmentStatus = async (enrolmentId, nextStatus) => {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user && /^[0-9a-f-]{36}$/i.test(String(enrolmentId || ''))) {
+      const { error } = await supabase.rpc('update_candidate_enrollment_status', {
+        p_enrollment_id: enrolmentId,
+        p_next_status: nextStatus
+      });
+      if (error && error.code !== '42883' && error.code !== 'PGRST202') {
+        throw new Error(error.message || 'Could not update enrolment status.');
+      }
+    }
+  } catch (err) {
+    if (err?.message && !String(err.message).includes('42883') && !String(err.message).includes('PGRST202')) {
+      throw err;
+    }
+  }
+
   const all = getAllEnrolments();
   const idx = all.findIndex((e) => e.id === enrolmentId);
   if (idx === -1) return null;
@@ -178,7 +195,23 @@ export const createSchoolRegistrationCode = async ({
   return record;
 };
 
-export const revokeSchoolRegistrationCode = (codeId) => {
+export const revokeSchoolRegistrationCode = async (codeId) => {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user && /^[0-9a-f-]{36}$/i.test(String(codeId || ''))) {
+      const { error } = await supabase.rpc('revoke_school_registration_code', {
+        p_code_id: codeId
+      });
+      if (error && error.code !== '42883' && error.code !== 'PGRST202') {
+        throw new Error(error.message || 'Could not revoke school registration code.');
+      }
+    }
+  } catch (err) {
+    if (err?.message && !String(err.message).includes('42883') && !String(err.message).includes('PGRST202')) {
+      throw err;
+    }
+  }
+
   const list = readList(CODES_KEY).map((c) => (c.id === codeId ? { ...c, status: 'revoked' } : c));
   writeList(CODES_KEY, list);
   return list;
@@ -238,6 +271,10 @@ export const consumeSchoolCodeRegistration = async ({
         p_username: username || existingCandidate?.username || null,
         p_email: (email || existingCandidate?.email || '').trim().toLowerCase()
       });
+
+      if (!rpcErr && rpcRes && rpcRes.success === false) {
+        throw new Error(rpcRes.message || 'School code registration failed.');
+      }
 
       if (!rpcErr && rpcRes?.success) {
         const synced = existingCandidate || addCandidate({
@@ -479,6 +516,10 @@ export const acceptCandidateInvitation = async ({
         p_full_name: fullName || existingCandidate?.fullName || null,
         p_username: username || existingCandidate?.username || null
       });
+
+      if (!rpcErr && rpcRes && rpcRes.success === false) {
+        throw new Error(rpcRes.message || 'Invitation acceptance failed.');
+      }
 
       if (!rpcErr && rpcRes?.success) {
         const synced = existingCandidate || addCandidate({

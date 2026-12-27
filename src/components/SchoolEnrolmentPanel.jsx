@@ -289,8 +289,8 @@ export default function SchoolEnrolmentPanel({ onRefreshCandidates }) {
                         {c.status === 'active' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              revokeSchoolRegistrationCode(c.id);
+                            onClick={async () => {
+                              await revokeSchoolRegistrationCode(c.id);
                               reloadAll();
                             }}
                             className="text-[#DC2626] hover:underline font-semibold"
@@ -430,8 +430,8 @@ export default function SchoolEnrolmentPanel({ onRefreshCandidates }) {
                         {e.status !== 'active' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              updateEnrolmentStatus(e.id, 'active');
+                            onClick={async () => {
+                              await updateEnrolmentStatus(e.id, 'active');
                               reloadAll();
                             }}
                             className="text-[#16A34A] hover:underline font-semibold"
@@ -442,8 +442,8 @@ export default function SchoolEnrolmentPanel({ onRefreshCandidates }) {
                         {e.status === 'active' && (
                           <button
                             type="button"
-                            onClick={() => {
-                              updateEnrolmentStatus(e.id, 'suspended');
+                            onClick={async () => {
+                              await updateEnrolmentStatus(e.id, 'suspended');
                               reloadAll();
                             }}
                             className="text-[#D97706] hover:underline font-semibold"

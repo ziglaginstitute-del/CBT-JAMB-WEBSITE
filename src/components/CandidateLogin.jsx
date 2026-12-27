@@ -5,8 +5,9 @@ import {
   Sparkles, BookOpen, Clock, AlertCircle, HelpCircle, Check, MapPin,
   Mail, FileText, Printer, ExternalLink
 } from 'lucide-react';
+import { supabase } from '../supabaseClient';
 import { 
-  getCandidates, findCandidateByCredentials, 
+  getCandidates, findCandidateByCredentials, findCandidateByEmail,
   getScheduledExams, getGlobalResultsReleased, getAllSubjects 
 } from '../utils/storage';
 import StudentResultReviewModal from './StudentResultReviewModal';
@@ -46,9 +47,31 @@ export default function CandidateLogin({ onLoginSuccess, onOpenAdminRoster }) {
     verifyCandidateCredentials(username, password);
   };
 
-  const verifyCandidateCredentials = (userVal, passVal) => {
+  const verifyCandidateCredentials = async (userVal, passVal) => {
     setErrorMessage('');
-    const candidate = findCandidateByCredentials(userVal, passVal);
+    let candidate = null;
+
+    if (userVal.trim().includes('@')) {
+      try {
+        const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
+          email: userVal.trim().toLowerCase(),
+          password: passVal
+        });
+        if (!authErr && authData?.user) {
+          const all = getCandidates();
+          candidate =
+            all.find((c) => c.userId === authData.user.id) ||
+            findCandidateByEmail(authData.user.email) ||
+            null;
+        }
+      } catch {
+        // Fallback to legacy credential lookup
+      }
+    }
+
+    if (!candidate) {
+      candidate = findCandidateByCredentials(userVal, passVal);
+    }
 
     if (!candidate) {
       setErrorMessage('Invalid Registration Number or Passcode. Please check your credentials or contact the center invigilator.');

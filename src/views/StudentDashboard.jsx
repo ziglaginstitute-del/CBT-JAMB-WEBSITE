@@ -16,12 +16,14 @@ import {
   acceptCandidateInvitation,
   fetchWorkspaceScheduledExams
 } from '../services/enrolmentService';
+import { supabase } from '../supabaseClient';
 import { 
   getAllSubjects, 
   getQuestionBank, 
   getScheduledExams, 
   getAvailableTopicsForSubject,
   getCandidates,
+  updateCandidate,
   syncFromSupabase,
   resolveLiveScheduledExamQuestions
 } from '../utils/storage';
@@ -54,6 +56,12 @@ export default function StudentDashboard({
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinError, setJoinError] = useState('');
   const [joinSuccess, setJoinSuccess] = useState(''); // 'overview' | 'new-exam' | 'history' | 'scheduled'
+  const [showBindModal, setShowBindModal] = useState(false);
+  const [bindEmail, setBindEmail] = useState(() => student?.email || '');
+  const [bindPassword, setBindPassword] = useState('');
+  const [bindError, setBindError] = useState('');
+  const [bindSuccess, setBindSuccess] = useState('');
+  const [isBinding, setIsBinding] = useState(false);
   const [selectedReviewAttempt, setSelectedReviewAttempt] = useState(null);
   const [showSlipModal, setShowSlipModal] = useState(false);
   
@@ -442,6 +450,145 @@ export default function StudentDashboard({
 
       {/* Main Content Area */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 flex-1 w-full space-y-6">
+
+        {/* Legacy Account Binding Banner (for user_id IS NULL accounts) */}
+        {!liveStudent?.userId && (
+          <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <ShieldCheck size={20} className="text-[#D97706] shrink-0 mt-0.5" />
+              <div>
+                <p className="text-sm font-bold text-[#102A43] dark:text-amber-200">
+                  Link a Verified Email to Unlock Scheduled Examinations
+                </p>
+                <p className="text-xs text-[#64748B] dark:text-amber-100/80 mt-0.5">
+                  Your account is currently using legacy username sign-in. Bind a verified email and password to keep full access to scheduled mocks and server-verified submissions while preserving all your exam history.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                setBindEmail(liveStudent?.email || '');
+                setBindPassword('');
+                setBindError('');
+                setBindSuccess('');
+                setShowBindModal(true);
+              }}
+              className="shrink-0"
+            >
+              Link Email Now
+            </Button>
+          </div>
+        )}
+
+        {showBindModal && (
+          <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+            <Card className="max-w-md w-full space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold text-[#102A43] dark:text-white">
+                  Secure Your Candidate Account
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowBindModal(false)}
+                  className="text-xs text-[#64748B] hover:text-[#102A43]"
+                >
+                  Close
+                </button>
+              </div>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                Enter your email and a strong password (8+ characters) to bind Supabase Auth to your existing candidate record ({liveStudent?.username}). Your ID and exam history will remain intact.
+              </p>
+              {bindError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {bindError}
+                </div>
+              )}
+              {bindSuccess && (
+                <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-200 text-xs text-teal-800">
+                  {bindSuccess}
+                </div>
+              )}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setBindError('');
+                  setBindSuccess('');
+                  const cleanEmail = bindEmail.trim().toLowerCase();
+                  if (!cleanEmail || !cleanEmail.includes('@')) {
+                    setBindError('Please enter a valid email address.');
+                    return;
+                  }
+                  if (bindPassword.length < 8) {
+                    setBindError('Password must be at least 8 characters.');
+                    return;
+                  }
+                  setIsBinding(true);
+                  try {
+                    const { data, error } = await supabase.auth.signUp({
+                      email: cleanEmail,
+                      password: bindPassword,
+                      options: {
+                        data: {
+                          full_name: liveStudent?.fullName || '',
+                          username: liveStudent?.username || '',
+                          role: 'candidate'
+                        }
+                      }
+                    });
+                    if (error) {
+                      setBindError(error.message || 'Could not link email.');
+                      setIsBinding(false);
+                      return;
+                    }
+                    if (data?.user && !data?.session) {
+                      setBindSuccess(`Verification email sent to ${cleanEmail}. Confirm the link in your inbox, then sign in with your email and password.`);
+                      setIsBinding(false);
+                      return;
+                    }
+                    if (data?.user?.id) {
+                      const updated = updateCandidate(liveStudent.id, {
+                        userId: data.user.id,
+                        email: cleanEmail,
+                        password: '[AUTH_MANAGED]'
+                      });
+                      if (updated) setLiveStudent(updated);
+                      setBindSuccess('Account linked successfully! Your candidate ID and exam history are preserved.');
+                      setTimeout(() => setShowBindModal(false), 1200);
+                    }
+                  } catch (err) {
+                    setBindError(err.message || 'Account binding failed.');
+                  } finally {
+                    setIsBinding(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <input
+                  type="email"
+                  value={bindEmail}
+                  onChange={(e) => setBindEmail(e.target.value)}
+                  placeholder="your.email@example.com"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                  required
+                />
+                <input
+                  type="password"
+                  value={bindPassword}
+                  onChange={(e) => setBindPassword(e.target.value)}
+                  placeholder="Create password (8+ chars)"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-800 text-sm"
+                  required
+                />
+                <Button type="submit" variant="teal" size="md" loading={isBinding} className="w-full">
+                  {isBinding ? 'Linking Account...' : 'Bind Email & Secure Account'}
+                </Button>
+              </form>
+            </Card>
+          </div>
+        )}
         
         {/* ========================================================================= */}
         {/* TAB 1: OVERVIEW & PERFORMANCE TRACKER                                     */}
