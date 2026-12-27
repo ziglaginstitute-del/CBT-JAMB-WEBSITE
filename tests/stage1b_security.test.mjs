@@ -118,10 +118,10 @@ test('11. Targeted Legacy RPC remediation revokes PUBLIC/anon/authenticated on l
   assert.doesNotMatch(regJsx, /candidate_login|candidate_register/);
   assert.doesNotMatch(supaServiceJs, /candidate_login|candidate_register/);
 
-  // Independent & institutional registration paths remain intact
+  // Independent registration path remains intact; self-registration no longer exposes school_code/invitation
   assert.match(regJsx, /registerIndependentCandidateViaRpc/);
-  assert.match(regJsx, /consumeSchoolCodeRegistration/);
-  assert.match(regJsx, /acceptCandidateInvitation/);
+  assert.doesNotMatch(regJsx, /consumeSchoolCodeRegistration/);
+  assert.doesNotMatch(regJsx, /acceptCandidateInvitation/);
   assert.match(enrolmentJs, /consume_school_code_registration/);
   assert.match(enrolmentJs, /accept_candidate_invitation/);
 });
@@ -176,6 +176,37 @@ test('12. Independent candidate fixes: email_verified sync trigger/RPC, username
   assert.match(supaServiceJs, /isPlatformIndependentScope/);
   assert.match(supaServiceJs, /sync_independent_email_verification/);
   assert.match(supaServiceJs, /candidate-username-login/);
+});
+
+test('13. Two-segment login & school student Edge Function login: SQL RPCs, Edge Function, HomeDashboard toggle, and independent-only registration', () => {
+  const schoolLoginSql = fs.readFileSync(path.join(rootDir, 'supabase_school_student_login.sql'), 'utf8');
+  assert.match(schoolLoginSql, /create or replace function public\.resolve_school_candidate_for_login\(\s*p_username text\s*\)/i);
+  assert.match(schoolLoginSql, /create or replace function public\.bind_school_candidate_auth_and_enrolment\(\s*p_candidate_id text,\s*p_user_id uuid\s*\)/i);
+  assert.match(schoolLoginSql, /security definer/i);
+  assert.match(schoolLoginSql, /set search_path = pg_catalog, public, pg_temp/i);
+  assert.match(schoolLoginSql, /revoke all on function public\.resolve_school_candidate_for_login\(text\) from public, anon, authenticated;/i);
+  assert.match(schoolLoginSql, /grant execute on function public\.resolve_school_candidate_for_login\(text\) to service_role;/i);
+  assert.match(schoolLoginSql, /revoke all on function public\.bind_school_candidate_auth_and_enrolment\(text, uuid\) from public, anon, authenticated;/i);
+  assert.match(schoolLoginSql, /grant execute on function public\.bind_school_candidate_auth_and_enrolment\(text, uuid\) to service_role;/i);
+
+  const edgeFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-login/index.ts'), 'utf8');
+  assert.match(edgeFn, /check_and_increment_username_login_rate_limit/);
+  assert.match(edgeFn, /resolve_school_candidate_for_login/);
+  assert.match(edgeFn, /bind_school_candidate_auth_and_enrolment/);
+  assert.match(edgeFn, /signInWithPassword/);
+
+  const supaServiceJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(supaServiceJs, /signInSchoolStudentWithCredentials/);
+  assert.match(supaServiceJs, /school-student-login/);
+
+  const homeJsx = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+  assert.match(homeJsx, /loginSegment/);
+  assert.match(homeJsx, /signInSchoolStudentWithCredentials/);
+  assert.match(homeJsx, /upsertCandidateEnrolment/);
+
+  const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  assert.doesNotMatch(regJsx, /School Code/);
+  assert.doesNotMatch(regJsx, /Invitation Token/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

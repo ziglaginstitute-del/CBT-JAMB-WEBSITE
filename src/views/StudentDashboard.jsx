@@ -351,6 +351,16 @@ export default function StudentDashboard({
                 <StatusBadge variant="navy" showIcon={false}>
                   Candidate Portal
                 </StatusBadge>
+                {activeWorkspace !== 'independent' && (() => {
+                  const activeSchool = enrolments.find(
+                    (e) => e.institutionId === activeWorkspace && e.status === 'active'
+                  );
+                  return activeSchool ? (
+                    <StatusBadge variant="teal" showIcon={false}>
+                      School: {activeSchool.institutionName}
+                    </StatusBadge>
+                  ) : null;
+                })()}
                 {student.email && (
                   <StatusBadge variant="success">Verified Email</StatusBadge>
                 )}

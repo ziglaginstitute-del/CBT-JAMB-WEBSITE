@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   User, Mail, Lock, AlertCircle, ArrowRight,
-  RefreshCw, Eye, EyeOff, GraduationCap, CheckCircle2, Building2, Key, Link2
+  RefreshCw, Eye, EyeOff, GraduationCap, CheckCircle2
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
@@ -9,21 +9,13 @@ import {
   addCandidate,
   findCandidateByUsername,
   findCandidateByEmail,
-  findCandidateByCredentials,
   generateCandidatePasscode,
   isStrongPassword,
   syncFromSupabase
 } from '../utils/storage';
-import {
-  validateSchoolCode,
-  consumeSchoolCodeRegistration,
-  verifyInvitationToken,
-  acceptCandidateInvitation
-} from '../services/enrolmentService';
 import { Button, Input, Card } from './ui';
 
 export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitchToLogin, onOpenGoogleAuth }) {
-  const [regMode, setRegMode] = useState('independent'); // 'independent' | 'school_code' | 'invitation'
   const [fullName, setFullName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -33,15 +25,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
   const [errorMessage, setErrorMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdCandidate, setCreatedCandidate] = useState(null);
-
-  // School code & invitation states
-  const [schoolCodeInput, setSchoolCodeInput] = useState('');
-  const [validatedSchoolCode, setValidatedSchoolCode] = useState(null);
-  const [inviteTokenInput, setInviteTokenInput] = useState('');
-  const [validatedInvite, setValidatedInvite] = useState(null);
-  const [linkExistingMode, setLinkExistingMode] = useState(false);
-  const [existingIdentifier, setExistingIdentifier] = useState('');
-  const [existingPassword, setExistingPassword] = useState('');
   const [pendingEmailNotice, setPendingEmailNotice] = useState('');
 
   const examType = preferredExam;
@@ -50,20 +33,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
   useEffect(() => {
     setPasscode(generateCandidatePasscode());
-    const params = new URLSearchParams(window.location.search);
-    const invToken = params.get('invite');
-    if (invToken) {
-      setRegMode('invitation');
-      setInviteTokenInput(invToken);
-      verifyInvitationToken(invToken).then((res) => {
-        if (res.valid) {
-          setValidatedInvite(res);
-          if (res.email) setEmail(res.email);
-        } else {
-          setErrorMessage(res.reason || 'Invalid invitation link.');
-        }
-      });
-    }
   }, []);
 
   const handleGeneratePasscode = () => {
@@ -71,77 +40,10 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
     if (errorMessage) setErrorMessage('');
   };
 
-  const handleValidateSchoolCode = async () => {
-    setErrorMessage('');
-    const res = await validateSchoolCode(schoolCodeInput);
-    if (!res.valid) {
-      setValidatedSchoolCode(null);
-      setErrorMessage(res.reason || 'Invalid school code.');
-      return;
-    }
-    setValidatedSchoolCode(res);
-  };
-
-  const handleValidateInvite = async () => {
-    setErrorMessage('');
-    const res = await verifyInvitationToken(inviteTokenInput);
-    if (!res.valid) {
-      setValidatedInvite(null);
-      setErrorMessage(res.reason || 'Invalid invitation token.');
-      return;
-    }
-    setValidatedInvite(res);
-    if (res.email) setEmail(res.email);
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMessage('');
     setPendingEmailNotice('');
-
-    // School Code or Invitation with Link Existing Independent Account
-    if ((regMode === 'school_code' || regMode === 'invitation') && linkExistingMode) {
-      if (!existingIdentifier.trim() || !existingPassword.trim()) {
-        setErrorMessage('Enter your existing PrepCBT username/email and password to link your account.');
-        return;
-      }
-      if (regMode === 'school_code' && !validatedSchoolCode) {
-        setErrorMessage('Please validate your school registration code first.');
-        return;
-      }
-      if (regMode === 'invitation' && !validatedInvite) {
-        setErrorMessage('Please verify your invitation token first.');
-        return;
-      }
-
-      setIsSubmitting(true);
-      try {
-        if (existingIdentifier.trim().includes('@')) {
-          await supabase.auth.signInWithPassword({
-            email: existingIdentifier.trim().toLowerCase(),
-            password: existingPassword
-          }).catch(() => {});
-        }
-        await syncFromSupabase().catch(() => {});
-        const matched = findCandidateByCredentials(existingIdentifier, existingPassword)
-          || (existingIdentifier.trim().includes('@') ? findCandidateByEmail(existingIdentifier.trim().toLowerCase()) : null);
-        if (!matched) {
-          setErrorMessage('Existing PrepCBT credentials did not match any account.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        const linked = regMode === 'school_code'
-          ? await consumeSchoolCodeRegistration({ codeInfo: validatedSchoolCode, existingCandidate: matched })
-          : await acceptCandidateInvitation({ invitationInfo: validatedInvite, existingCandidate: matched });
-        setCreatedCandidate(linked);
-        setTimeout(() => onRegistrationSuccess(linked), 600);
-      } catch (err) {
-        setErrorMessage(err.message || 'Could not link existing account.');
-        setIsSubmitting(false);
-      }
-      return;
-    }
 
     if (!fullName.trim()) {
       setErrorMessage('Please enter your full name.');
@@ -157,20 +59,11 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       return;
     }
     if (email.trim() && !email.includes('@')) {
-      setErrorMessage('Please enter a valid email address, or leave it blank.');
+      setErrorMessage('Please enter a valid email address.');
       return;
     }
     if (!isStrongPassword(passcode)) {
       setErrorMessage('Passcode must be at least 8 characters and include letters, numbers, and special characters (e.g. !@#$%&*?).');
-      return;
-    }
-
-    if (regMode === 'school_code' && !validatedSchoolCode && !schoolCodeInput.trim()) {
-      setErrorMessage('Please enter your School Registration Code.');
-      return;
-    }
-    if (regMode === 'invitation' && !validatedInvite) {
-      setErrorMessage('Please enter and verify your Invitation Token first.');
       return;
     }
 
@@ -179,19 +72,13 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
     try {
       await syncFromSupabase().catch(() => {});
 
-      const cleanEmail = (regMode === 'invitation' ? (validatedInvite?.email || email) : email).trim().toLowerCase();
-      if (regMode === 'independent' && !cleanEmail) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail) {
         setErrorMessage('Please enter a valid email address to register your PrepCBT account.');
         setIsSubmitting(false);
         return;
       }
       let authUserId = null;
-
-      const effectiveCodeInfo = validatedSchoolCode || (
-        schoolCodeInput.trim()
-          ? { code: schoolCodeInput.trim().toUpperCase(), institutionName: 'Partner School' }
-          : null
-      );
 
       if (cleanEmail) {
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
@@ -209,7 +96,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         if (signUpError) {
           setErrorMessage(
             signUpError.message?.toLowerCase().includes('already registered')
-              ? 'An account with this email already exists. Please sign in or use "Link Existing Account".'
+              ? 'An account with this email already exists. Please sign in instead.'
               : (signUpError.message || 'Authentication sign-up failed.')
           );
           setIsSubmitting(false);
@@ -221,15 +108,12 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
           // Use localStorage so it survives opening the verification link in a new tab
           try {
             const pendingPayload = JSON.stringify({
-              regMode,
               fullName: fullName.trim(),
               username: cleanUsername,
               email: cleanEmail,
               examType,
               selectedSubjects,
-              durationMinutes,
-              codeInfo: effectiveCodeInfo,
-              invitationInfo: validatedInvite || null
+              durationMinutes
             });
             localStorage.setItem('prepcbt_pending_onboarding', pendingPayload);
             sessionStorage.setItem('prepcbt_pending_onboarding', pendingPayload);
@@ -244,31 +128,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         }
 
         authUserId = signUpData?.user?.id || null;
-      }
-
-      if (regMode === 'school_code') {
-        const created = await consumeSchoolCodeRegistration({
-          codeInfo: effectiveCodeInfo,
-          fullName,
-          username: cleanUsername,
-          email: cleanEmail,
-          password: passcode
-        });
-        setCreatedCandidate(created);
-        setTimeout(() => onRegistrationSuccess(created), 600);
-        return;
-      }
-
-      if (regMode === 'invitation') {
-        const created = await acceptCandidateInvitation({
-          invitationInfo: validatedInvite,
-          fullName,
-          username: cleanUsername,
-          password: passcode
-        });
-        setCreatedCandidate(created);
-        setTimeout(() => onRegistrationSuccess(created), 600);
-        return;
       }
 
       if (findCandidateByUsername(cleanUsername)) {
@@ -399,114 +258,8 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         </div>
       )}
 
-      {/* Registration Pathway Selector */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-1.5 rounded-xl bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700">
-        {[
-          { id: 'independent', label: 'Independent Student', icon: User },
-          { id: 'school_code', label: 'School Code', icon: Building2 },
-          { id: 'invitation', label: 'Invitation Token', icon: Link2 }
-        ].map((mode) => {
-          const Icon = mode.icon;
-          const active = regMode === mode.id;
-          return (
-            <button
-              key={mode.id}
-              type="button"
-              onClick={() => {
-                setRegMode(mode.id);
-                setErrorMessage('');
-              }}
-              className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
-                active
-                  ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
-                  : 'text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-white'
-              }`}
-            >
-              <Icon size={14} />
-              <span>{mode.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* School Registration Code Verification */}
-      {regMode === 'school_code' && (
-        <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-900/70 border border-[#E2E8F0] dark:border-slate-700 space-y-3">
-          <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200">
-            Enter School Registration Code
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={schoolCodeInput}
-              onChange={(e) => {
-                setSchoolCodeInput(e.target.value);
-                setValidatedSchoolCode(null);
-              }}
-              placeholder="e.g. SCH-7A4B9C"
-              className="min-w-0 flex-1 px-3 py-2 rounded-lg text-sm font-mono uppercase border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
-            />
-            <Button type="button" variant="primary" size="sm" onClick={handleValidateSchoolCode} className="whitespace-nowrap shrink-0">
-              Verify Code
-            </Button>
-          </div>
-          {validatedSchoolCode && (
-            <div className="p-2.5 rounded-lg bg-[#16A34A]/10 border border-[#16A34A]/25 text-[#16A34A] dark:text-emerald-300 text-xs flex items-center justify-between gap-2 flex-wrap">
-              <span>
-                Verified: <strong>{validatedSchoolCode.institutionName}</strong> ({validatedSchoolCode.mode === 'roster_restricted' ? 'Roster-Restricted' : 'Open Registration'})
-              </span>
-              <button
-                type="button"
-                onClick={() => setLinkExistingMode((v) => !v)}
-                className="underline font-semibold"
-              >
-                {linkExistingMode ? 'Create New Account Instead' : 'Link Existing PrepCBT Account'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Invitation Token Verification */}
-      {regMode === 'invitation' && (
-        <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-900/70 border border-[#E2E8F0] dark:border-slate-700 space-y-3">
-          <label className="block text-xs font-semibold text-[#172B4D] dark:text-slate-200">
-            Paste Invitation Token
-          </label>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={inviteTokenInput}
-              onChange={(e) => {
-                setInviteTokenInput(e.target.value);
-                setValidatedInvite(null);
-              }}
-              placeholder="Paste invitation token"
-              className="min-w-0 flex-1 px-3 py-2 rounded-lg text-xs font-mono border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-[#172B4D] dark:text-white"
-            />
-            <Button type="button" variant="primary" size="sm" onClick={handleValidateInvite} className="whitespace-nowrap shrink-0">
-              Verify Invite
-            </Button>
-          </div>
-          {validatedInvite && (
-            <div className="p-2.5 rounded-lg bg-[#16A34A]/10 border border-[#16A34A]/25 text-[#16A34A] dark:text-emerald-300 text-xs flex items-center justify-between gap-2 flex-wrap">
-              <span>
-                Invited by <strong>{validatedInvite.institutionName}</strong> ({validatedInvite.email})
-              </span>
-              <button
-                type="button"
-                onClick={() => setLinkExistingMode((v) => !v)}
-                className="underline font-semibold"
-              >
-                {linkExistingMode ? 'Create New Account Instead' : 'Link Existing PrepCBT Account'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Google Fast-Track Option (Independent mode only) */}
-      {regMode === 'independent' && onOpenGoogleAuth && (
+      {onOpenGoogleAuth && (
         <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 flex items-center justify-center shrink-0">
@@ -534,37 +287,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6" noValidate>
-        {(regMode === 'school_code' || regMode === 'invitation') && linkExistingMode ? (
-          <div className="space-y-4 p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-900/60 border border-[#E2E8F0] dark:border-slate-700">
-            <h3 className="text-[13px] font-semibold uppercase tracking-wider text-[#102A43] dark:text-teal-300">
-              Sign in to Link Your Existing PrepCBT Account
-            </h3>
-            <p className="text-xs text-[#64748B]">
-              Your existing username, password, and independent exam history will be preserved without creating a duplicate account.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Input
-                label="Existing Username or Email"
-                required
-                type="text"
-                value={existingIdentifier}
-                onChange={(e) => setExistingIdentifier(e.target.value)}
-                placeholder="e.g. chioma_01"
-                leftIcon={User}
-              />
-              <Input
-                label="Existing Passcode"
-                required
-                type="password"
-                value={existingPassword}
-                onChange={(e) => setExistingPassword(e.target.value)}
-                placeholder="Enter your password"
-                leftIcon={Lock}
-              />
-            </div>
-          </div>
-        ) : (
-          <>
         {/* Section 1: Personal Information */}
         <div className="space-y-4">
           <h3 className="text-[13px] font-semibold uppercase tracking-wider text-[#102A43] dark:text-teal-300">
@@ -588,7 +310,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
             <Input
               label="Email Address"
-              optional
+              required
               type="email"
               value={email}
               onChange={(e) => {
@@ -597,7 +319,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
               }}
               placeholder="e.g. student@gmail.com"
               leftIcon={Mail}
-              helperText="Optional. You can also use this email to sign in later."
+              helperText="Required for email verification. You can also sign in with it."
             />
           </div>
 
@@ -687,8 +409,6 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
             />
           </div>
         </div>
-          </>
-        )}
 
         {/* Pending Email Confirmation Notice */}
         {pendingEmailNotice && (

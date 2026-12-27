@@ -7,9 +7,14 @@ import { supabase } from '../supabaseClient';
 import {
   registerIndependentCandidateViaRpc,
   signInCandidateWithIdentifier,
+  signInSchoolStudentWithCredentials,
   fetchCandidateByAuthUserId
 } from '../services/supabaseService';
-import { consumeSchoolCodeRegistration, acceptCandidateInvitation } from '../services/enrolmentService';
+import {
+  consumeSchoolCodeRegistration,
+  acceptCandidateInvitation,
+  upsertCandidateEnrolment
+} from '../services/enrolmentService';
 import {
   addCandidate,
   findCandidateByCredentials,
@@ -27,6 +32,7 @@ import { Button, Input, Card, Modal, Tabs, StatusBadge } from '../components/ui'
 
 export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [loginSegment, setLoginSegment] = useState('independent'); // 'independent' | 'school'
   const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -68,6 +74,54 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const verifyCandidateCredentials = async (userVal, passVal) => {
     setErrorMessage('');
     let candidate = null;
+
+    if (loginSegment === 'school') {
+      try {
+        const schoolRes = await signInSchoolStudentWithCredentials({
+          username: userVal,
+          password: passVal
+        });
+
+        if (!schoolRes.success || !schoolRes.user) {
+          setErrorMessage(schoolRes.error || 'Invalid school username or passcode.');
+          setVerifiedCandidate(null);
+          return;
+        }
+
+        candidate = await fetchCandidateByAuthUserId(schoolRes.user.id);
+        await syncFromSupabase().catch(() => {});
+        if (!candidate) {
+          const all = getCandidates();
+          candidate = all.find((c) => c.userId === schoolRes.user.id) || null;
+        }
+
+        if (candidate && schoolRes.institution?.institutionId) {
+          upsertCandidateEnrolment({
+            candidateId: candidate.id,
+            institutionId: schoolRes.institution.institutionId,
+            institutionName: schoolRes.institution.institutionName || 'School Institution',
+            status: 'active',
+            registrationSource: 'admin_roster'
+          });
+        }
+      } catch (err) {
+        console.warn('School student login failed:', err);
+        setErrorMessage('Invalid school username or passcode.');
+        setVerifiedCandidate(null);
+        return;
+      }
+
+      if (!candidate) {
+        setErrorMessage('School candidate profile not found. Please contact your school administrator.');
+        setVerifiedCandidate(null);
+        return;
+      }
+
+      if (onStudentLogin) {
+        onStudentLogin(candidate);
+        return;
+      }
+    }
 
     // 1. Authenticate via Supabase Auth for BOTH email and username identifiers
     try {
@@ -310,34 +364,67 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                 Candidate Sign In
               </h2>
               <p className="text-[13px] text-[#64748B] dark:text-slate-400 mt-0.5">
-                Enter your examination docket details or continue with Google.
+                {loginSegment === 'school'
+                  ? 'Sign in with the username and passcode issued by your school.'
+                  : 'Enter your examination docket details or continue with Google.'}
               </p>
+
+              {/* Login Segment Toggle: Independent vs School Student */}
+              <div className="grid grid-cols-2 gap-1.5 p-1 mt-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700">
+                {[
+                  { id: 'independent', label: 'Independent' },
+                  { id: 'school', label: 'School Student' }
+                ].map((seg) => {
+                  const active = loginSegment === seg.id;
+                  return (
+                    <button
+                      key={seg.id}
+                      type="button"
+                      onClick={() => {
+                        setLoginSegment(seg.id);
+                        setErrorMessage('');
+                      }}
+                      className={`px-3 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                        active
+                          ? 'bg-[#102A43] text-white dark:bg-[#159A9C]'
+                          : 'text-[#64748B] hover:text-[#172B4D] dark:text-slate-400 dark:hover:text-white'
+                      }`}
+                    >
+                      {seg.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Google Sign-In */}
-            <Button
-              type="button"
-              variant="secondary"
-              size="lg"
-              onClick={() => setShowGoogleModal(true)}
-              className="w-full"
-            >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-              </svg>
-              <span>Continue with Google Account</span>
-            </Button>
+            {loginSegment === 'independent' && (
+              <>
+                {/* Google Sign-In */}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="lg"
+                  onClick={() => setShowGoogleModal(true)}
+                  className="w-full"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                  </svg>
+                  <span>Continue with Google Account</span>
+                </Button>
 
-            <div className="flex items-center gap-3 my-5">
-              <div className="flex-1 border-t border-[#E2E8F0] dark:border-slate-700" />
-              <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400 uppercase tracking-wider shrink-0">
-                Or sign in manually
-              </span>
-              <div className="flex-1 border-t border-[#E2E8F0] dark:border-slate-700" />
-            </div>
+                <div className="flex items-center gap-3 my-5">
+                  <div className="flex-1 border-t border-[#E2E8F0] dark:border-slate-700" />
+                  <span className="text-[11px] font-medium text-[#64748B] dark:text-slate-400 uppercase tracking-wider shrink-0">
+                    Or sign in manually
+                  </span>
+                  <div className="flex-1 border-t border-[#E2E8F0] dark:border-slate-700" />
+                </div>
+              </>
+            )}
 
             <form onSubmit={handleLoginSubmit} className="space-y-4" noValidate>
               {errorMessage && (
@@ -351,7 +438,7 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
               )}
 
               <Input
-                label="Username or Email Address"
+                label={loginSegment === 'school' ? 'School Username / Identifier' : 'Username or Email Address'}
                 required
                 type="text"
                 value={username}
@@ -359,15 +446,15 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   setUsername(e.target.value);
                   if (errorMessage) setErrorMessage('');
                 }}
-                placeholder="e.g. chioma_01 or student@gmail.com"
+                placeholder={loginSegment === 'school' ? 'e.g. zig-fem-4821' : 'e.g. chioma_01 or student@gmail.com'}
                 leftIcon={User}
-                helperText="Enter your username or registered email"
+                helperText={loginSegment === 'school' ? 'Enter the unique identifier assigned by your school' : 'Enter your username or registered email'}
                 autoComplete="username"
               />
 
               <div className="space-y-1.5">
                 <Input
-                  label="Examination Passcode"
+                  label={loginSegment === 'school' ? 'School Passcode' : 'Examination Passcode'}
                   required
                   type={showPassword ? 'text' : 'password'}
                   value={password}
@@ -414,21 +501,27 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                 {!isLoggingIn && <ArrowRight size={16} />}
               </Button>
 
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('register');
-                    setErrorMessage('');
-                  }}
-                  className="text-[13px] text-[#64748B] dark:text-slate-400 hover:text-[#102A43] dark:hover:text-white transition-colors"
-                >
-                  New student?{' '}
-                  <span className="text-[#159A9C] font-semibold hover:underline">
-                    Register here
-                  </span>
-                </button>
-              </div>
+              {loginSegment === 'independent' ? (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setErrorMessage('');
+                    }}
+                    className="text-[13px] text-[#64748B] dark:text-slate-400 hover:text-[#102A43] dark:hover:text-white transition-colors"
+                  >
+                    New student?{' '}
+                    <span className="text-[#159A9C] font-semibold hover:underline">
+                      Register here
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <p className="pt-2 text-center text-[12px] text-[#64748B] dark:text-slate-400">
+                  School accounts are created by your school administrator.
+                </p>
+              )}
             </form>
 
             <div className="mt-5 pt-4 border-t border-[#E2E8F0] dark:border-slate-700 flex items-center justify-between text-[12px] text-[#64748B] dark:text-slate-400">

@@ -316,6 +316,47 @@ export const signInCandidateWithIdentifier = async ({ identifier, password }) =>
   }
 };
 
+export const signInSchoolStudentWithCredentials = async ({ username, password }) => {
+  if (!supabase) {
+    return { success: false, error: 'Supabase authentication is not configured.' };
+  }
+  const cleanUsername = String(username || '').trim().toLowerCase();
+  const rawPassword = String(password || '');
+  if (!cleanUsername || !rawPassword) {
+    return { success: false, error: 'Please enter your school username and passcode.' };
+  }
+
+  try {
+    const { data, error } = await supabase.functions.invoke('school-student-login', {
+      body: { username: cleanUsername, password: rawPassword },
+    });
+
+    if (error || !data?.session?.access_token || !data?.session?.refresh_token) {
+      return {
+        success: false,
+        error: data?.error || 'Invalid school username or passcode.',
+      };
+    }
+
+    const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+      access_token: data.session.access_token,
+      refresh_token: data.session.refresh_token,
+    });
+
+    if (sessionError) {
+      return { success: false, error: 'Unable to establish school student session.' };
+    }
+
+    return {
+      success: Boolean(sessionData?.user || data?.user),
+      user: sessionData?.user || data?.user,
+      institution: data?.institution || null,
+    };
+  } catch {
+    return { success: false, error: 'Invalid school username or passcode.' };
+  }
+};
+
 /**
  * Create a new candidate in Supabase.
  * - Independent / self-registered candidates MUST go through register_independent_candidate RPC.
