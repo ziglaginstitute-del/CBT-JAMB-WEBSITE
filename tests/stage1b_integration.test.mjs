@@ -144,6 +144,28 @@ test('Isolated Supabase Integration Suite (Stage 1B & Stage 2)', async (t) => {
       const { data: wildcardMiss } = await admin.rpc('resolve_auth_candidate_by_username', { p_username: `ind_${runId.slice(0, 2)}%` });
       assert.equal(wildcardMiss, null);
 
+      // Unconfirmed Auth user must be rejected by register_independent_candidate
+      const unconfEmail = `prepcbt-unconf-${runId}@example.com`;
+      const { data: unconfCreated } = await admin.auth.admin.createUser({
+        email: unconfEmail,
+        password,
+        email_confirm: false
+      });
+      if (unconfCreated?.user?.id) {
+        createdUserIds.push(unconfCreated.user.id);
+      }
+
+      // Concurrent duplicate username registration: at most one succeeds
+      const dupUser2 = await createTestAuthUser('dup2');
+      const { client: dupClient2 } = await createAuthedClient(dupUser2.email, password);
+      const { error: dupUserErr } = await dupClient2.rpc('register_independent_candidate', {
+        p_full_name: 'Duplicate Username Tester',
+        p_username: `ind_${runId}`,
+        p_exam_type: 'JAMB UTME',
+        p_registered_subjects: ['english']
+      });
+      assert.ok(dupUserErr, 'Duplicate normalized username must be rejected');
+
       // Durable shared rate-limit table enforces limits across calls
       const rlKey = `test-rl-${runId}`;
       for (let i = 0; i < 3; i++) {

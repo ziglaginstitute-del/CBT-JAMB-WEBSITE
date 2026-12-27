@@ -140,6 +140,9 @@ test('12. Independent candidate fixes: email_verified sync trigger/RPC, username
   assert.match(edgeFn, /authClient\.auth\.signInWithPassword/);
   assert.match(edgeFn, /check_and_increment_username_login_rate_limit/);
   assert.match(edgeFn, /resolve_auth_candidate_by_username/);
+  assert.match(edgeFn, /getTrustedClientIp/);
+  assert.match(edgeFn, /acct:/);
+  assert.doesNotMatch(edgeFn, /split\(','\)\[0\]/);
   assert.doesNotMatch(edgeFn, /attemptsMap/);
   assert.doesNotMatch(edgeFn, /\.ilike\(/);
   assert.doesNotMatch(edgeFn, /status\s*:\s*403|genericFailure\(403/);
@@ -147,6 +150,7 @@ test('12. Independent candidate fixes: email_verified sync trigger/RPC, username
 
   const indFixSql2 = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_independent_candidate_fixes.sql'), 'utf8');
   assert.match(indFixSql2, /create table if not exists public\.username_login_attempts/i);
+  assert.match(indFixSql2, /pg_advisory_xact_lock/i);
   assert.match(indFixSql2, /lower\(trim\(c\.username\)\)\s*=\s*v_clean_user/i);
   assert.match(indFixSql2, /v_email_confirmed_at is null/i);
   assert.match(indFixSql2, /revoke all on function public\.resolve_auth_candidate_by_username\(text\) from public, anon, authenticated;/i);

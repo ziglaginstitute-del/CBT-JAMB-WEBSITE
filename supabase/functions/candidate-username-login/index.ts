@@ -16,7 +16,25 @@ const corsHeaders = {
 
 const WINDOW_SECONDS = 15 * 60;
 const MAX_IP_USER_ATTEMPTS = 10;
+const MAX_USER_ATTEMPTS = 15;
 const MAX_IP_ATTEMPTS = 30;
+
+// Extract client IP only from proxy-appended headers (never trust client-prepended XFF[0])
+function getTrustedClientIp(req: Request): string {
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp && /^[0-9a-fA-F:.]{3,45}$/.test(cfIp)) return cfIp;
+
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp && /^[0-9a-fA-F:.]{3,45}$/.test(realIp)) return realIp;
+
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff) {
+    const parts = xff.split(',').map((p) => p.trim()).filter(Boolean);
+    const rightmost = parts[parts.length - 1];
+    if (rightmost && /^[0-9a-fA-F:.]{3,45}$/.test(rightmost)) return rightmost;
+  }
+  return 'untrusted';
+}
 
 async function sha256Hex(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
@@ -69,14 +87,25 @@ Deno.serve(async (req: Request) => {
   });
 
   // 1. Durable shared rate limiting (per-IP and per-IP+username, hashed keys)
-  const clientIp = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  // 1. Durable shared rate limiting (per-IP, per-username, and per-IP+username; hashed keys)
+  const clientIp = getTrustedClientIp(req);
   const ipKey = `ip:${await sha256Hex(clientIp)}`;
+  const acctKey = `acct:${await sha256Hex(cleanUsername)}`;
   const ipUserKey = `ip_user:${await sha256Hex(`${clientIp}:${cleanUsername}`)}`;
 
-  const [{ data: ipLimit, error: ipLimitErr }, { data: userLimit, error: userLimitErr }] = await Promise.all([
+  const [
+    { data: ipLimit, error: ipLimitErr },
+    { data: acctLimit, error: acctLimitErr },
+    { data: userLimit, error: userLimitErr }
+  ] = await Promise.all([
     adminClient.rpc('check_and_increment_username_login_rate_limit', {
       p_rate_key: ipKey,
       p_max_attempts: MAX_IP_ATTEMPTS,
+      p_window_seconds: WINDOW_SECONDS
+    }),
+    adminClient.rpc('check_and_increment_username_login_rate_limit', {
+      p_rate_key: acctKey,
+      p_max_attempts: MAX_USER_ATTEMPTS,
       p_window_seconds: WINDOW_SECONDS
     }),
     adminClient.rpc('check_and_increment_username_login_rate_limit', {
@@ -86,11 +115,17 @@ Deno.serve(async (req: Request) => {
     })
   ]);
 
-  if (ipLimitErr || userLimitErr) {
+  if (ipLimitErr || acctLimitErr || userLimitErr) {
+    console.error('[candidate-username-login] rate_limit_rpc_error');
     return jsonResponse(503, { error: 'Authentication service temporarily unavailable.' });
   }
 
-  if (ipLimit?.allowed === false || userLimit?.allowed === false) {
+  if (ipLimit?.allowed === false || acctLimit?.allowed === false || userLimit?.allowed === false) {
+    console.warn('[candidate-username-login] rate_limited', {
+      ipBlocked: ipLimit?.allowed === false,
+      acctBlocked: acctLimit?.allowed === false,
+      ipUserBlocked: userLimit?.allowed === false
+    });
     return jsonResponse(429, { error: 'Too many login attempts. Please wait 15 minutes and try again.' });
   }
 
@@ -117,6 +152,7 @@ Deno.serve(async (req: Request) => {
       email: 'nonexistent-timing-pad@invalid.local',
       password
     }).catch(() => {});
+    console.info('[candidate-username-login] auth_rejected', { reason: 'uniform_invalid_or_unconfirmed' });
     return uniformAuthFailure();
   }
 
@@ -128,11 +164,15 @@ Deno.serve(async (req: Request) => {
 
   if (authErr || !authData?.session || !authData?.user) {
     // Uniform 401 regardless of wrong password or unconfirmed email (zero enumeration)
+    console.info('[candidate-username-login] auth_rejected', { reason: 'uniform_invalid_or_unconfirmed' });
     return uniformAuthFailure();
   }
 
-  // Clear per-IP+username failure counter on successful sign-in
-  await adminClient.rpc('clear_username_login_rate_limit', { p_rate_key: ipUserKey }).catch(() => {});
+  // Clear per-IP+username and per-account failure counters on successful sign-in
+  await Promise.all([
+    adminClient.rpc('clear_username_login_rate_limit', { p_rate_key: ipUserKey }),
+    adminClient.rpc('clear_username_login_rate_limit', { p_rate_key: acctKey })
+  ]).catch(() => {});
 
   return jsonResponse(200, {
     session: {

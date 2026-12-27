@@ -307,6 +307,9 @@ begin
     raise exception 'Username must be 3 to 30 characters using letters, numbers, dots, underscores, or hyphens.';
   end if;
 
+  -- Serialize concurrent registrations for the same normalized username
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('prepcbt_username:' || v_clean_user));
+
   if exists (select 1 from public.candidates where lower(trim(username)) = v_clean_user) then
     raise exception 'Username is already taken.';
   end if;

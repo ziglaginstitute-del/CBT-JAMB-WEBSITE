@@ -164,4 +164,12 @@ $$;
 revoke all on function public.register_independent_candidate(text, text, text, jsonb) from public, anon;
 grant execute on function public.register_independent_candidate(text, text, text, jsonb) to authenticated;
 
+do $$
+begin
+  if exists (select 1 from pg_catalog.pg_roles where rolname = 'postgres') then
+    execute 'alter function public.guard_independent_profile_fields() owner to postgres';
+    execute 'alter function public.register_independent_candidate(text, text, text, jsonb) owner to postgres';
+  end if;
+end $$;
+
 commit;
