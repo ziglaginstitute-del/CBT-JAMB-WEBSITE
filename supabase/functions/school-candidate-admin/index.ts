@@ -196,8 +196,6 @@ Deno.serve(async (req: Request) => {
           category: instRow.name,
           candidate_type: 'institutional',
           institution_id: institutionId,
-          is_self_registered: false,
-          results_released: false,
           registered_subjects: subjects,
           center: instRow.name,
           status: 'Pending',
