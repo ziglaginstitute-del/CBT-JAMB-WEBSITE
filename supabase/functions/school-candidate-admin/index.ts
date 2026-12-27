@@ -237,6 +237,7 @@ Deno.serve(async (req: Request) => {
     await adminClient.from('audit_logs').insert({
       institution_id: institutionId,
       actor_user_id: callerAuth.user.id,
+      actor_role: 'admin',
       event_type: 'school_candidates_provisioned',
       details: { count: provisioned.length }
     });
@@ -314,6 +315,7 @@ Deno.serve(async (req: Request) => {
       institution_id: institutionId,
       candidate_id: cand.id,
       actor_user_id: callerAuth.user.id,
+      actor_role: 'admin',
       event_type: 'school_candidate_password_reset',
       details: { username: cand.username }
     });
@@ -361,6 +363,7 @@ Deno.serve(async (req: Request) => {
       institution_id: institutionId,
       candidate_id: cand.id,
       actor_user_id: callerAuth.user.id,
+      actor_role: 'admin',
       event_type: 'school_candidate_credentials_revoked',
       details: { username: cand.username }
     });
