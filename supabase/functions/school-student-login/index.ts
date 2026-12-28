@@ -147,6 +147,20 @@ Deno.serve(async (req: Request) => {
     return uniformFailure();
   }
 
+  // Only after valid authentication, check institution approval/suspension status (prevents enumeration)
+  if (cand.institutionStatus === 'pending') {
+    return jsonResponse(403, {
+      code: 'INSTITUTION_PENDING_APPROVAL',
+      error: 'Your school is awaiting platform administrator approval. Please contact your school administrator.'
+    });
+  }
+  if (cand.institutionStatus !== 'active') {
+    return jsonResponse(403, {
+      code: 'INSTITUTION_SUSPENDED',
+      error: 'Access to this school is currently suspended. Please contact your school administrator.'
+    });
+  }
+
   // Ensure enrolment is active
   await adminClient.rpc('bind_school_candidate_auth_and_enrolment', {
     p_candidate_id: cand.candidateId,

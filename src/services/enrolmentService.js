@@ -77,6 +77,35 @@ export const getEnrolmentsForInstitution = (institutionId = 'local-default') =>
 export const getEnrolmentsForCandidate = (candidateId) =>
   getAllEnrolments().filter((e) => e.candidateId === candidateId);
 
+export const fetchCandidateEnrolmentsFromSupabase = async () => {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData?.session?.user) return null;
+
+    const { data, error } = await supabase.rpc('get_my_school_enrolments');
+    if (!error && Array.isArray(data)) {
+      let resolvedCandidateId = null;
+      data.forEach((row) => {
+        if (row?.institutionId && row?.candidateId) {
+          resolvedCandidateId = row.candidateId;
+          upsertCandidateEnrolment({
+            candidateId: row.candidateId,
+            institutionId: row.institutionId,
+            institutionName: row.institutionName || 'School Institution',
+            className: row.className || '',
+            status: row.status || 'active',
+            registrationSource: row.registrationSource || 'admin_roster'
+          });
+        }
+      });
+      return resolvedCandidateId ? getEnrolmentsForCandidate(resolvedCandidateId) : [];
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
 export const upsertCandidateEnrolment = ({
   candidateId,
   institutionId = 'local-default',

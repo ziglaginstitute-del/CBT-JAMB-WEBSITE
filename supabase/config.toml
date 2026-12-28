@@ -1,0 +1,14 @@
+# Supabase Edge Function Gateway configuration
+# Public pre-auth endpoints validate credentials/tokens and rate-limit server-side.
+
+[functions.candidate-username-login]
+verify_jwt = false
+
+[functions.school-student-login]
+verify_jwt = false
+
+[functions.school-student-activate]
+verify_jwt = false
+
+[functions.school-candidate-admin]
+verify_jwt = true

@@ -61,7 +61,27 @@ begin
   end if;
 end $$;
 
--- 3. Update resolve_school_candidate_for_login (service_role only, NO plaintext password)
+-- 3. Backfill active enrolments for legacy institutional candidates (explicit transition path)
+insert into public.candidate_institution_enrollments (
+  candidate_id, institution_id, status, registration_source, enrolled_at, updated_at
+)
+select
+  c.id,
+  c.institution_id,
+  'active',
+  'admin_roster',
+  coalesce(c.created_at, now()),
+  now()
+from public.candidates c
+join public.institutions i on i.id = c.institution_id
+where c.candidate_type = 'institutional'
+  and c.institution_id is not null
+  and i.status in ('active', 'pending')
+  and coalesce(c.credential_status, 'active') in ('temporary', 'active')
+  and c.credentials_revoked_at is null
+on conflict (candidate_id, institution_id) do nothing;
+
+-- 4. Update resolve_school_candidate_for_login (service_role only, mandatory active enrolment)
 create or replace function public.resolve_school_candidate_for_login(
   p_username text
 )
@@ -82,12 +102,14 @@ begin
   select c.* into v_cand
   from public.candidates c
   join public.institutions i on i.id = c.institution_id
+  inner join public.candidate_institution_enrollments e
+    on e.candidate_id = c.id and e.institution_id = c.institution_id
   where lower(trim(c.username)) = v_clean_user
     and c.candidate_type = 'institutional'
     and c.institution_id is not null
-    and i.status = 'active'
-    and coalesce(c.credential_status, 'active') <> 'revoked'
+    and coalesce(c.credential_status, 'active') in ('temporary', 'active')
     and c.credentials_revoked_at is null
+    and e.status = 'active'
   order by c.created_at desc
   limit 1;
 
@@ -104,6 +126,7 @@ begin
     'institutionId', v_inst.id,
     'institutionName', v_inst.name,
     'institutionCode', v_inst.code,
+    'institutionStatus', v_inst.status,
     'userId', v_cand.user_id,
     'fullName', v_cand.full_name,
     'username', v_cand.username,
@@ -490,5 +513,58 @@ $$;
 
 revoke all on function public.resolve_auth_candidate_by_username(text) from public, anon, authenticated;
 grant execute on function public.resolve_auth_candidate_by_username(text) to service_role;
+
+-- 9. Authoritative authenticated candidate enrolment & school lookup (no client-supplied IDs)
+create or replace function public.get_my_school_enrolments()
+returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_cand public.candidates%rowtype;
+  v_rows jsonb := '[]'::jsonb;
+begin
+  if v_uid is null then
+    return '[]'::jsonb;
+  end if;
+
+  select * into v_cand
+  from public.candidates
+  where user_id = v_uid
+  limit 1;
+
+  if not found then
+    return '[]'::jsonb;
+  end if;
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'id', e.id,
+      'candidateId', e.candidate_id,
+      'institutionId', i.id,
+      'institutionName', i.name,
+      'institutionCode', i.code,
+      'status', e.status,
+      'registrationSource', e.registration_source,
+      'className', v_cand.class_group,
+      'enrolledAt', e.enrolled_at
+    )
+    order by e.enrolled_at desc nulls last
+  ), '[]'::jsonb)
+  into v_rows
+  from public.candidate_institution_enrollments e
+  join public.institutions i on i.id = e.institution_id
+  where e.candidate_id = v_cand.id
+    and e.status = 'active'
+    and i.status = 'active';
+
+  return v_rows;
+end;
+$$;
+
+revoke all on function public.get_my_school_enrolments() from public, anon;
+grant execute on function public.get_my_school_enrolments() to authenticated, service_role;
 
 commit;

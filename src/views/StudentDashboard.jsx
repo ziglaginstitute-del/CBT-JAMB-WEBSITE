@@ -10,6 +10,7 @@ import { computeCandidateLearningProfile } from '../utils/learningIntelligence';
 import LearningInsightsPanel from '../components/LearningInsightsPanel';
 import {
   getEnrolmentsForCandidate,
+  fetchCandidateEnrolmentsFromSupabase,
   validateSchoolCode,
   consumeSchoolCodeRegistration,
   verifyInvitationToken,
@@ -98,6 +99,16 @@ export default function StudentDashboard({
       const cands = getCandidates();
       const fresh = cands.find(c => c.id === student?.id || (c.username && c.username === student?.username));
       if (fresh) setLiveStudent(fresh);
+    }).catch(() => {});
+
+    fetchCandidateEnrolmentsFromSupabase(student?.id).then((synced) => {
+      if (Array.isArray(synced) && synced.length > 0) {
+        setEnrolments(synced);
+        const activeEnrs = synced.filter((e) => e.status === 'active');
+        if (activeEnrs.length > 0 && (activeWorkspace === 'independent' && student?.candidateType === 'institutional')) {
+          setActiveWorkspace(activeEnrs[0].institutionId);
+        }
+      }
     }).catch(() => {});
   }, [student?.id, student?.username]);
 
@@ -402,7 +413,9 @@ export default function StudentDashboard({
                 aria-label="Switch candidate workspace"
                 className="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-800 text-[#102A43] dark:text-teal-300"
               >
-                <option value="independent">Workspace: Independent PrepCBT</option>
+                {student?.candidateType !== 'institutional' && (
+                  <option value="independent">Workspace: Independent PrepCBT</option>
+                )}
                 {enrolments
                   .filter((e) => e.status === 'active')
                   .map((e) => (

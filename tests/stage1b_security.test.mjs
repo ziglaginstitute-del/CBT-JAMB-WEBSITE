@@ -242,6 +242,33 @@ test('14. School & Independent Access Redesign: no plaintext passwords, activati
 
   const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
   assert.match(dashJsx, /completeSchoolFirstLoginPasswordChange/);
+  assert.match(dashJsx, /fetchCandidateEnrolmentsFromSupabase/);
+});
+
+test('15. Institution registration, enrolment & school login repair: config.toml, active enrolment check, and independent/school isolation', () => {
+  const configToml = fs.readFileSync(path.join(rootDir, 'supabase/config.toml'), 'utf8');
+  assert.match(configToml, /\[functions\.school-student-login\]\s*verify_jwt\s*=\s*false/i);
+  assert.match(configToml, /\[functions\.school-student-activate\]\s*verify_jwt\s*=\s*false/i);
+  assert.match(configToml, /\[functions\.candidate-username-login\]\s*verify_jwt\s*=\s*false/i);
+  assert.match(configToml, /\[functions\.school-candidate-admin\]\s*verify_jwt\s*=\s*true/i);
+
+  const redesignSql = fs.readFileSync(path.join(rootDir, 'supabase_school_access_redesign.sql'), 'utf8');
+  const rollbackSql = fs.readFileSync(path.join(rootDir, 'supabase_school_access_redesign_rollback.sql'), 'utf8');
+  assert.match(redesignSql, /inner join public\.candidate_institution_enrollments e/i);
+  assert.doesNotMatch(redesignSql, /e\.id is null or e\.status = 'active'/i);
+  assert.match(redesignSql, /e\.status = 'active'/i);
+  assert.match(redesignSql, /c\.candidate_type = 'independent'/i);
+  assert.match(redesignSql, /create or replace function public\.get_my_school_enrolments\(\)/i);
+  assert.match(redesignSql, /revoke all on function public\.get_my_school_enrolments\(\) from public, anon;/i);
+  assert.match(rollbackSql, /drop function if exists public\.get_my_school_enrolments\(\);/i);
+
+  const schoolLoginFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-login/index.ts'), 'utf8');
+  assert.match(schoolLoginFn, /INSTITUTION_PENDING_APPROVAL/);
+  assert.match(schoolLoginFn, /INSTITUTION_SUSPENDED/);
+
+  const enrolmentJs = fs.readFileSync(path.join(rootDir, 'src/services/enrolmentService.js'), 'utf8');
+  assert.match(enrolmentJs, /fetchCandidateEnrolmentsFromSupabase/);
+  assert.match(enrolmentJs, /get_my_school_enrolments/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

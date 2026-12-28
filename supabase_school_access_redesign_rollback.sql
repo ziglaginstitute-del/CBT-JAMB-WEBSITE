@@ -7,6 +7,7 @@
 begin;
 
 -- 1. Drop newly added functions
+drop function if exists public.get_my_school_enrolments();
 drop function if exists public.consume_school_activation_invitation(text, uuid);
 drop function if exists public.verify_school_activation_token(text);
 drop function if exists public.create_school_activation_invitation(uuid, text, text, integer);
