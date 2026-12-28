@@ -66,25 +66,28 @@ export function computeExamScoring({
     };
   });
 
-  const percentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
   const isSingleSubject = safeSubjects.length <= 1;
 
   // Explicit markingConfig override when provided (e.g. scheduled exam configuration)
   const configuredMax = Number(markingConfig?.totalMarks || markingConfig?.maxScore || 0);
   let maxScore;
   let totalScore;
+  let percentage;
 
   if (configuredMax > 0) {
     maxScore = configuredMax;
     totalScore = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * maxScore) : 0;
+    percentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
   } else if (isSingleSubject) {
     // Every single-subject practice/exam is scored out of 100
     maxScore = 100;
+    percentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
     totalScore = percentage;
   } else {
     // Multi-subject combined examination: each subject contributes / 100
     maxScore = safeSubjects.length * 100;
     totalScore = sumSubjectScaled;
+    percentage = maxScore > 0 ? Math.round((totalScore / maxScore) * 100) : 0;
   }
 
   return {

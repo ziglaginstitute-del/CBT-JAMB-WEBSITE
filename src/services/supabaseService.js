@@ -1182,6 +1182,51 @@ export const createExamHistoryRecord = async (record) => {
 };
 
 /**
+ * Server-authoritative practice start via start_practice_attempt RPC.
+ * Creates an immutable practice_attempt_manifests row and returns questions WITHOUT correct_option.
+ */
+export const startPracticeAttemptViaRpc = async ({
+  candidateId = null,
+  examType = 'JAMB UTME',
+  subjects = ['english', 'mathematics', 'physics', 'chemistry'],
+  selectedTopics = {},
+  questionFormat = 'objective',
+  examStandard = null,
+  institutionId = null,
+  isLiePractice = false,
+  lieTopic = null,
+  difficulty = null
+}) => {
+  try {
+    const { data, error } = await supabase.rpc('start_practice_attempt', {
+      p_candidate_id: candidateId || null,
+      p_exam_type: examType,
+      p_subjects: subjects,
+      p_selected_topics: selectedTopics || {},
+      p_question_format: questionFormat,
+      p_exam_standard: examStandard || null,
+      p_institution_id: institutionId || null,
+      p_is_lie_practice: Boolean(isLiePractice),
+      p_lie_topic: lieTopic || null,
+      p_difficulty: difficulty || null
+    });
+    if (error || !data?.success || !data?.attemptId) {
+      return { success: false, error: error || new Error('Could not start practice attempt.') };
+    }
+    return {
+      success: true,
+      attemptId: data.attemptId,
+      subjects: data.subjects || subjects,
+      questionIdsBySubject: data.questionIdsBySubject || {},
+      questionsBySubject: data.questionsBySubject || {},
+      expiresAt: data.expiresAt || null
+    };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+/**
  * Authoritative server-side examination submission via Stage 1B RPC.
  * Sends candidate responses so the server computes & persists official scores.
  */
@@ -1192,9 +1237,16 @@ export const submitCandidateAttemptViaRpc = async ({
   examType = 'JAMB UTME',
   maxScore = 100,
   timeSpentSeconds = 0,
-  responses = {}
+  responses = {},
+  questionIdsBySubject = null
 }) => {
   try {
+    const examResultPayload = {
+      responses: responses || {},
+      ...(questionIdsBySubject && typeof questionIdsBySubject === 'object'
+        ? { questionIdsBySubject }
+        : {})
+    };
     const { data, error } = await supabase.rpc('submit_candidate_attempt', {
       p_candidate_id: candidateId,
       p_attempt_id: attemptId,
@@ -1205,7 +1257,7 @@ export const submitCandidateAttemptViaRpc = async ({
       p_percentage: 0,
       p_time_spent_seconds: Math.max(0, Number(timeSpentSeconds) || 0),
       p_subject_scores: {},
-      p_exam_result: { responses: responses || {} }
+      p_exam_result: examResultPayload
     });
     if (error) {
       return { success: false, error };

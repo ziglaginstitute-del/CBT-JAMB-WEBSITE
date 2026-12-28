@@ -18,7 +18,11 @@ import {
   fetchWorkspaceScheduledExams
 } from '../services/enrolmentService';
 import { supabase } from '../supabaseClient';
-import { completeSchoolFirstLoginPasswordChange, fetchExamHistory } from '../services/supabaseService';
+import {
+  completeSchoolFirstLoginPasswordChange,
+  fetchExamHistory,
+  startPracticeAttemptViaRpc
+} from '../services/supabaseService';
 import { 
   getAllSubjects, 
   getQuestionBank, 
@@ -259,98 +263,83 @@ export default function StudentDashboard({
   };
   const computedDuration = calculateProportionalDuration(selectedExamType, selectedSubjects, wassceFormat);
 
-  // Random Fisher-Yates sampler (60 for English, 40 for other subjects)
-  const sampleRandomQuestions = (pool, count) => {
-    const copy = [...pool];
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy.slice(0, count);
-  };
-
-  // Handle Exam Launch from Dashboard
-  const handleLaunchConfiguredExam = (overrideConfig = null) => {
+  // Handle Server-Authoritative Practice Exam Launch from Dashboard
+  const handleLaunchConfiguredExam = async (overrideConfig = null) => {
     if (overrideConfig) {
       onStartExam(overrideConfig);
       return;
     }
 
     setLaunchError('');
-    const bank = getQuestionBank();
-    const sampledQuestions = {};
-    let totalSampled = 0;
+    const resolvedExamType = selectedExamType === 'Topic Practice'
+      ? 'Random Practice'
+      : (selectedExamType === 'WASSCE' ? `WASSCE (${wassceFormat === 'theory' ? 'Theory' : 'Objective'})` : selectedExamType);
+    const resolvedFormat = selectedExamType === 'WASSCE' && wassceFormat === 'theory' ? 'theory' : 'objective';
+    const resolvedStandard = selectedExamType === 'WASSCE' ? 'WASSCE' : (selectedExamType === 'JAMB UTME' ? 'JAMB' : null);
 
-    selectedSubjects.forEach(subId => {
-      // Exclude Scheduled-Mock-Only questions from General Practice / Self-Service mode
-      const rawPool = (bank[subId] || []).filter(q => !q.mockOnly);
-      let pool = [...rawPool];
-
-      if (selectedExamType === 'WASSCE') {
-        if (wassceFormat === 'theory') {
-          // Only WASSCE theory questions
-          pool = pool.filter(q => q.questionFormat === 'theory');
-        } else {
-          // Objective WASSCE questions (prefer WASSCE/ALL, fall back to any objective if none tagged yet)
-          const objPool = pool.filter(q => (q.questionFormat || 'objective') === 'objective');
-          const wassceTagged = objPool.filter(q => q.examStandard === 'WASSCE' || q.examStandard === 'ALL');
-          pool = wassceTagged.length > 0 ? wassceTagged : objPool;
-        }
-      } else if (selectedExamType === 'JAMB UTME') {
-        const objPool = pool.filter(q => (q.questionFormat || 'objective') === 'objective');
-        const utmeTagged = objPool.filter(q => q.examStandard !== 'WASSCE');
-        pool = utmeTagged.length > 0 ? utmeTagged : objPool;
-      } else {
-        // Topic / Random Practice: objective + optional topic filter
-        const objPool = pool.filter(q => (q.questionFormat || 'objective') === 'objective');
-        const targeted = selectedTopics[subId] || [];
-        if (targeted.length > 0) {
-          const filtered = objPool.filter(q => q.topic && targeted.includes(q.topic.trim()));
-          pool = filtered.length > 0 ? filtered : objPool;
-        } else {
-          pool = objPool;
-        }
+    try {
+      const { data: sessData } = await supabase.auth.getSession();
+      if (!sessData?.session?.user) {
+        setLaunchError('Your session has expired. Please sign in again to start a practice examination.');
+        return;
       }
 
-      const targetLimit = subId === 'english' ? 60 : 40;
-      const picked = sampleRandomQuestions(pool, targetLimit);
-      sampledQuestions[subId] = picked;
-      totalSampled += picked.length;
-    });
+      const rpcRes = await startPracticeAttemptViaRpc({
+        candidateId: liveStudent.id,
+        examType: resolvedExamType,
+        subjects: selectedSubjects,
+        selectedTopics: selectedExamType === 'Topic Practice' ? selectedTopics : {},
+        questionFormat: resolvedFormat,
+        examStandard: resolvedStandard,
+        institutionId: liveStudent.candidateType === 'institutional'
+          ? (activeWorkspace !== 'independent' ? activeWorkspace : liveStudent.institutionId || null)
+          : null,
+        isLiePractice: false
+      });
 
-    if (totalSampled === 0) {
-      setLaunchError(
-        selectedExamType === 'WASSCE' && wassceFormat === 'theory'
-          ? 'No WASSCE Theory questions have been uploaded for your selected subject(s) yet. Ask the admin to upload Theory questions or switch to Objective.'
-          : 'No questions available in the Question Bank for your selected subject(s) yet.'
+      if (!rpcRes.success || !rpcRes.attemptId) {
+        const isMissingRpc = rpcRes.error?.code === '42883' || rpcRes.error?.code === 'PGRST202';
+        setLaunchError(
+          isMissingRpc
+            ? 'Practice examination service is temporarily unavailable. Please try again shortly or contact support.'
+            : (rpcRes.error?.message || 'Unable to start practice examination. Please try again.')
+        );
+        return;
+      }
+
+      const activeSubs = Object.keys(rpcRes.questionsBySubject || {}).filter(
+        (s) => Array.isArray(rpcRes.questionsBySubject[s]) && rpcRes.questionsBySubject[s].length > 0
       );
-      return;
+
+      if (activeSubs.length === 0) {
+        setLaunchError('No active questions are available for your selected configuration.');
+        return;
+      }
+
+      onStartExam({
+        attemptId: rpcRes.attemptId,
+        examType: resolvedExamType,
+        candidateName: liveStudent.fullName,
+        candidateReg: liveStudent.username,
+        candidateId: liveStudent.id,
+        candidatePasscode: liveStudent.password,
+        candidateEmail: liveStudent.email || '',
+        category: selectedExamType === 'Topic Practice' ? 'Targeted Topic Practice' : 'Online Self-Service',
+        isCandidateSession: true,
+        candidateType: liveStudent.candidateType || 'independent',
+        institutionId: liveStudent.candidateType === 'institutional' ? (liveStudent.institutionId || null) : null,
+        isSelfRegistered: liveStudent.candidateType !== 'institutional',
+        showImmediateResult: true,
+        subjects: activeSubs,
+        durationMinutes: isUntimed ? 0 : computedDuration,
+        isUntimed,
+        isScheduled: false,
+        scheduledExamId: null,
+        questionsBySubject: rpcRes.questionsBySubject
+      });
+    } catch {
+      setLaunchError('Practice examination service is temporarily unavailable. Please check your connection and try again.');
     }
-
-    const config = {
-      examType: selectedExamType === 'Topic Practice'
-        ? 'Random Practice'
-        : (selectedExamType === 'WASSCE' ? `WASSCE (${wassceFormat === 'theory' ? 'Theory' : 'Objective'})` : selectedExamType),
-      candidateName: liveStudent.fullName,
-      candidateReg: liveStudent.username,
-      candidateId: liveStudent.id,
-      candidatePasscode: liveStudent.password,
-      candidateEmail: liveStudent.email || '',
-      category: selectedExamType === 'Topic Practice' ? 'Targeted Topic Practice' : 'Online Self-Service',
-      isCandidateSession: true,
-      candidateType: liveStudent.candidateType || 'independent',
-      institutionId: liveStudent.candidateType === 'institutional' ? (liveStudent.institutionId || null) : null,
-      isSelfRegistered: liveStudent.candidateType !== 'institutional',
-      showImmediateResult: true,
-      subjects: selectedSubjects,
-      durationMinutes: isUntimed ? 0 : computedDuration,
-      isUntimed,
-      isScheduled: false,
-      scheduledExamId: null,
-      questionsBySubject: sampledQuestions
-    };
-
-    onStartExam(config);
   };
 
   const handleLaunchScheduledExam = (exam) => {
@@ -1156,24 +1145,52 @@ export default function StudentDashboard({
             </div>
             <LearningInsightsPanel
               profile={computeCandidateLearningProfile(student, releasedHistory, getQuestionBank())}
-              onStartFocusedPractice={({ subjectId, topic, questionsBySubject }) => {
-                onStartExam({
-                  examType: 'LIE Focused Practice',
-                  candidateName: student.fullName,
-                  candidateReg: student.username,
-                  candidateId: student.id,
-                  candidateEmail: student.email || '',
-                  category: 'Focused Learning Practice',
-                  isCandidateSession: true,
-                  isSelfRegistered: true,
-                  showImmediateResult: true,
-                  isLiePractice: true,
-                  lieTopic: topic,
-                  subjects: [subjectId],
-                  durationMinutes: 0,
-                  isUntimed: true,
-                  questionsBySubject
-                });
+              onStartFocusedPractice={async ({ subjectId, topic }) => {
+                setLaunchError('');
+                try {
+                  const { data: sessData } = await supabase.auth.getSession();
+                  if (!sessData?.session?.user) {
+                    setLaunchError('Your session has expired. Please sign in again to start focused practice.');
+                    return;
+                  }
+                  const rpcRes = await startPracticeAttemptViaRpc({
+                    candidateId: liveStudent.id,
+                    examType: 'LIE Focused Practice',
+                    subjects: [subjectId],
+                    questionFormat: 'objective',
+                    institutionId: liveStudent.candidateType === 'institutional'
+                      ? (activeWorkspace !== 'independent' ? activeWorkspace : liveStudent.institutionId || null)
+                      : null,
+                    isLiePractice: true,
+                    lieTopic: topic
+                  });
+                  if (!rpcRes.success || !rpcRes.attemptId || !Array.isArray(rpcRes.questionsBySubject?.[subjectId]) || rpcRes.questionsBySubject[subjectId].length === 0) {
+                    setLaunchError(rpcRes.error?.message || 'Focused practice service is temporarily unavailable. Please try again shortly.');
+                    return;
+                  }
+                  onStartExam({
+                    attemptId: rpcRes.attemptId,
+                    examType: 'LIE Focused Practice',
+                    candidateName: student.fullName,
+                    candidateReg: student.username,
+                    candidateId: student.id,
+                    candidateEmail: student.email || '',
+                    category: 'Focused Learning Practice',
+                    isCandidateSession: true,
+                    candidateType: liveStudent.candidateType || 'independent',
+                    institutionId: liveStudent.candidateType === 'institutional' ? (liveStudent.institutionId || null) : null,
+                    isSelfRegistered: liveStudent.candidateType !== 'institutional',
+                    showImmediateResult: true,
+                    isLiePractice: true,
+                    lieTopic: topic,
+                    subjects: [subjectId],
+                    durationMinutes: 0,
+                    isUntimed: true,
+                    questionsBySubject: rpcRes.questionsBySubject
+                  });
+                } catch {
+                  setLaunchError('Focused practice service is temporarily unavailable. Please try again shortly.');
+                }
               }}
             />
           </div>

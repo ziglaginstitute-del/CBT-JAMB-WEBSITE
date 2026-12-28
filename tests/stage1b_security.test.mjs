@@ -548,12 +548,140 @@ test('21. Unified StudentDashboard, shared scoring (100 single-subject / 400 com
   const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
   assert.match(svcJs, /if \(candidateId\) \{\s*query = query\.eq\('candidate_id', candidateId\);/);
 
-  const sqlProposal = fs.readFileSync(path.join(rootDir, 'supabase_unified_dashboard_and_scoring.sql'), 'utf8');
-  assert.match(sqlProposal, /exam_history_candidate_read_own/);
+  const stage1bSql = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_security_remediation.sql'), 'utf8');
+  assert.match(stage1bSql, /create policy "Exam history select scoped"/);
 
   // 6. ExamInterface timer & auto-submit regression
   const examJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamInterface.jsx'), 'utf8');
   assert.match(examJsx, /latestAutoSubmitRef/);
+});
+
+test('22. Final practice scoring alignment: questionIdsBySubject payload, unequal counts, unattempted subjects & SQL security', async () => {
+  const { computeExamScoring } = await import('../src/utils/scoring.js');
+
+  // 5. Unanswered questions counted in denominator (10/20 answered correctly -> 50/100)
+  const q20 = Array.from({ length: 20 }, (_, i) => ({ id: `u${i}`, correctOption: 'A' }));
+  const partialAns = Object.fromEntries(q20.slice(0, 10).map((q) => [q.id, 'A']));
+  const partialScore = computeExamScoring({
+    examType: 'Random Practice',
+    subjects: ['mathematics'],
+    answers: partialAns,
+    examQuestionsBySubject: { mathematics: q20 }
+  });
+  assert.equal(partialScore.totalScore, 50);
+  assert.equal(partialScore.maxScore, 100);
+  assert.equal(partialScore.subjectScores.mathematics.attempted, 10);
+  assert.equal(partialScore.subjectScores.mathematics.total, 20);
+
+  // 6. Entirely unattempted subject remains represented in combined examination
+  const eng20 = Array.from({ length: 20 }, (_, i) => ({ id: `eu${i}`, correctOption: 'B' }));
+  const oneUnattemptedSubj = computeExamScoring({
+    examType: 'JAMB UTME',
+    subjects: ['english', 'mathematics'],
+    answers: Object.fromEntries(q20.map((q) => [q.id, 'A'])), // 20/20 math, 0/20 english
+    examQuestionsBySubject: { english: eng20, mathematics: q20 }
+  });
+  assert.equal(oneUnattemptedSubj.maxScore, 200);
+  assert.equal(oneUnattemptedSubj.totalScore, 100);
+  assert.equal(oneUnattemptedSubj.percentage, 50);
+  assert.equal(oneUnattemptedSubj.subjectScores.english.total, 20);
+  assert.equal(oneUnattemptedSubj.subjectScores.english.score, 0);
+
+  // 7. Subjects with different question counts (English 60: 30/60=50, Math 40: 36/40=90 -> 140/200 = 70%)
+  const eng60 = Array.from({ length: 60 }, (_, i) => ({ id: `e60_${i}`, correctOption: 'A' }));
+  const mth40 = Array.from({ length: 40 }, (_, i) => ({ id: `m40_${i}`, correctOption: 'C' }));
+  const diffCounts = computeExamScoring({
+    examType: 'JAMB UTME',
+    subjects: ['english', 'mathematics'],
+    answers: {
+      ...Object.fromEntries(eng60.map((q, i) => [q.id, i < 30 ? 'A' : 'B'])),
+      ...Object.fromEntries(mth40.map((q, i) => [q.id, i < 36 ? 'C' : 'D']))
+    },
+    examQuestionsBySubject: { english: eng60, mathematics: mth40 }
+  });
+  assert.equal(diffCounts.maxScore, 200);
+  assert.equal(diffCounts.totalScore, 140);
+  assert.equal(diffCounts.percentage, 70);
+
+  // Frontend payload includes questionIdsBySubject
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(appJsx, /questionIdsBySubject/);
+  assert.match(svcJs, /questionIdsBySubject/);
+
+  // 8-12. SQL migration preserves Stage 1B checks, malformed payload rejection, no RLS changes
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_unified_dashboard_and_scoring.sql'), 'utf8');
+  assert.match(sql, /create or replace function public\.submit_candidate_attempt\(/);
+  assert.match(sql, /Malformed responses payload/);
+  assert.match(sql, /Practice attempt manifest not found/);
+  assert.match(sql, /Practice attempt manifest contains no valid questions/);
+  assert.match(sql, /Invalid or unauthorised question ID in submission/);
+  assert.match(sql, /Scheduled examination is missing a valid marking configuration/);
+  assert.match(sql, /v_cand\.user_id is null or v_cand\.user_id <> v_uid/);
+  assert.match(sql, /Attempt ID already belongs to another candidate/);
+  assert.doesNotMatch(sql, /create policy|drop policy|alter policy/i);
+});
+
+test('23. Server-authoritative practice_attempt_manifests, start_practice_attempt() & tamper-resistant submit_candidate_attempt()', () => {
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_unified_dashboard_and_scoring.sql'), 'utf8');
+
+  // 1. practice_attempt_manifests table, RLS, and revoke direct writes
+  assert.match(sql, /create table if not exists public\.practice_attempt_manifests/);
+  assert.match(sql, /alter table public\.practice_attempt_manifests enable row level security/);
+  assert.match(sql, /revoke all on table public\.practice_attempt_manifests from public, anon, authenticated/);
+
+  // 2. start_practice_attempt SECURITY DEFINER, search_path, auth.uid(), server attemptId, no correct_option
+  assert.match(sql, /create or replace function public\.start_practice_attempt\(/);
+  assert.match(sql, /v_attempt_id := 'prac-' \|\| replace\(pg_catalog\.gen_random_uuid\(\)::text, '-', ''\)/);
+  assert.match(sql, /revoke all on function public\.start_practice_attempt[\s\S]*from public, anon;/);
+  assert.match(sql, /grant execute on function public\.start_practice_attempt[\s\S]*to authenticated;/);
+
+  // Confirm start_practice_attempt never selects correct_option in its returned question objects
+  const startFnMatch = sql.match(/create or replace function public\.start_practice_attempt[\s\S]*?revoke all on function public\.start_practice_attempt/);
+  assert.ok(startFnMatch);
+  assert.doesNotMatch(startFnMatch[0], /correct_option|correctOption/);
+
+  // 3. submit_candidate_attempt locks manifest FOR UPDATE, checks ownership/expiry/consumed_at, ignores client questionIdsBySubject
+  assert.match(sql, /from public\.practice_attempt_manifests\s+where attempt_id = trim\(p_attempt_id\)\s+for update/);
+  assert.match(sql, /v_manifest\.candidate_id <> v_cand\.id or v_manifest\.user_id <> v_uid/);
+  assert.match(sql, /v_manifest\.consumed_at is not null/);
+  assert.match(sql, /v_manifest\.expires_at <= now\(\)/);
+  assert.match(sql, /update public\.practice_attempt_manifests\s+set consumed_at = now\(\)/);
+  assert.doesNotMatch(sql, /p_exam_result->'questionIdsBySubject'/);
+
+  // 4. get_practice_questions & get_hybrid_practice_questions do not expose correct_option
+  const stage1b = fs.readFileSync(path.join(rootDir, 'supabase_stage1b_security_remediation.sql'), 'utf8');
+  const getPracBlock = stage1b.match(/create or replace function public\.get_practice_questions[\s\S]*?grant execute on function public\.get_hybrid_practice_questions/);
+  assert.ok(getPracBlock);
+  assert.doesNotMatch(getPracBlock[0], /correct_option/);
+
+  // 5. Frontend wiring: startPracticeAttemptViaRpc & post-submission correctOptions hydration
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(svcJs, /export const startPracticeAttemptViaRpc = async/);
+  assert.match(svcJs, /supabase\.rpc\('start_practice_attempt'/);
+
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  assert.match(dashJsx, /startPracticeAttemptViaRpc\(/);
+
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  assert.match(appJsx, /rpcRes\.data\.correctOptions/);
+});
+
+test('24. Final practice manifest acceptance: no local-sampler fallback, concurrent idempotency after FOR UPDATE & institution/difficulty checks', () => {
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  assert.doesNotMatch(dashJsx, /sampleRandomQuestions/);
+  assert.match(dashJsx, /Practice examination service is temporarily unavailable/);
+  assert.match(dashJsx, /Focused practice service is temporarily unavailable/);
+  assert.match(dashJsx, /handleLaunchScheduledExam/);
+
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_unified_dashboard_and_scoring.sql'), 'utf8');
+  assert.match(sql, /Unauthorised: candidate is not actively enrolled in the requested institution/);
+  assert.match(sql, /p_difficulty text default null/);
+  // Recheck exam_history AFTER locking practice_attempt_manifests FOR UPDATE
+  const postLockIdx = sql.indexOf('if v_manifest.candidate_id <> v_cand.id or v_manifest.user_id <> v_uid');
+  const recheckIdx = sql.indexOf('Recheck exam_history AFTER locking manifest row', postLockIdx);
+  const consumedIdx = sql.indexOf('if v_manifest.consumed_at is not null then', recheckIdx);
+  assert.ok(postLockIdx > 0 && recheckIdx > postLockIdx && consumedIdx > recheckIdx);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

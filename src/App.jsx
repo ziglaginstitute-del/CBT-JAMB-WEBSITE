@@ -389,10 +389,17 @@ export default function App() {
     const { questionsBySubject: _cfgQbs, ...compactConfig } = examConfig || {};
     const compactHistoryRecord = { ...historyRecord, examConfig: compactConfig };
 
+    let hydratedQuestionsBySubject = examQuestionsBySubject;
     // Await authoritative RPC submission when Supabase Auth session is active; fallback to legacy sync otherwise
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (sessionData?.session?.user && syncedCandidate?.id) {
+        const questionIdsBySubject = {};
+        Object.entries(examQuestionsBySubject || {}).forEach(([subId, qList]) => {
+          if (Array.isArray(qList) && qList.length > 0) {
+            questionIdsBySubject[subId] = qList.map((q) => q?.id).filter(Boolean);
+          }
+        });
         const rpcRes = await submitCandidateAttemptViaRpc({
           candidateId: syncedCandidate.id,
           attemptId: examConfig.attemptId || historyRecord.id,
@@ -400,8 +407,20 @@ export default function App() {
           examType: examConfig.examType || 'JAMB UTME',
           maxScore,
           timeSpentSeconds,
-          responses: answers
+          responses: answers,
+          questionIdsBySubject
         });
+        if (rpcRes?.success && rpcRes.data && rpcRes.data.correctOptions && typeof rpcRes.data.correctOptions === 'object') {
+          const correctMap = rpcRes.data.correctOptions;
+          hydratedQuestionsBySubject = Object.fromEntries(
+            Object.entries(examQuestionsBySubject || {}).map(([subId, qList]) => [
+              subId,
+              Array.isArray(qList)
+                ? qList.map((q) => (q && correctMap[q.id] ? { ...q, correctOption: correctMap[q.id] } : q))
+                : qList
+            ])
+          );
+        }
         if (rpcRes?.success && rpcRes.data && syncedCandidate.examResult) {
           const serverData = rpcRes.data;
           const mergedResult = {
@@ -450,6 +469,7 @@ export default function App() {
     }
     setExamResult({
       ...completedData,
+      examQuestionsBySubject: hydratedQuestionsBySubject,
       examConfig: {
         ...examConfig,
         candidateId: effectiveCandidateId,
