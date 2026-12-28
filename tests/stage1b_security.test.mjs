@@ -272,6 +272,9 @@ test('15. Institution registration, enrolment & school login repair: config.toml
   assert.doesNotMatch(schoolLoginFn, /body\?\.password[\s\S]*?\.trim\(\)/);
 
   assert.match(redesignSql, /select \* into strict v_cand[\s\S]*?when too_many_rows then[\s\S]*?Ambiguous candidate-to-Auth mapping/i);
+  assert.doesNotMatch(redesignSql, /updated_at/i);
+  assert.doesNotMatch(redesignSql, /admin_roster/i);
+  assert.doesNotMatch(rollbackSql, /updated_at/i);
   assert.match(redesignSql, /on conflict \(candidate_id, institution_id\) do nothing/i);
   assert.match(redesignSql, /i\.status in \('active', 'pending'\)/i);
   assert.doesNotMatch(rollbackSql, /v_cand\.password/);

@@ -63,15 +63,14 @@ end $$;
 
 -- 3. Backfill active enrolments for legacy institutional candidates (explicit transition path)
 insert into public.candidate_institution_enrollments (
-  candidate_id, institution_id, status, registration_source, enrolled_at, updated_at
+  candidate_id, institution_id, status, registration_source, enrolled_at
 )
 select
   c.id,
   c.institution_id,
   'active',
-  'admin_roster',
-  coalesce(c.created_at, now()),
-  now()
+  'admin_created',
+  coalesce(c.created_at, now())
 from public.candidates c
 join public.institutions i on i.id = c.institution_id
 where c.candidate_type = 'institutional'
@@ -437,13 +436,12 @@ begin
   where id = v_cand.id;
 
   insert into public.candidate_institution_enrollments (
-    candidate_id, institution_id, status, registration_source, enrolled_at, updated_at
+    candidate_id, institution_id, status, registration_source, enrolled_at
   ) values (
-    v_cand.id, v_inv.institution_id, 'active', 'invitation', now(), now()
+    v_cand.id, v_inv.institution_id, 'active', 'invitation', now()
   )
   on conflict (candidate_id, institution_id) do update
-    set status = 'active',
-        updated_at = now();
+    set status = 'active';
 
   insert into public.audit_logs (
     institution_id, candidate_id, actor_user_id, actor_role, event_type, details

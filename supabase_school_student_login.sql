@@ -94,16 +94,15 @@ begin
   where id = v_cand.id;
 
   insert into public.candidate_institution_enrollments (
-    candidate_id, institution_id, status, registration_source, enrolled_at, updated_at
+    candidate_id, institution_id, status, registration_source, enrolled_at
   ) values (
-    v_cand.id, v_cand.institution_id, 'active', 'admin_roster', now(), now()
+    v_cand.id, v_cand.institution_id, 'active', 'admin_created', now()
   )
   on conflict (candidate_id, institution_id) do update
     set status = case
           when public.candidate_institution_enrollments.status = 'pending' then 'active'
           else public.candidate_institution_enrollments.status
-        end,
-        updated_at = now();
+        end;
 
   return jsonb_build_object(
     'success', true,
