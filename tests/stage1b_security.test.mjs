@@ -326,6 +326,40 @@ test('17. Independent auth Phase 1 repair: exact password, emailRedirectTo, call
   assert.match(googleJsx, /username is already taken/);
 });
 
+test('18. Phase 2 session isolation, Google provider/type guard, callback exchange, registration recovery & school/admin regression', () => {
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  assert.match(appJsx, /const handleStudentLogout = async \(\) =>/);
+  assert.match(appJsx, /await supabase\.auth\.signOut\(\)/);
+  assert.match(appJsx, /clearActiveStudentSession\(\)/);
+  assert.match(appJsx, /const handleLockAdminSession = async \(\) =>/);
+  assert.match(appJsx, /await signOutAdminFromSupabase\(\)/);
+
+  const googleJsx = fs.readFileSync(path.join(rootDir, 'src/components/GoogleExamAuthModal.jsx'), 'utf8');
+  assert.match(googleJsx, /isGoogleAuthSession/);
+  assert.match(googleJsx, /@student\.prepcbt\.internal/);
+  assert.match(googleJsx, /existingCand\.candidateType === 'institutional'/);
+  assert.match(googleJsx, /if \(existingSessionData\?\.session && !isGoogleAuthSession\(existingSessionData\.session\)\)/);
+
+  const homeJsx = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+  assert.match(homeJsx, /if \(authCode\)/);
+  assert.match(homeJsx, /await supabase\.auth\.exchangeCodeForSession\(authCode\)/);
+  assert.match(homeJsx, /await supabase\.auth\.setSession\(/);
+  assert.match(homeJsx, /candidate\.candidateType === 'institutional'/);
+  assert.match(homeJsx, /signInSchoolStudentWithCredentials/);
+
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  assert.match(dashJsx, /if \(student\?\.candidateType !== 'institutional'\) return 'independent';/);
+  assert.match(dashJsx, /Candidate Profile Unavailable/);
+
+  const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  assert.match(regJsx, /provisioningAuthUserId/);
+  assert.match(regJsx, /Complete Registration/);
+  assert.ok(regJsx.indexOf('findCandidateByEmail(cleanEmail)') < regJsx.indexOf('supabase.auth.signUp('));
+
+  const schoolEdge = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-login/index.ts'), 'utf8');
+  assert.match(schoolEdge, /resolve_school_candidate_for_login/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

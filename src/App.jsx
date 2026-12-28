@@ -185,14 +185,23 @@ export default function App() {
     setCurrentView('student-dashboard');
   };
 
-  const handleStudentLogout = () => {
-    setActiveStudent(null);
-    setActiveExamConfig(null);
+  const handleStudentLogout = async () => {
     try {
-      sessionStorage.removeItem('prepcbt_active_exam_config');
-    } catch {}
-    clearActiveStudentSession();
-    setCurrentView('login');
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.warn('Supabase student signOut notice:', error);
+      }
+    } catch (err) {
+      console.warn('Supabase student signOut error:', err);
+    } finally {
+      setActiveStudent(null);
+      setActiveExamConfig(null);
+      try {
+        sessionStorage.removeItem('prepcbt_active_exam_config');
+      } catch {}
+      clearActiveStudentSession();
+      setCurrentView('login');
+    }
   };
 
   const handleAdminAuthSuccess = () => {
@@ -202,17 +211,20 @@ export default function App() {
     setPendingAdminView(null);
   };
 
-  const handleLockAdminSession = () => {
+  const handleLockAdminSession = async () => {
     logAdminAction({ action: 'admin_logout', target: 'Admin Console', details: 'Administrator locked session' });
-    signOutAdminFromSupabase();
-    setIsAdminAuthenticated(false);
     try {
-      sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-    } catch (e) {
-      console.warn('Failed to clear admin session', e);
+      await signOutAdminFromSupabase();
+    } finally {
+      setIsAdminAuthenticated(false);
+      try {
+        sessionStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      } catch (e) {
+        console.warn('Failed to clear admin session', e);
+      }
+      // Return immediately to candidate portal
+      setCurrentView('login');
     }
-    // Return immediately to candidate portal
-    setCurrentView('login');
   };
 
   const saveToHistory = (newAttempt) => {

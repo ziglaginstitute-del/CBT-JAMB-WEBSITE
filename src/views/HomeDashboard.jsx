@@ -100,12 +100,39 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
     (async () => {
       try {
         const authCode = params.get('code');
-        let { data: { session } } = await supabase.auth.getSession();
-        if (!session && authCode) {
-          const { data: exData } = await supabase.auth.exchangeCodeForSession(authCode);
-          session = exData?.session || null;
+        const hashAccessToken = hashParams.get('access_token');
+        const hashRefreshToken = hashParams.get('refresh_token');
+        let session = null;
+
+        if (authCode) {
+          const { data: exData, error: exError } = await supabase.auth.exchangeCodeForSession(authCode);
+          if (!exError && exData?.session) {
+            session = exData.session;
+          } else {
+            const { data: fallbackData } = await supabase.auth.getSession();
+            session = fallbackData?.session || null;
+          }
+        } else if (hashAccessToken && hashRefreshToken) {
+          const { data: setData, error: setError } = await supabase.auth.setSession({
+            access_token: hashAccessToken,
+            refresh_token: hashRefreshToken
+          });
+          if (!setError && setData?.session) {
+            session = setData.session;
+          } else {
+            const { data: fallbackData } = await supabase.auth.getSession();
+            session = fallbackData?.session || null;
+          }
+        } else {
+          const { data: currentData } = await supabase.auth.getSession();
+          session = currentData?.session || null;
         }
+
         if (!session?.user) return;
+        if (String(session.user.email || '').toLowerCase().endsWith('@student.prepcbt.internal')) {
+          setErrorMessage('School candidate accounts must sign in through the School Candidate tab.');
+          return;
+        }
 
         const provider =
           session.user.app_metadata?.provider ||
@@ -178,10 +205,16 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
         }
 
         if (candidate) {
+          if (candidate.candidateType === 'institutional') {
+            setErrorMessage('This account is registered as a School Candidate. Please sign in using the School Candidate tab.');
+            return;
+          }
           await syncIndependentEmailVerification().catch(() => {});
           if (onStudentLogin) {
             onStudentLogin(candidate);
           }
+        } else {
+          setErrorMessage('Your email is verified, but your candidate profile could not be loaded. Please sign in or contact support.');
         }
       } catch (err) {
         console.warn('Email confirmation callback error:', err);
@@ -420,6 +453,16 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
         if (!candidate) {
           const all = getCandidates();
           candidate = all.find((c) => c.userId === authRes.user.id) || null;
+        }
+        if (!candidate) {
+          setErrorMessage('Your account is authenticated, but your candidate profile could not be loaded. Please complete registration or contact support.');
+          setVerifiedCandidate(null);
+          return;
+        }
+        if (candidate.candidateType === 'institutional') {
+          setErrorMessage('This account belongs to a School Candidate. Please switch to the School Candidate tab to sign in.');
+          setVerifiedCandidate(null);
+          return;
         }
       }
     } catch (err) {

@@ -53,8 +53,9 @@ export default function StudentDashboard({
   const [activeTab, setActiveTab] = useState('overview');
   const [enrolments, setEnrolments] = useState(() => getEnrolmentsForCandidate(student?.id));
   const [activeWorkspace, setActiveWorkspace] = useState(() => {
+    if (student?.candidateType !== 'institutional') return 'independent';
     const activeEnrs = getEnrolmentsForCandidate(student?.id).filter((e) => e.status === 'active');
-    return activeEnrs.length > 0 ? activeEnrs[0].institutionId : 'independent';
+    return activeEnrs.length > 0 ? activeEnrs[0].institutionId : (student?.institutionId || 'independent');
   });
   const [showJoinSchoolModal, setShowJoinSchoolModal] = useState(false);
   const [joinCodeInput, setJoinCodeInput] = useState('');
@@ -349,6 +350,27 @@ export default function StudentDashboard({
 
     onStartExam(config);
   };
+
+  if (!liveStudent?.id || !['independent', 'institutional'].includes(liveStudent?.candidateType)) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-900 flex items-center justify-center p-4">
+        <Card className="max-w-md w-full space-y-4 text-center">
+          <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
+            <AlertCircle size={24} />
+          </div>
+          <h2 className="text-lg font-bold text-[#102A43] dark:text-white">
+            Candidate Profile Unavailable
+          </h2>
+          <p className="text-sm text-[#64748B] dark:text-slate-400">
+            Your candidate identity or account type could not be verified. Please sign out and sign in again through the appropriate portal.
+          </p>
+          <Button type="button" variant="primary" onClick={onLogout} className="w-full">
+            Return to Login
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-900 text-[#172B4D] dark:text-slate-100 flex flex-col">

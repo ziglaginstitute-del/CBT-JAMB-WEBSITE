@@ -50,33 +50,54 @@ export default function GoogleExamAuthModal({
   const [autoLaunchEnabled, setAutoLaunchEnabled] = useState(true);
   const processingUserRef = useRef(false);
 
-  // Check on mount and listen strictly to verified Supabase Auth OAuth sessions
+  const isGoogleAuthSession = (session) => {
+    const user = session?.user;
+    if (!user) return false;
+    const emailLower = String(user.email || '').trim().toLowerCase();
+    if (!emailLower || emailLower.endsWith('@student.prepcbt.internal')) return false;
+    const appProvider = user.app_metadata?.provider;
+    const providers = Array.isArray(user.app_metadata?.providers) ? user.app_metadata.providers : [];
+    const identityProviders = Array.isArray(user.identities)
+      ? user.identities.map((id) => id?.provider).filter(Boolean)
+      : [];
+    return appProvider === 'google' || providers.includes('google') || identityProviders.includes('google');
+  };
+
+  // Check on mount and listen strictly to verified Supabase Google OAuth sessions
   useEffect(() => {
     if (!isOpen) return;
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (session?.user?.email) {
+        if (!isGoogleAuthSession(session)) {
+          setErrorMessage('An active non-Google session was detected. Click "Continue with Google" to sign in with your Google account.');
+          return;
+        }
         const email = session.user.email;
         const name = session.user.user_metadata?.full_name || 
                      session.user.user_metadata?.name || 
                      email.split('@')[0];
         setGoogleEmail(email);
         setStudentName(name);
-        handleProcessGoogleUser(email, name, session.user.id);
+        handleProcessGoogleUser(email, name, session.user.id, session.user);
       }
     }).catch(err => {
       console.warn('Supabase auth session check notice:', err);
     });
 
     const { data: authListener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session?.user?.email) {
+      if (
+        (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') &&
+        session?.user?.email &&
+        isGoogleAuthSession(session)
+      ) {
         const email = session.user.email;
         const name = session.user.user_metadata?.full_name || 
                      session.user.user_metadata?.name || 
                      email.split('@')[0];
         setGoogleEmail(email);
         setStudentName(name);
-        handleProcessGoogleUser(email, name, session.user.id);
+        handleProcessGoogleUser(email, name, session.user.id, session.user);
       }
     });
 
@@ -102,11 +123,15 @@ export default function GoogleExamAuthModal({
 
   if (!isOpen) return null;
 
-  // Safe Supabase Google OAuth Trigger - checks provider before full browser redirect
+  // Safe Supabase Google OAuth Trigger - clears any non-Google session before full browser redirect
   const handleGoogleOAuthLogin = async () => {
     setIsOAuthLoading(true);
     setErrorMessage('');
     try {
+      const { data: existingSessionData } = await supabase.auth.getSession();
+      if (existingSessionData?.session && !isGoogleAuthSession(existingSessionData.session)) {
+        await supabase.auth.signOut().catch(() => {});
+      }
       // 1. Get the OAuth target URL with skipBrowserRedirect: true so the user is never stranded on a raw JSON error page
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
@@ -133,7 +158,7 @@ export default function GoogleExamAuthModal({
     }
   };
 
-  const handleProcessGoogleUser = async (email, name, verifiedUserId = null) => {
+  const handleProcessGoogleUser = async (email, name, verifiedUserId = null, sessionUser = null) => {
     if (processingUserRef.current) return;
     processingUserRef.current = true;
     setErrorMessage('');
@@ -141,6 +166,16 @@ export default function GoogleExamAuthModal({
       const cleanEmail = (email || '').trim().toLowerCase();
       if (!cleanEmail || !verifiedUserId) {
         setErrorMessage('Google sign-in requires a verified Supabase Auth session.');
+        return;
+      }
+
+      let verifiedUser = sessionUser;
+      if (!verifiedUser) {
+        const { data: userData } = await supabase.auth.getUser();
+        verifiedUser = userData?.user || null;
+      }
+      if (!isGoogleAuthSession({ user: verifiedUser })) {
+        setErrorMessage('Only verified Google OAuth sessions can be used here. Please click "Continue with Google".');
         return;
       }
 
@@ -155,6 +190,10 @@ export default function GoogleExamAuthModal({
       }
 
       if (existingCand) {
+        if (existingCand.candidateType === 'institutional' || existingCand.candidate_type === 'institutional') {
+          setErrorMessage('This account is registered as a School Candidate. Please use the School Candidate login tab instead of Independent Google sign-in.');
+          return;
+        }
         if (onStudentLogin) {
           onStudentLogin(existingCand);
           onClose();

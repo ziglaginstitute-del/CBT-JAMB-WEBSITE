@@ -29,6 +29,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdCandidate, setCreatedCandidate] = useState(null);
   const [pendingEmailNotice, setPendingEmailNotice] = useState('');
+  const [provisioningAuthUserId, setProvisioningAuthUserId] = useState(null);
 
   const examType = preferredExam;
   const selectedSubjects = ['english', 'mathematics', 'physics', 'chemistry'];
@@ -84,6 +85,12 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         return;
       }
 
+      if (!provisioningAuthUserId && cleanEmail && findCandidateByEmail(cleanEmail)) {
+        setErrorMessage('An account with this email already exists. Please sign in instead.');
+        setIsSubmitting(false);
+        return;
+      }
+
       if (!cleanEmail) {
         const edgeRes = await registerIndependentWithoutEmailViaEdge({
           fullName: fullName.trim(),
@@ -125,9 +132,9 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         return;
       }
 
-      let authUserId = null;
+      let authUserId = provisioningAuthUserId;
 
-      if (cleanEmail) {
+      if (!authUserId && cleanEmail) {
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
           email: cleanEmail,
           password: passcode,
@@ -176,18 +183,9 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
         }
 
         authUserId = signUpData?.user?.id || null;
-      }
-
-      if (findCandidateByUsername(cleanUsername)) {
-        setErrorMessage('This username is already taken. Please choose another username.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      if (cleanEmail && findCandidateByEmail(cleanEmail)) {
-        setErrorMessage('An account with this email already exists. Please sign in instead.');
-        setIsSubmitting(false);
-        return;
+        if (authUserId && signUpData?.session) {
+          setProvisioningAuthUserId(authUserId);
+        }
       }
 
       if (!authUserId) {
@@ -204,14 +202,20 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       });
       if (!rpcRes.success || !rpcRes.data?.id) {
         const isMissingRpc = rpcRes.error?.code === '42883' || rpcRes.error?.code === 'PGRST202';
+        const isUsernameConflict =
+          rpcRes.error?.code === '23505' ||
+          String(rpcRes.error?.message || '').toLowerCase().includes('username is already taken');
         setErrorMessage(
           isMissingRpc
             ? 'Registration service is temporarily unavailable (security RPC not deployed). Please contact support and try again.'
-            : (rpcRes.error?.message || 'Registration failed. Please try again.')
+            : isUsernameConflict
+            ? 'Your account was created, but that username is already taken. Choose another username and click "Complete Registration" to finish.'
+            : `${rpcRes.error?.message || 'Profile provisioning failed.'} Your account was preserved — click "Complete Registration" to retry.`
         );
         setIsSubmitting(false);
         return;
       }
+      setProvisioningAuthUserId(null);
       const serverCandId = rpcRes.data.id;
 
       const newCandidate = addCandidate({
@@ -476,7 +480,13 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
             loading={isSubmitting}
             className="w-full"
           >
-            <span>{isSubmitting ? 'Creating Candidate Account...' : 'Create Account & Open Dashboard'}</span>
+            <span>
+              {isSubmitting
+                ? 'Creating Candidate Account...'
+                : provisioningAuthUserId
+                  ? 'Complete Registration'
+                  : 'Create Account & Open Dashboard'}
+            </span>
             {!isSubmitting && <ArrowRight size={16} />}
           </Button>
 
