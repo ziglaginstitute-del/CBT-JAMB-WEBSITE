@@ -389,6 +389,52 @@ test('19. independent-username-register: PostgREST upsert error handling, top-le
   assert.match(edgeSrc, /return\s+jsonResponse\(200,\s*\{\s*success:\s*true,\s*candidateId,\s*session:/);
 });
 
+test('20. Unified passcode recovery: SQL tokens, Edge Function, tenant isolation, UI modal, admin controls & regressions', () => {
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_passcode_recovery.sql'), 'utf8');
+  assert.match(sql, /create_passcode_recovery_token/);
+  assert.match(sql, /list_passcode_recovery_tokens/);
+  assert.match(sql, /revoke_passcode_recovery_token/);
+  assert.match(sql, /verify_passcode_recovery_token/);
+  assert.match(sql, /consume_passcode_recovery_token/);
+  assert.match(sql, /revoke all on table public\.legacy_account_claim_tokens from public, anon, authenticated;/);
+  assert.match(sql, /public\.has_institution_role\(v_cand\.institution_id, array\['owner', 'admin', 'staff'\]\)/);
+  assert.match(sql, /v_tok\.used_at is not null/);
+  assert.match(sql, /v_tok\.revoked_at is not null/);
+  assert.match(sql, /v_tok\.expires_at <= now\(\)/);
+  assert.match(sql, /passcode_recovery_completed/);
+
+  const edge = fs.readFileSync(path.join(rootDir, 'supabase/functions/passcode-recovery/index.ts'), 'utf8');
+  assert.match(edge, /request_email_recovery/);
+  assert.match(edge, /request_username_help/);
+  assert.match(edge, /verify_token/);
+  assert.match(edge, /complete_recovery/);
+  assert.match(edge, /issue_token/);
+  assert.match(edge, /list_tokens/);
+  assert.match(edge, /revoke_token/);
+  assert.match(edge, /resetPasswordForEmail/);
+  assert.match(edge, /updateUserById/);
+  assert.match(edge, /check_and_increment_username_login_rate_limit/);
+
+  const toml = fs.readFileSync(path.join(rootDir, 'supabase/config.toml'), 'utf8');
+  assert.match(toml, /\[functions\.passcode-recovery\]\s*verify_jwt = false/);
+
+  const modal = fs.readFileSync(path.join(rootDir, 'src/components/PasscodeRecoveryModal.jsx'), 'utf8');
+  assert.match(modal, /Recover via Email/);
+  assert.match(modal, /Admin-Assisted Token/);
+  assert.match(modal, /completeSupabaseEmailRecoveryPassword/);
+  assert.match(modal, /completeTokenPasscodeRecovery/);
+
+  const home = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+  assert.match(home, /PasscodeRecoveryModal/);
+  assert.match(home, /params\.get\('recover'\)/);
+  assert.match(home, /callbackType === 'recovery'/);
+
+  const mgr = fs.readFileSync(path.join(rootDir, 'src/components/CandidateManager.jsx'), 'utf8');
+  assert.match(mgr, /handleIssueRecoveryTokenForCandidate/);
+  assert.match(mgr, /handleOpenRecoveryTokens/);
+  assert.match(mgr, /handleRevokeRecoveryToken/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

@@ -32,6 +32,7 @@ import CandidateExamSlipModal from '../components/CandidateExamSlipModal';
 import StudentResultReviewModal from '../components/StudentResultReviewModal';
 import StudentSelfRegistration from '../components/StudentSelfRegistration';
 import GoogleExamAuthModal from '../components/GoogleExamAuthModal';
+import PasscodeRecoveryModal from '../components/PasscodeRecoveryModal';
 import { Button, Input, Card, Modal, Tabs, StatusBadge } from '../components/ui';
 
 export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
@@ -44,6 +45,9 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [showForgotHelp, setShowForgotHelp] = useState(false);
+  const [recoveryModalMode, setRecoveryModalMode] = useState('email');
+  const [recoveryModalToken, setRecoveryModalToken] = useState('');
+  const [recoveryAccountType, setRecoveryAccountType] = useState('independent');
 
   // School Candidate Activation Invitation states
   const [schoolActivationMode, setSchoolActivationMode] = useState(false);
@@ -68,6 +72,17 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const recoverToken = params.get('recover');
+    if (recoverToken) {
+      setRecoveryModalMode('token');
+      setRecoveryModalToken(recoverToken);
+      setShowForgotHelp(true);
+      try {
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } catch {}
+      return;
+    }
+
     const actToken = params.get('activate');
     if (actToken) {
       setAuthMode('login');
@@ -92,7 +107,41 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
 
     if (!hasOAuthOrEmailCallback || callbackHandledRef.current) return;
     if (callbackType === 'recovery') {
-      setErrorMessage('Password recovery link verified. Please sign in or contact support to complete password update.');
+      callbackHandledRef.current = true;
+      (async () => {
+        try {
+          const authCode = params.get('code');
+          const hashAccessToken = hashParams.get('access_token');
+          const hashRefreshToken = hashParams.get('refresh_token');
+          let session = null;
+          if (authCode) {
+            const { data: exData } = await supabase.auth.exchangeCodeForSession(authCode);
+            session = exData?.session || null;
+          } else if (hashAccessToken && hashRefreshToken) {
+            const { data: setData } = await supabase.auth.setSession({
+              access_token: hashAccessToken,
+              refresh_token: hashRefreshToken
+            });
+            session = setData?.session || null;
+          } else {
+            const { data: curData } = await supabase.auth.getSession();
+            session = curData?.session || null;
+          }
+          try {
+            window.history.replaceState({}, document.title, window.location.pathname);
+          } catch {}
+          if (session?.user?.id) {
+            const cand = await fetchCandidateByAuthUserId(session.user.id);
+            setRecoveryAccountType(cand?.candidateType === 'institutional' ? 'school' : 'independent');
+            setRecoveryModalMode('email-reset');
+            setShowForgotHelp(true);
+          } else {
+            setErrorMessage('Password recovery link expired or invalid. Please request a new recovery link.');
+          }
+        } catch {
+          setErrorMessage('Unable to verify password recovery link.');
+        }
+      })();
       return;
     }
 
@@ -811,7 +860,12 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
                   <span>Case-sensitive candidate access code</span>
                   <button
                     type="button"
-                    onClick={() => setShowForgotHelp(true)}
+                    onClick={() => {
+                      setRecoveryAccountType(loginSegment === 'school' ? 'school' : 'independent');
+                      setRecoveryModalMode('email');
+                      setRecoveryModalToken('');
+                      setShowForgotHelp(true);
+                    }}
                     className="text-[#159A9C] hover:underline font-medium whitespace-nowrap shrink-0"
                   >
                     Forgot passcode?
@@ -891,36 +945,20 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
         />
       )}
 
-      {/* Candidate Credential Recovery Guidance Modal */}
-      <Modal
+      {/* Unified Candidate Passcode Recovery Modal */}
+      <PasscodeRecoveryModal
         isOpen={showForgotHelp}
         onClose={() => setShowForgotHelp(false)}
-        title="Passcode Recovery Guide"
-        description="Candidate credential support"
-        size="sm"
-        footer={
-          <Button variant="primary" onClick={() => setShowForgotHelp(false)}>
-            Return to Login
-          </Button>
-        }
-      >
-        <div className="space-y-3 text-[13px] text-[#64748B] dark:text-slate-300 leading-relaxed">
-          <p>
-            Candidate passcodes are issued on your official examination docket or created during self-registration.
-          </p>
-          <div className="p-3.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 space-y-2">
-            <div className="font-semibold text-[#172B4D] dark:text-slate-100 flex items-center gap-1.5">
-              <ShieldCheck size={15} className="text-[#159A9C]" />
-              <span>How to recover your passcode</span>
-            </div>
-            <ul className="list-disc pl-4 space-y-1 text-[12px]">
-              <li>Check your printed official Examination Slip / Photocard.</li>
-              <li>If lost, contact your Center Invigilator or School Exam Officer.</li>
-              <li>Center administrators can issue a replacement passcode from the Admin Console.</li>
-            </ul>
-          </div>
-        </div>
-      </Modal>
+        initialAccountType={recoveryAccountType}
+        initialMode={recoveryModalMode}
+        initialToken={recoveryModalToken}
+        onRecoveryComplete={(targetSegment) => {
+          setAuthMode('login');
+          setSchoolActivationMode(false);
+          setLoginSegment(targetSegment === 'school' ? 'school' : 'independent');
+          setErrorMessage('');
+        }}
+      />
 
       {/* Student Post-Exam Approved Result & Detailed Breakdown Review Modal */}
       {reviewCandidate && (

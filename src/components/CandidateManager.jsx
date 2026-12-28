@@ -4,7 +4,7 @@ import {
   Search, Trash2, Printer, Eye, EyeOff, CheckCircle2, Clock, 
   AlertTriangle, Key, Sparkles, BookOpen, ChevronRight, X, ArrowUpDown, Play,
   KeyRound, Check, ShieldAlert, Copy, Database, Cloud, Mail, Send, Lock, Unlock,
-  Calendar, Building2, GraduationCap, Link2, Ban
+  Calendar, Building2, GraduationCap, Link2, Ban, ShieldCheck
 } from 'lucide-react';
 import { SUBJECTS } from '../data/questions';
 import { 
@@ -22,7 +22,10 @@ import {
   provisionSchoolCandidatesViaEdge,
   resetSchoolCandidatePasswordViaEdge,
   revokeSchoolCandidateCredentialsViaEdge,
-  createSchoolActivationInvitationViaEdge
+  createSchoolActivationInvitationViaEdge,
+  issueAdminPasscodeRecoveryToken,
+  listAdminPasscodeRecoveryTokens,
+  revokeAdminPasscodeRecoveryToken
 } from '../services/supabaseService';
 import CandidateExamSlipModal from './CandidateExamSlipModal';
 import DeleteCandidateModal from './DeleteCandidateModal';
@@ -89,6 +92,9 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   const [newPasscodeVal, setNewPasscodeVal] = useState('');
   const [resetCopied, setResetCopied] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
+  const [showRecoveryTokensModal, setShowRecoveryTokensModal] = useState(false);
+  const [recoveryTokens, setRecoveryTokens] = useState([]);
+  const [loadingRecoveryTokens, setLoadingRecoveryTokens] = useState(false);
   const [allSubjects, setAllSubjects] = useState(() => getAllSubjects());
   const [supabaseStatus, setSupabaseStatus] = useState({ checking: true, connected: false, isRlsBlocked: false, message: '' });
   const [isSyncingSupabase, setIsSyncingSupabase] = useState(false);
@@ -623,6 +629,50 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
     });
   };
 
+  const handleIssueRecoveryTokenForCandidate = async (cand) => {
+    const res = await issueAdminPasscodeRecoveryToken({
+      candidateId: cand.id,
+      expiresInHours: 24
+    });
+    if (!res.success || !res.token) {
+      showToast(res.error || 'Could not generate recovery token.');
+      return;
+    }
+    setIssuedCredentialModal({
+      title: 'Single-Use Passcode Recovery Token Issued',
+      subtitle: 'Valid for 24 hours. Candidate sets a new passcode without losing their ID or exam history.',
+      items: [{
+        fullName: cand.fullName,
+        username: cand.username,
+        temporaryPassword: res.token,
+        activationUrl: `${window.location.origin}/?recover=${res.token}`
+      }]
+    });
+  };
+
+  const handleOpenRecoveryTokens = async () => {
+    setShowRecoveryTokensModal(true);
+    setLoadingRecoveryTokens(true);
+    const res = await listAdminPasscodeRecoveryTokens(
+      isSchoolWorkspace ? activeWorkspaceInst.institutionId : null
+    );
+    setLoadingRecoveryTokens(false);
+    setRecoveryTokens(res.tokens || []);
+  };
+
+  const handleRevokeRecoveryToken = async (tokenId) => {
+    const res = await revokeAdminPasscodeRecoveryToken(tokenId);
+    if (!res.success) {
+      showToast(res.error || 'Could not revoke recovery token.');
+      return;
+    }
+    showToast('Recovery token revoked.');
+    const refreshed = await listAdminPasscodeRecoveryTokens(
+      isSchoolWorkspace ? activeWorkspaceInst.institutionId : null
+    );
+    setRecoveryTokens(refreshed.tokens || []);
+  };
+
   const handleDelete = (cand) => {
     setCandidateToDelete(cand);
   };
@@ -741,6 +791,15 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
             >
               <KeyRound size={15} />
               <span>Invites &amp; School Codes</span>
+            </button>
+
+            <button
+              onClick={handleOpenRecoveryTokens}
+              className="flex items-center gap-1.5 px-4 py-2.5 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-indigo-600/20"
+              title="View and revoke candidate passcode recovery tokens"
+            >
+              <ShieldCheck size={15} />
+              <span>Recovery Tokens</span>
             </button>
 
             <button
@@ -1183,6 +1242,15 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                                 title="Reset / Issue Temporary Passcode"
                               >
                                 <KeyRound size={15} />
+                              </button>
+
+                              {/* Single-Use Passcode Recovery Token */}
+                              <button
+                                onClick={() => handleIssueRecoveryTokenForCandidate(cand)}
+                                className="p-1.5 text-indigo-400 hover:text-indigo-200 hover:bg-indigo-500/20 rounded-lg transition"
+                                title="Issue Single-Use Passcode Recovery Token"
+                              >
+                                <ShieldCheck size={15} />
                               </button>
 
                               {isSchoolWorkspace && (
@@ -1935,6 +2003,69 @@ Emmanuel Okafor,JAMB UTME,english;mathematics;economics;commerce,JAMB/2026/803,P
           candidate={viewingResultCandidate}
           onClose={() => setViewingResultCandidate(null)}
         />
+      )}
+
+      {/* Recovery Tokens Status & Revocation Modal */}
+      {showRecoveryTokensModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-sm p-4">
+          <div className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-700 shadow-2xl p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-[#102A43] dark:text-white">Passcode Recovery Tokens</h3>
+                <p className="text-xs text-[#64748B] dark:text-slate-400 mt-1">
+                  {isSchoolWorkspace
+                    ? `Scoped to ${activeWorkspaceInst?.name || 'active institution'}`
+                    : 'Scoped to Platform-Wide Independent Candidates'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRecoveryTokensModal(false)}
+                className="p-1.5 rounded-lg text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="max-h-80 overflow-y-auto space-y-2">
+              {loadingRecoveryTokens ? (
+                <p className="text-xs text-[#64748B] py-6 text-center">Loading recovery tokens...</p>
+              ) : recoveryTokens.length === 0 ? (
+                <p className="text-xs text-[#64748B] py-6 text-center">No passcode recovery tokens issued yet.</p>
+              ) : (
+                recoveryTokens.map((tok) => (
+                  <div
+                    key={tok.id}
+                    className="p-3 rounded-xl bg-[#F8FAFC] dark:bg-slate-800/70 border border-[#E2E8F0] dark:border-slate-700 text-xs flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#172B4D] dark:text-white truncate">
+                        {tok.fullName} <span className="font-mono text-[#159A9C]">({tok.username})</span>
+                      </div>
+                      <div className="text-[11px] text-[#64748B] dark:text-slate-400">
+                        Status: <strong className="uppercase">{tok.status}</strong> • Expires: {new Date(tok.expiresAt).toLocaleString()}
+                      </div>
+                    </div>
+                    {tok.status === 'pending' && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => handleRevokeRecoveryToken(tok.id)}
+                      >
+                        Revoke
+                      </Button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="flex justify-end pt-2">
+              <Button type="button" variant="primary" size="sm" onClick={() => setShowRecoveryTokensModal(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* One-Time Credential / Activation Link Distribution Modal */}

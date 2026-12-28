@@ -1282,3 +1282,161 @@ export const linkLegacyCandidateAccountWithToken = async (candidateId, rawClaimT
     return { success: false, error: err };
   }
 };
+
+// ============================================================================
+// UNIFIED PASSCODE RECOVERY HELPERS
+// ============================================================================
+
+export const requestEmailPasscodeRecovery = async ({ email, accountType = 'independent', redirectTo }) => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: {
+        action: 'request_email_recovery',
+        email: String(email || '').trim().toLowerCase(),
+        accountType,
+        redirectTo: redirectTo || window.location.origin
+      }
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        error: await extractEdgeFunctionError(data, error, 'Could not initiate email recovery.')
+      };
+    }
+    return { success: true, message: data.message };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not initiate email recovery.' };
+  }
+};
+
+export const requestUsernameRecoveryGuidance = async ({ username, accountType = 'independent' }) => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: {
+        action: 'request_username_help',
+        username: String(username || '').trim().toLowerCase(),
+        accountType
+      }
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        error: await extractEdgeFunctionError(data, error, 'Could not process recovery request.')
+      };
+    }
+    return { success: true, message: data.message };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not process recovery request.' };
+  }
+};
+
+export const verifyPasscodeRecoveryToken = async (token) => {
+  if (!supabase) return { valid: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: { action: 'verify_token', token: String(token || '').trim() }
+    });
+    if (error || !data?.valid) {
+      return {
+        valid: false,
+        error: await extractEdgeFunctionError(data, error, 'Invalid or expired recovery token.')
+      };
+    }
+    return data;
+  } catch (err) {
+    return { valid: false, error: err?.message || 'Invalid or expired recovery token.' };
+  }
+};
+
+export const completeTokenPasscodeRecovery = async ({ token, newPassword }) => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: {
+        action: 'complete_recovery',
+        token: String(token || '').trim(),
+        newPassword
+      }
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        error: await extractEdgeFunctionError(data, error, 'Could not complete passcode recovery.')
+      };
+    }
+    return data;
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not complete passcode recovery.' };
+  }
+};
+
+export const completeSupabaseEmailRecoveryPassword = async (newPassword) => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { success: false, error: error.message || 'Could not update passcode.' };
+    }
+    await supabase.auth.signOut().catch(() => {});
+    return { success: true, user: data?.user || null };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not update passcode.' };
+  }
+};
+
+export const issueAdminPasscodeRecoveryToken = async ({ candidateId, expiresInHours = 24 }) => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: { action: 'issue_token', candidateId, expiresInHours }
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        error: await extractEdgeFunctionError(data, error, 'Could not issue recovery token.')
+      };
+    }
+    return data;
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not issue recovery token.' };
+  }
+};
+
+export const listAdminPasscodeRecoveryTokens = async (institutionId = null) => {
+  if (!supabase) return { success: false, tokens: [] };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: { action: 'list_tokens', institutionId }
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        tokens: [],
+        error: await extractEdgeFunctionError(data, error, 'Could not load recovery tokens.')
+      };
+    }
+    return { success: true, tokens: data.tokens || [] };
+  } catch (err) {
+    return { success: false, tokens: [], error: err?.message };
+  }
+};
+
+export const revokeAdminPasscodeRecoveryToken = async (tokenId) => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('passcode-recovery', {
+      body: { action: 'revoke_token', tokenId }
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        error: await extractEdgeFunctionError(data, error, 'Could not revoke recovery token.')
+      };
+    }
+    return data;
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not revoke recovery token.' };
+  }
+};
