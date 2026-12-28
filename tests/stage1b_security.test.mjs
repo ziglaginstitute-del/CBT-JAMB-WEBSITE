@@ -435,6 +435,127 @@ test('20. Unified passcode recovery: SQL tokens, Edge Function, tenant isolation
   assert.match(mgr, /handleRevokeRecoveryToken/);
 });
 
+test('21. Unified StudentDashboard, shared scoring (100 single-subject / 400 combined), school history sync & regressions', async () => {
+  const { computeExamScoring } = await import('../src/utils/scoring.js');
+
+  // 1. Single-subject Mathematics practice (16/20 -> 80/100)
+  const mathQuestions = Array.from({ length: 20 }, (_, i) => ({ id: `m${i}`, correctOption: 'A' }));
+  const mathAnswers = Object.fromEntries(mathQuestions.map((q, i) => [q.id, i < 16 ? 'A' : 'B']));
+  const mathScore = computeExamScoring({
+    examType: 'JAMB UTME',
+    subjects: ['mathematics'],
+    answers: mathAnswers,
+    examQuestionsBySubject: { mathematics: mathQuestions }
+  });
+  assert.equal(mathScore.maxScore, 100);
+  assert.equal(mathScore.totalScore, 80);
+  assert.equal(mathScore.percentage, 80);
+
+  // 2. Single-subject Physics practice (30/40 -> 75/100)
+  const physQuestions = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, correctOption: 'C' }));
+  const physAnswers = Object.fromEntries(physQuestions.map((q, i) => [q.id, i < 30 ? 'C' : 'D']));
+  const physScore = computeExamScoring({
+    examType: 'Random Practice',
+    subjects: ['physics'],
+    answers: physAnswers,
+    examQuestionsBySubject: { physics: physQuestions }
+  });
+  assert.equal(physScore.maxScore, 100);
+  assert.equal(physScore.totalScore, 75);
+  assert.equal(physScore.percentage, 75);
+
+  // 3. Four-subject combined JAMB mock -> maxScore 400, sum of 4 subject scores
+  const mkSubj = (prefix, total, correctCount) => {
+    const qs = Array.from({ length: total }, (_, i) => ({ id: `${prefix}${i}`, correctOption: 'A' }));
+    const ans = Object.fromEntries(qs.map((q, i) => [q.id, i < correctCount ? 'A' : 'B']));
+    return { qs, ans };
+  };
+  const eng = mkSubj('e', 20, 14); // 70
+  const mth = mkSubj('m', 20, 16); // 80
+  const phy = mkSubj('p', 20, 15); // 75
+  const chm = mkSubj('c', 20, 18); // 90
+  const combined = computeExamScoring({
+    examType: 'JAMB UTME',
+    subjects: ['english', 'mathematics', 'physics', 'chemistry'],
+    answers: { ...eng.ans, ...mth.ans, ...phy.ans, ...chm.ans },
+    examQuestionsBySubject: {
+      english: eng.qs,
+      mathematics: mth.qs,
+      physics: phy.qs,
+      chemistry: chm.qs
+    }
+  });
+  assert.equal(combined.maxScore, 400);
+  assert.equal(combined.totalScore, 70 + 80 + 75 + 90);
+  assert.equal(combined.subjectScores.english.score, 70);
+  assert.equal(combined.subjectScores.chemistry.score, 90);
+
+  // 3b. Two-subject combined exam (200 max) & explicit markingConfig override (150 max)
+  const twoSubj = computeExamScoring({
+    examType: 'Combined Test',
+    subjects: ['english', 'mathematics'],
+    answers: { ...eng.ans, ...mth.ans },
+    examQuestionsBySubject: { english: eng.qs, mathematics: mth.qs }
+  });
+  assert.equal(twoSubj.maxScore, 200);
+  assert.equal(twoSubj.totalScore, 150);
+
+  const customCfg = computeExamScoring({
+    examType: 'Scheduled Mock',
+    subjects: ['english', 'mathematics'],
+    answers: { ...eng.ans, ...mth.ans },
+    examQuestionsBySubject: { english: eng.qs, mathematics: mth.qs },
+    markingConfig: { totalMarks: 100 }
+  });
+  assert.equal(customCfg.maxScore, 100);
+  assert.equal(customCfg.totalScore, 75);
+
+  // 3c. Zero-question and empty-attempt handling (no NaN)
+  const zeroQ = computeExamScoring({
+    examType: 'JAMB UTME',
+    subjects: ['mathematics'],
+    answers: {},
+    examQuestionsBySubject: { mathematics: [] }
+  });
+  assert.equal(zeroQ.maxScore, 100);
+  assert.equal(zeroQ.totalScore, 0);
+  assert.equal(zeroQ.percentage, 0);
+
+  const emptyAttempt = computeExamScoring({
+    examType: 'JAMB UTME',
+    subjects: ['mathematics'],
+    answers: {},
+    examQuestionsBySubject: { mathematics: mathQuestions }
+  });
+  assert.equal(emptyAttempt.maxScore, 100);
+  assert.equal(emptyAttempt.totalScore, 0);
+  assert.equal(emptyAttempt.percentage, 0);
+
+  // 4. Shared scoring used in App.jsx & ResultAnalytics.jsx
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  const resJsx = fs.readFileSync(path.join(rootDir, 'src/components/ResultAnalytics.jsx'), 'utf8');
+  assert.match(appJsx, /computeExamScoring/);
+  assert.match(resJsx, /computeExamScoring/);
+
+  // 5. School & Independent shared history sync + isolation + Learning Intelligence
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  assert.match(dashJsx, /fetchExamHistory\(student\.id\)/);
+  assert.match(dashJsx, /serverExamHistory/);
+  assert.match(dashJsx, /data\.total \?\? data\.attempted \?\? 0/);
+  assert.match(dashJsx, /liveStudent\?\.candidateType === 'institutional' && activeWorkspace !== 'independent'/);
+  assert.match(dashJsx, /computeCandidateLearningProfile\(student, releasedHistory/);
+
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(svcJs, /if \(candidateId\) \{\s*query = query\.eq\('candidate_id', candidateId\);/);
+
+  const sqlProposal = fs.readFileSync(path.join(rootDir, 'supabase_unified_dashboard_and_scoring.sql'), 'utf8');
+  assert.match(sqlProposal, /exam_history_candidate_read_own/);
+
+  // 6. ExamInterface timer & auto-submit regression
+  const examJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamInterface.jsx'), 'utf8');
+  assert.match(examJsx, /latestAutoSubmitRef/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

@@ -18,7 +18,7 @@ import {
   fetchWorkspaceScheduledExams
 } from '../services/enrolmentService';
 import { supabase } from '../supabaseClient';
-import { completeSchoolFirstLoginPasswordChange } from '../services/supabaseService';
+import { completeSchoolFirstLoginPasswordChange, fetchExamHistory } from '../services/supabaseService';
 import { 
   getAllSubjects, 
   getQuestionBank, 
@@ -87,6 +87,7 @@ export default function StudentDashboard({
   const [isUntimed, setIsUntimed] = useState(false);
   const [launchError, setLaunchError] = useState('');
   const [liveStudent, setLiveStudent] = useState(student);
+  const [serverExamHistory, setServerExamHistory] = useState([]);
   const [allScheduledExams, setAllScheduledExams] = useState(() => getScheduledExams());
   const [serverWorkspaceExams, setServerWorkspaceExams] = useState(null);
 
@@ -111,6 +112,14 @@ export default function StudentDashboard({
         }
       }
     }).catch(() => {});
+
+    if (student?.id) {
+      fetchExamHistory(student.id).then((rows) => {
+        if (Array.isArray(rows)) {
+          setServerExamHistory(rows);
+        }
+      }).catch(() => {});
+    }
   }, [student?.id, student?.username]);
 
   useEffect(() => {
@@ -146,13 +155,28 @@ export default function StudentDashboard({
 
   const allSubjects = getAllSubjects();
 
-  // Multi-attempt exam history for this student (exclude empty metadata-only objects)
-  const isValidAttempt = (att) => Boolean(att && (att.submittedAt || att.totalScore !== undefined));
-  const rawExamHistory = (
+  // Multi-attempt exam history for this student (merge Supabase exam_history + local attempts, exclude empty metadata-only objects)
+  const isValidAttempt = (att) => Boolean(att && (att.submittedAt || att.totalScore !== undefined || att.score !== undefined));
+  const localExamHistory = (
     Array.isArray(liveStudent?.examHistory) && liveStudent.examHistory.length > 0
       ? liveStudent.examHistory
       : (liveStudent?.examResult ? [liveStudent.examResult] : [])
   ).filter(isValidAttempt);
+
+  const rawExamHistory = useMemo(() => {
+    const byId = new Map();
+    [...serverExamHistory, ...localExamHistory].forEach((att) => {
+      if (!isValidAttempt(att)) return;
+      const key = String(att.attemptId || att.id || `${att.submittedAt || att.timestamp || ''}-${att.examType || ''}`);
+      const existing = byId.get(key);
+      byId.set(key, existing ? { ...att, ...existing } : att);
+    });
+    return Array.from(byId.values()).sort((a, b) => {
+      const ta = new Date(a.submittedAt || a.timestamp || 0).getTime();
+      const tb = new Date(b.submittedAt || b.timestamp || 0).getTime();
+      return tb - ta;
+    });
+  }, [serverExamHistory, localExamHistory]);
 
   // Check whether a given attempt's result is released (scheduled mocks require admin approval)
   const isAttemptReleased = (att) => {
@@ -204,7 +228,7 @@ export default function StudentDashboard({
           map[subId] = { correct: 0, total: 0, attemptsCount: 0 };
         }
         map[subId].correct += (Number(data.correct) || 0);
-        map[subId].total += (Number(data.total) || 0);
+        map[subId].total += (Number(data.total ?? data.attempted ?? 0));
         map[subId].attemptsCount++;
       });
     });
@@ -314,7 +338,9 @@ export default function StudentDashboard({
       candidateEmail: liveStudent.email || '',
       category: selectedExamType === 'Topic Practice' ? 'Targeted Topic Practice' : 'Online Self-Service',
       isCandidateSession: true,
-      isSelfRegistered: true,
+      candidateType: liveStudent.candidateType || 'independent',
+      institutionId: liveStudent.candidateType === 'institutional' ? (liveStudent.institutionId || null) : null,
+      isSelfRegistered: liveStudent.candidateType !== 'institutional',
       showImmediateResult: true,
       subjects: selectedSubjects,
       durationMinutes: isUntimed ? 0 : computedDuration,
@@ -392,7 +418,7 @@ export default function StudentDashboard({
                 <StatusBadge variant="navy" showIcon={false}>
                   Candidate Portal
                 </StatusBadge>
-                {activeWorkspace !== 'independent' && (() => {
+                {liveStudent?.candidateType === 'institutional' && activeWorkspace !== 'independent' && (() => {
                   const activeSchool = enrolments.find(
                     (e) => e.institutionId === activeWorkspace && e.status === 'active'
                   );

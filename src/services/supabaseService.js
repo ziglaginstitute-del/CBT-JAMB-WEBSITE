@@ -1080,13 +1080,19 @@ export const deleteScheduledExamRecord = async (id) => {
 /**
  * Load user's exam attempt history from Supabase
  */
-export const fetchExamHistory = async () => {
+export const fetchExamHistory = async (candidateId = null) => {
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('exam_history')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(50);
+
+    if (candidateId) {
+      query = query.eq('candidate_id', candidateId);
+    }
+
+    const { data, error } = await query;
 
     if (error) {
       console.warn('Supabase fetchExamHistory notice:', error.message);
@@ -1096,6 +1102,22 @@ export const fetchExamHistory = async () => {
     return (data || []).map(row => {
       const cfg = row.exam_config || {};
       const isSched = Boolean(row.scheduled_exam_id);
+      const rawSubj = row.subject_scores || cfg.subjectScores || {};
+      const normalizedSubjects = {};
+      Object.entries(rawSubj).forEach(([subId, s]) => {
+        if (!s || typeof s !== 'object') return;
+        const total = Number(s.total ?? s.attempted ?? 0);
+        const correct = Number(s.correct ?? 0);
+        const pct = s.percentage !== undefined ? Number(s.percentage) : (total > 0 ? Math.round((correct / total) * 100) : 0);
+        normalizedSubjects[subId] = {
+          ...s,
+          correct,
+          total,
+          attempted: Number(s.attempted ?? total),
+          score: Number(s.score ?? pct),
+          percentage: pct
+        };
+      });
       return {
         id: row.id,
         timestamp: row.created_at,
@@ -1103,12 +1125,13 @@ export const fetchExamHistory = async () => {
         examType: row.exam_type || cfg.examType || 'JAMB UTME',
         score: row.score,
         totalScore: row.score,
-        maxScore: row.max_score,
+        maxScore: row.max_score || 100,
         percentage: row.percentage,
         timeSpentSeconds: row.time_spent_seconds,
-        subjectScores: row.subject_scores || cfg.subjectScores || {},
+        subjectScores: normalizedSubjects,
         examConfig: cfg,
         candidateId: row.candidate_id,
+        institutionId: row.institution_id || null,
         candidateName: row.candidate_name,
         scheduledExamId: row.scheduled_exam_id,
         isScheduled: isSched,
@@ -1167,6 +1190,7 @@ export const submitCandidateAttemptViaRpc = async ({
   attemptId,
   scheduledExamId = null,
   examType = 'JAMB UTME',
+  maxScore = 100,
   timeSpentSeconds = 0,
   responses = {}
 }) => {
@@ -1177,7 +1201,7 @@ export const submitCandidateAttemptViaRpc = async ({
       p_scheduled_exam_id: scheduledExamId || null,
       p_exam_type: examType,
       p_total_score: 0,
-      p_max_score: 400,
+      p_max_score: Number(maxScore) || 100,
       p_percentage: 0,
       p_time_spent_seconds: Math.max(0, Number(timeSpentSeconds) || 0),
       p_subject_scores: {},

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { getWassceGrade } from '../data/questions';
 import { getAllSubjects, getStudentScheduledRank, getQuestionBank } from '../utils/storage';
+import { computeExamScoring } from '../utils/scoring';
 import { computeResultVerificationRef } from '../utils/verification';
 import { analyzeSingleAttemptInsights } from '../utils/learningIntelligence';
 import LearningInsightsPanel from './LearningInsightsPanel';
@@ -32,46 +33,35 @@ export default function ResultAnalytics({
     [resultData]
   );
 
-  // Calculate subject-level statistics
+  // Calculate subject-level & aggregate statistics via shared scoring utility
+  const computed = computeExamScoring({
+    examType,
+    subjects,
+    answers,
+    examQuestionsBySubject,
+    markingConfig: examConfig?.markingConfig || null
+  });
+
   const subjectScores = subjects.map(subId => {
     const subObj = allSubjects.find(s => s.id === subId) || { name: subId, id: subId };
-    const questions = examQuestionsBySubject[subId] || [];
-    let correct = 0;
-    let attempted = 0;
-
-    questions.forEach(q => {
-      const studentAns = answers[q.id];
-      if (studentAns) {
-        attempted++;
-        if (studentAns === q.correctOption) {
-          correct++;
-        }
-      }
-    });
-
-    const totalQuestions = questions.length;
-    const accuracy = totalQuestions > 0 ? (correct / totalQuestions) : 0;
-    const scaledScore = Math.round(accuracy * 100); // 100 max per subject in JAMB
-    const percentage = Math.round(accuracy * 100);
-    const wassce = getWassceGrade(percentage);
-
+    const s = computed.subjectScores[subId] || { correct: 0, attempted: 0, total: 0, score: 0, percentage: 0 };
     return {
       subId,
       name: subObj.name,
-      totalQuestions,
-      attempted,
-      correct,
-      scaledScore,
-      percentage,
-      wassce
+      totalQuestions: s.total,
+      attempted: s.attempted,
+      correct: s.correct,
+      scaledScore: s.score,
+      percentage: s.percentage,
+      wassce: getWassceGrade(s.percentage)
     };
   });
 
-  // Overall JAMB Score = sum of scaled scores (scaled to 400 total)
-  const totalScaledJambScore = subjectScores.reduce((acc, curr) => acc + curr.scaledScore, 0);
-  const totalCorrect = subjectScores.reduce((acc, curr) => acc + curr.correct, 0);
-  const totalQuestions = subjectScores.reduce((acc, curr) => acc + curr.totalQuestions, 0);
-  const overallPercentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
+  const totalScaledJambScore = computed.totalScore;
+  const maxPossibleScore = computed.maxScore;
+  const totalCorrect = computed.totalCorrect;
+  const totalQuestions = computed.totalQuestions;
+  const overallPercentage = computed.percentage;
   const studentRank = examConfig?.scheduledExamId
     ? getStudentScheduledRank(examConfig.scheduledExamId, candidateReg, examConfig.candidateId)
     : null;
@@ -209,28 +199,28 @@ export default function ResultAnalytics({
 
           {/* Big Score Card */}
           <div className="bg-slate-950/70 border border-slate-700/80 rounded-2xl p-6 text-center shrink-0 min-w-[240px] shadow-xl backdrop-blur-md">
-            {String(examType || '').toUpperCase().includes('JAMB') ? (
+            {maxPossibleScore > 100 || String(examType || '').toUpperCase().includes('JAMB') ? (
               <div>
                 <span className="text-xs uppercase font-extrabold tracking-wider text-slate-400 font-mono">
-                  Aggregate JAMB Score
+                  {computed.isSingleSubject ? 'Practice Score' : 'Aggregate Examination Score'}
                 </span>
                 <div className="text-5xl sm:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-sky-300 to-white font-mono my-1">
                   {totalScaledJambScore}
                 </div>
                 <div className="text-xs text-slate-400 font-mono">
-                  out of <span className="font-bold text-white">400 Marks</span> ({overallPercentage}%)
+                  out of <span className="font-bold text-white">{maxPossibleScore} Marks</span> ({overallPercentage}%)
                 </div>
               </div>
             ) : (
               <div>
                 <span className="text-xs uppercase font-extrabold tracking-wider text-slate-400 font-mono">
-                  Overall Accuracy
+                  Practice Score
                 </span>
                 <div className="text-5xl sm:text-6xl font-black text-sky-400 font-mono my-1">
-                  {overallPercentage}%
+                  {totalScaledJambScore}
                 </div>
                 <div className="text-xs text-slate-400 font-mono">
-                  {totalCorrect} of {totalQuestions} Questions Correct
+                  out of <span className="font-bold text-white">{maxPossibleScore}</span> ({totalCorrect} of {totalQuestions} Correct)
                 </div>
               </div>
             )}

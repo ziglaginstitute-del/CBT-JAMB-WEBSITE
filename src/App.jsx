@@ -35,6 +35,7 @@ import {
 import { supabase } from './supabaseClient';
 import { createExamHistoryRecord, fetchExamHistory, verifyAdminSession, signOutAdminFromSupabase, submitCandidateAttemptViaRpc } from './services/supabaseService';
 import { getStoredTheme, applyTheme } from './utils/theme';
+import { computeExamScoring } from './utils/scoring';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
 import { logAdminAction } from './utils/auditLog';
 import { savePracticeSessionResult } from './utils/learningIntelligence';
@@ -280,49 +281,19 @@ export default function App() {
       return;
     }
 
-    let totalScore = 0;
-    let totalQuestions = 0;
-    let totalCorrect = 0;
-    const subjectScores = {};
-
-    examConfig.subjects.forEach(subId => {
-      const questions = examQuestionsBySubject[subId] || [];
-      let subCorrect = 0;
-      let objectiveCount = 0;
-      let theoryCount = 0;
-      let theoryAnswered = 0;
-      questions.forEach(q => {
-        if (q.questionFormat === 'theory') {
-          theoryCount++;
-          if (typeof answers[q.id] === 'string' && answers[q.id].trim().length > 0) {
-            theoryAnswered++;
-          }
-        } else {
-          objectiveCount++;
-          if (answers[q.id] === q.correctOption) {
-            subCorrect++;
-            totalCorrect++;
-          }
-        }
-      });
-      totalQuestions += objectiveCount;
-      const subScaled = objectiveCount > 0 ? Math.round((subCorrect / objectiveCount) * 100) : 0;
-      totalScore += subScaled;
-      subjectScores[subId] = {
-        correct: subCorrect,
-        total: objectiveCount,
-        score: subScaled,
-        ...(theoryCount > 0 ? { theoryCount, theoryAnswered, pendingTheoryReview: true } : {})
-      };
+    const scored = computeExamScoring({
+      examType: examConfig.examType || 'JAMB UTME',
+      subjects: examConfig.subjects || [],
+      answers,
+      examQuestionsBySubject,
+      markingConfig: examConfig.markingConfig || null
     });
-
-    const isJamb = examConfig.examType?.toLowerCase() === 'jamb' || examConfig.examType?.toLowerCase() === 'jamb utme';
-    const maxScore = isJamb ? Math.max(100, examConfig.subjects.length * 100) : 100;
-    const finalScore = isJamb
-      ? totalScore
-      : (totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0);
-
-    const percentage = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
+    const {
+      totalScore: finalScore,
+      maxScore,
+      percentage,
+      subjectScores
+    } = scored;
 
     const historyRecord = {
       id: examConfig.attemptId || Date.now().toString(),
@@ -427,6 +398,7 @@ export default function App() {
           attemptId: examConfig.attemptId || historyRecord.id,
           scheduledExamId: examConfig.scheduledExamId || null,
           examType: examConfig.examType || 'JAMB UTME',
+          maxScore,
           timeSpentSeconds,
           responses: answers
         });
