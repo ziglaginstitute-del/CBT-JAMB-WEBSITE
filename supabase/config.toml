@@ -4,6 +4,9 @@
 [functions.candidate-username-login]
 verify_jwt = false
 
+[functions.independent-username-register]
+verify_jwt = false
+
 [functions.school-student-login]
 verify_jwt = false
 

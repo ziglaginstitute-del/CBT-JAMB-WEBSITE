@@ -284,6 +284,27 @@ test('15. Institution registration, enrolment & school login repair: config.toml
   assert.match(enrolmentJs, /get_my_school_enrolments/);
 });
 
+test('16. Optional-email independent registration: Edge Function, config.toml, frontend wiring & exact password preservation', () => {
+  const configToml = fs.readFileSync(path.join(rootDir, 'supabase/config.toml'), 'utf8');
+  assert.match(configToml, /\[functions\.independent-username-register\]\s*verify_jwt\s*=\s*false/i);
+
+  const indRegFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/independent-username-register/index.ts'), 'utf8');
+  assert.match(indRegFn, /check_and_increment_username_login_rate_limit/);
+  assert.doesNotMatch(indRegFn, /body\?\.password[^\n]*\.trim\(\)/);
+  assert.match(indRegFn, /const password = typeof body\?\.password === 'string' \? body\.password : '';/);
+  assert.match(indRegFn, /candidate_type:\s*'independent'/);
+  assert.match(indRegFn, /password:\s*'\[AUTH_MANAGED\]'/);
+  assert.match(indRegFn, /signInWithPassword/);
+
+  const supaServiceJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(supaServiceJs, /registerIndependentWithoutEmailViaEdge/);
+  assert.match(supaServiceJs, /independent-username-register/);
+
+  const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  assert.match(regJsx, /registerIndependentWithoutEmailViaEdge/);
+  assert.match(regJsx, /Optional\. Leave blank to register/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

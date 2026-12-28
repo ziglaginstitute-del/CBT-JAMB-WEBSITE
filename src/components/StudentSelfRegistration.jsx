@@ -4,7 +4,10 @@ import {
   RefreshCw, Eye, EyeOff, GraduationCap, CheckCircle2
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
+import {
+  registerIndependentCandidateViaRpc,
+  registerIndependentWithoutEmailViaEdge
+} from '../services/supabaseService';
 import {
   addCandidate,
   findCandidateByUsername,
@@ -73,11 +76,54 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       await syncFromSupabase().catch(() => {});
 
       const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail) {
-        setErrorMessage('Please enter a valid email address to register your PrepCBT account.');
+
+      if (findCandidateByUsername(cleanUsername)) {
+        setErrorMessage('This username is already taken. Please choose another username.');
         setIsSubmitting(false);
         return;
       }
+
+      if (!cleanEmail) {
+        const edgeRes = await registerIndependentWithoutEmailViaEdge({
+          fullName: fullName.trim(),
+          username: cleanUsername,
+          password: passcode,
+          examType,
+          registeredSubjects: selectedSubjects
+        });
+
+        if (!edgeRes.success || !edgeRes.candidateId) {
+          setErrorMessage(edgeRes.error || 'Could not complete registration. Please try again.');
+          setIsSubmitting(false);
+          return;
+        }
+
+        const newCandidate = addCandidate({
+          id: edgeRes.candidateId,
+          userId: edgeRes.user?.id || null,
+          fullName: fullName.trim(),
+          username: cleanUsername,
+          password: '[AUTH_MANAGED]',
+          email: '',
+          examType,
+          category: 'Online Self-Service',
+          candidateType: 'independent',
+          isSelfRegistered: true,
+          resultsReleased: true,
+          registeredSubjects: selectedSubjects,
+          durationMinutes,
+          center: 'PrepCBT Online Portal (Independent)',
+          status: 'Pending',
+          questionsBySubject: null
+        }, { skipCloudSync: true });
+
+        setCreatedCandidate(newCandidate);
+        setTimeout(() => {
+          onRegistrationSuccess(newCandidate);
+        }, 600);
+        return;
+      }
+
       let authUserId = null;
 
       if (cleanEmail) {
@@ -310,7 +356,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
             <Input
               label="Email Address"
-              required
+              optional
               type="email"
               value={email}
               onChange={(e) => {
@@ -319,7 +365,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
               }}
               placeholder="e.g. student@gmail.com"
               leftIcon={Mail}
-              helperText="Required for email verification. You can also sign in with it."
+              helperText="Optional. Leave blank to register and sign in with just your username and password."
             />
           </div>
 

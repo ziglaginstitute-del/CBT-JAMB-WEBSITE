@@ -488,6 +488,43 @@ export const completeSchoolFirstLoginPasswordChange = async (newPassword) => {
   return { success: true, data };
 };
 
+export const registerIndependentWithoutEmailViaEdge = async ({
+  fullName,
+  username,
+  password,
+  examType = 'JAMB UTME',
+  registeredSubjects = ['english', 'mathematics', 'physics', 'chemistry'],
+}) => {
+  if (!supabase) return { success: false, error: 'Supabase authentication is not configured.' };
+  const { data, error } = await supabase.functions.invoke('independent-username-register', {
+    body: {
+      fullName,
+      username,
+      password,
+      examType,
+      registeredSubjects,
+    },
+  });
+  if (error || !data?.success || !data?.session?.access_token) {
+    return {
+      success: false,
+      error: await extractEdgeFunctionError(data, error, 'Could not complete registration.'),
+    };
+  }
+  const { data: sessionData, error: sessErr } = await supabase.auth.setSession({
+    access_token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+  });
+  if (sessErr) {
+    return { success: false, error: 'Account created, but session setup failed. Please sign in with your username.' };
+  }
+  return {
+    success: true,
+    candidateId: data.candidateId,
+    user: sessionData?.user || data.user,
+  };
+};
+
 /**
  * Create a new candidate in Supabase.
  * - Independent / self-registered candidates MUST go through register_independent_candidate RPC.
