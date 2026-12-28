@@ -192,8 +192,10 @@ test('13. Two-segment login & school student Edge Function login: SQL RPCs, Edge
   const edgeFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-login/index.ts'), 'utf8');
   assert.match(edgeFn, /check_and_increment_username_login_rate_limit/);
   assert.match(edgeFn, /resolve_school_candidate_for_login/);
-  assert.match(edgeFn, /bind_school_candidate_auth_and_enrolment/);
   assert.match(edgeFn, /signInWithPassword/);
+
+  const adminEdgeFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-candidate-admin/index.ts'), 'utf8');
+  assert.match(adminEdgeFn, /bind_school_candidate_auth_and_enrolment/);
 
   const supaServiceJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
   assert.match(supaServiceJs, /signInSchoolStudentWithCredentials/);
@@ -265,6 +267,14 @@ test('15. Institution registration, enrolment & school login repair: config.toml
   const schoolLoginFn = fs.readFileSync(path.join(rootDir, 'supabase/functions/school-student-login/index.ts'), 'utf8');
   assert.match(schoolLoginFn, /INSTITUTION_PENDING_APPROVAL/);
   assert.match(schoolLoginFn, /INSTITUTION_SUSPENDED/);
+  assert.doesNotMatch(schoolLoginFn, /bind_school_candidate_auth_and_enrolment/);
+  assert.match(schoolLoginFn, /cand\.userId !== authData\.user\.id/);
+  assert.doesNotMatch(schoolLoginFn, /body\?\.password[\s\S]*?\.trim\(\)/);
+
+  assert.match(redesignSql, /select \* into strict v_cand[\s\S]*?when too_many_rows then[\s\S]*?Ambiguous candidate-to-Auth mapping/i);
+  assert.match(redesignSql, /on conflict \(candidate_id, institution_id\) do nothing/i);
+  assert.match(redesignSql, /i\.status in \('active', 'pending'\)/i);
+  assert.doesNotMatch(rollbackSql, /v_cand\.password/);
 
   const enrolmentJs = fs.readFileSync(path.join(rootDir, 'src/services/enrolmentService.js'), 'utf8');
   assert.match(enrolmentJs, /fetchCandidateEnrolmentsFromSupabase/);

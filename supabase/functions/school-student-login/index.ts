@@ -72,7 +72,7 @@ Deno.serve(async (req: Request) => {
   }
 
   const cleanUsername = String(body?.username || '').trim().toLowerCase();
-  const password = String(body?.password || '').trim();
+  const password = typeof body?.password === 'string' ? body.password : '';
 
   if (!cleanUsername || !password || cleanUsername.length > 64 || !/^[a-z0-9._/-]+$/i.test(cleanUsername)) {
     return uniformFailure();
@@ -147,6 +147,14 @@ Deno.serve(async (req: Request) => {
     return uniformFailure();
   }
 
+  // Verify authenticated Auth user matches the resolved candidate & credentials remain valid
+  if (
+    cand.userId !== authData.user.id ||
+    (cand.credentialStatus !== 'temporary' && cand.credentialStatus !== 'active')
+  ) {
+    return uniformFailure();
+  }
+
   // Only after valid authentication, check institution approval/suspension status (prevents enumeration)
   if (cand.institutionStatus === 'pending') {
     return jsonResponse(403, {
@@ -160,12 +168,6 @@ Deno.serve(async (req: Request) => {
       error: 'Access to this school is currently suspended. Please contact your school administrator.'
     });
   }
-
-  // Ensure enrolment is active
-  await adminClient.rpc('bind_school_candidate_auth_and_enrolment', {
-    p_candidate_id: cand.candidateId,
-    p_user_id: authData.user.id
-  }).catch(() => {});
 
   await Promise.all([
     adminClient.rpc('clear_username_login_rate_limit', { p_rate_key: ipUserKey }),

@@ -530,14 +530,16 @@ begin
     return '[]'::jsonb;
   end if;
 
-  select * into v_cand
-  from public.candidates
-  where user_id = v_uid
-  limit 1;
-
-  if not found then
-    return '[]'::jsonb;
-  end if;
+  begin
+    select * into strict v_cand
+    from public.candidates
+    where user_id = v_uid;
+  exception
+    when no_data_found then
+      return '[]'::jsonb;
+    when too_many_rows then
+      raise exception 'Ambiguous candidate-to-Auth mapping for user %.', v_uid;
+  end;
 
   select coalesce(jsonb_agg(
     jsonb_build_object(
