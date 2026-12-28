@@ -1,13 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ShieldCheck, Play, CheckCircle2, Clock, BookOpen, 
   User, Mail, Key, ArrowRight, Printer, Pause, 
   Sparkles, X, Award, AlertCircle, GraduationCap, ChevronRight
 } from 'lucide-react';
 import { supabase } from '../supabaseClient';
-import { registerIndependentCandidateViaRpc } from '../services/supabaseService';
+import { registerIndependentCandidateViaRpc, fetchCandidateByAuthUserId } from '../services/supabaseService';
 import { 
-  findCandidateByEmail, 
   getCandidates,
   addCandidate, 
   generateUsernameFromEmail,
@@ -49,6 +48,7 @@ export default function GoogleExamAuthModal({
   const [countdown, setCountdown] = useState(6);
   const [isCountdownPaused, setIsCountdownPaused] = useState(false);
   const [autoLaunchEnabled, setAutoLaunchEnabled] = useState(true);
+  const processingUserRef = useRef(false);
 
   // Check on mount and listen strictly to verified Supabase Auth OAuth sessions
   useEffect(() => {
@@ -123,24 +123,7 @@ export default function GoogleExamAuthModal({
       }
 
       if (data?.url) {
-        // Probe whether provider is enabled on Supabase backend
-        try {
-          const probe = await fetch(data.url);
-          if (!probe.ok && probe.status === 400) {
-            const body = await probe.json().catch(() => ({}));
-            if (body?.msg?.includes('provider is not enabled') || body?.error_code === 'validation_failed') {
-              setErrorMessage(
-                'Google sign-in is temporarily unavailable. Please type your Google Email address below to start immediately!'
-              );
-              setIsOAuthLoading(false);
-              return;
-            }
-          }
-        } catch (probeErr) {
-          // A fetch error or CORS error when redirecting to accounts.google.com means Google OAuth IS enabled!
-        }
-
-        // Provider is active and configured -> proceed to Google OAuth consent screen
+        // Provider is active and configured -> proceed directly to Google OAuth consent screen
         window.location.href = data.url;
       }
     } catch (err) {
@@ -151,46 +134,64 @@ export default function GoogleExamAuthModal({
   };
 
   const handleProcessGoogleUser = async (email, name, verifiedUserId = null) => {
+    if (processingUserRef.current) return;
+    processingUserRef.current = true;
     setErrorMessage('');
-    const cleanEmail = (email || '').trim().toLowerCase();
-    if (!cleanEmail || !verifiedUserId) {
-      setErrorMessage('Google sign-in requires a verified Supabase Auth session.');
-      return;
-    }
-
-    let existingCand = getCandidates().find(c => c.userId === verifiedUserId) || findCandidateByEmail(cleanEmail);
-    if (!existingCand) {
-      await syncFromSupabase().catch(() => {});
-      existingCand = getCandidates().find(c => c.userId === verifiedUserId) || findCandidateByEmail(cleanEmail);
-    }
-
-    if (existingCand) {
-      // Existing student signed in via Google: immediately grant access to their personal Student Dashboard!
-      if (onStudentLogin) {
-        onStudentLogin(existingCand);
-        onClose();
+    try {
+      const cleanEmail = (email || '').trim().toLowerCase();
+      if (!cleanEmail || !verifiedUserId) {
+        setErrorMessage('Google sign-in requires a verified Supabase Auth session.');
         return;
       }
 
-      // Fallback if onStudentLogin is not provided
-      setActiveCandidate(existingCand);
-      setStep('completed-notice');
-      return;
-    } else {
-      // Create new self-registered Google candidate via Stage 1B RPC (never stores plaintext password)
-      const cleanUsername = generateUsernameFromEmail(cleanEmail);
-      const rpcRes = await registerIndependentCandidateViaRpc({
-        fullName: name,
-        username: cleanUsername,
-        examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
-        registeredSubjects: selectedSubjects
-      });
-      if (!rpcRes.success || !rpcRes.data?.id) {
-        const isMissingRpc = rpcRes.error?.code === '42883' || rpcRes.error?.code === 'PGRST202';
+      // Reuse ONLY an existing candidate already bound to this verified Auth userId (no auto-link by email)
+      let existingCand = await fetchCandidateByAuthUserId(verifiedUserId);
+      if (!existingCand) {
+        existingCand = getCandidates().find((c) => c.userId === verifiedUserId) || null;
+      }
+      if (!existingCand) {
+        await syncFromSupabase().catch(() => {});
+        existingCand = getCandidates().find((c) => c.userId === verifiedUserId) || null;
+      }
+
+      if (existingCand) {
+        if (onStudentLogin) {
+          onStudentLogin(existingCand);
+          onClose();
+          return;
+        }
+        setActiveCandidate(existingCand);
+        setStep('completed-notice');
+        return;
+      }
+
+      // Create new self-registered Google candidate via Stage 1B RPC, retrying with unique suffix on username collision
+      const baseUsername = generateUsernameFromEmail(cleanEmail).slice(0, 24);
+      let finalUsername = baseUsername;
+      let rpcRes = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        finalUsername = attempt === 0
+          ? baseUsername
+          : `${baseUsername.slice(0, 22)}_${Math.random().toString(36).slice(2, 6)}`;
+        rpcRes = await registerIndependentCandidateViaRpc({
+          fullName: name,
+          username: finalUsername,
+          examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
+          registeredSubjects: selectedSubjects
+        });
+        if (rpcRes.success && rpcRes.data?.id) break;
+        const msg = String(rpcRes.error?.message || '').toLowerCase();
+        if (!msg.includes('username is already taken') && rpcRes.error?.code !== '23505') {
+          break;
+        }
+      }
+
+      if (!rpcRes?.success || !rpcRes.data?.id) {
+        const isMissingRpc = rpcRes?.error?.code === '42883' || rpcRes?.error?.code === 'PGRST202';
         setErrorMessage(
           isMissingRpc
             ? 'Google registration is temporarily unavailable (security RPC not deployed). Please contact support.'
-            : (rpcRes.error?.message || 'Could not complete Google candidate registration.')
+            : (rpcRes?.error?.message || 'Could not complete Google candidate registration.')
         );
         return;
       }
@@ -201,7 +202,7 @@ export default function GoogleExamAuthModal({
         userId: verifiedUserId,
         candidateType: 'independent',
         fullName: name,
-        username: cleanUsername,
+        username: rpcRes.data.username || finalUsername,
         password: '[AUTH_MANAGED]',
         email: cleanEmail,
         examType: examType === 'Topic Practice' ? 'Custom Topic Drill' : examType,
@@ -211,14 +212,8 @@ export default function GoogleExamAuthModal({
         center: 'PrepCBT Online Portal (Google Verified)',
         status: 'Pending',
         isSelfRegistered: true,
-        resultsReleased: true // Results will be shown immediately!
+        resultsReleased: true
       }, { skipCloudSync: true });
-
-      if (onStudentLogin) {
-        onStudentLogin(newCand);
-        onClose();
-        return;
-      }
 
       if (onStudentLogin) {
         onStudentLogin(newCand);
@@ -229,6 +224,8 @@ export default function GoogleExamAuthModal({
       setActiveCandidate(newCand);
       setStep('briefing');
       setCountdown(6);
+    } finally {
+      processingUserRef.current = false;
     }
   };
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Key, Lock, User, ShieldCheck, CheckCircle2, ArrowRight,
   Eye, EyeOff, AlertCircle, UserPlus, Building2, Link2
@@ -10,7 +10,8 @@ import {
   signInSchoolStudentWithCredentials,
   verifySchoolActivationTokenViaEdge,
   activateSchoolStudentViaEdge,
-  fetchCandidateByAuthUserId
+  fetchCandidateByAuthUserId,
+  syncIndependentEmailVerification
 } from '../services/supabaseService';
 import {
   consumeSchoolCodeRegistration,
@@ -60,12 +61,13 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
   const [reviewCandidate, setReviewCandidate] = useState(null);
   const [withheldNoticeCandidate, setWithheldNoticeCandidate] = useState(null);
 
-  // Automatically pop Google Modal or School Activation if returned from redirect/link
+  // Activation & callback idempotency guard
+  const callbackHandledRef = useRef(false);
+
+  // Distinguish Google OAuth, Email Confirmation, Recovery, and School Activation callbacks
   useEffect(() => {
-    if (window.location.hash.includes('access_token') || window.location.search.includes('code=')) {
-      setShowGoogleModal(true);
-    }
     const params = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const actToken = params.get('activate');
     if (actToken) {
       setAuthMode('login');
@@ -81,7 +83,110 @@ export default function HomeDashboard({ onLoginSuccess, onStudentLogin }) {
           setErrorMessage(res.error || 'Invalid or expired school activation link.');
         }
       });
+      return;
     }
+
+    const callbackType = params.get('type') || hashParams.get('type');
+    const hasOAuthOrEmailCallback =
+      window.location.hash.includes('access_token') || window.location.search.includes('code=');
+
+    if (!hasOAuthOrEmailCallback || callbackHandledRef.current) return;
+    if (callbackType === 'recovery') {
+      setErrorMessage('Password recovery link verified. Please sign in or contact support to complete password update.');
+      return;
+    }
+
+    callbackHandledRef.current = true;
+    (async () => {
+      try {
+        const authCode = params.get('code');
+        let { data: { session } } = await supabase.auth.getSession();
+        if (!session && authCode) {
+          const { data: exData } = await supabase.auth.exchangeCodeForSession(authCode);
+          session = exData?.session || null;
+        }
+        if (!session?.user) return;
+
+        const provider =
+          session.user.app_metadata?.provider ||
+          session.user.identities?.[0]?.provider ||
+          'email';
+
+        // Clean callback params from URL so page refresh is idempotent
+        try {
+          window.history.replaceState({}, document.title, window.location.pathname);
+        } catch {}
+
+        if (provider === 'google') {
+          setShowGoogleModal(true);
+          return;
+        }
+
+        // Email confirmation callback (same browser or another browser/device)
+        let candidate = await fetchCandidateByAuthUserId(session.user.id);
+        if (!candidate) {
+          let pending = null;
+          try {
+            const rawPending =
+              localStorage.getItem('prepcbt_pending_onboarding') ||
+              sessionStorage.getItem('prepcbt_pending_onboarding');
+            if (rawPending) pending = JSON.parse(rawPending);
+          } catch {}
+
+          const meta = session.user.user_metadata || {};
+          const chosenUsername = String(pending?.username || meta.username || '').trim().toLowerCase();
+          const chosenName = String(pending?.fullName || meta.full_name || session.user.email?.split('@')[0] || '').trim();
+          const chosenExam = pending?.examType || 'JAMB UTME';
+          const chosenSubjects = pending?.selectedSubjects || ['english', 'mathematics', 'physics', 'chemistry'];
+
+          if (chosenUsername && chosenName) {
+            const rpcRes = await registerIndependentCandidateViaRpc({
+              fullName: chosenName,
+              username: chosenUsername,
+              examType: chosenExam,
+              registeredSubjects: chosenSubjects
+            });
+            if (!rpcRes?.success || !rpcRes.data?.id) {
+              setErrorMessage(rpcRes?.error?.message || 'Could not complete independent candidate registration.');
+              return;
+            }
+            candidate = await fetchCandidateByAuthUserId(session.user.id);
+            if (!candidate) {
+              candidate = addCandidate({
+                id: rpcRes.data.id,
+                userId: session.user.id,
+                fullName: chosenName,
+                username: chosenUsername,
+                password: '[AUTH_MANAGED]',
+                email: session.user.email || '',
+                examType: chosenExam,
+                category: 'Online Self-Service',
+                candidateType: 'independent',
+                isSelfRegistered: true,
+                resultsReleased: true,
+                registeredSubjects: chosenSubjects,
+                durationMinutes: pending?.durationMinutes || 120,
+                center: 'PrepCBT Online Portal (Independent)',
+                status: 'Pending'
+              }, { skipCloudSync: true });
+            }
+          }
+          try {
+            localStorage.removeItem('prepcbt_pending_onboarding');
+            sessionStorage.removeItem('prepcbt_pending_onboarding');
+          } catch {}
+        }
+
+        if (candidate) {
+          await syncIndependentEmailVerification().catch(() => {});
+          if (onStudentLogin) {
+            onStudentLogin(candidate);
+          }
+        }
+      } catch (err) {
+        console.warn('Email confirmation callback error:', err);
+      }
+    })();
   }, []);
 
   const handleVerifyActivationToken = async () => {

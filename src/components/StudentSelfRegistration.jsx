@@ -45,6 +45,7 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting || createdCandidate) return;
     setErrorMessage('');
     setPendingEmailNotice('');
 
@@ -129,8 +130,9 @@ export default function StudentSelfRegistration({ onRegistrationSuccess, onSwitc
       if (cleanEmail) {
         const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
           email: cleanEmail,
-          password: passcode.trim(),
+          password: passcode,
           options: {
+            emailRedirectTo: window.location.origin,
             data: {
               full_name: fullName.trim(),
               username: cleanUsername,

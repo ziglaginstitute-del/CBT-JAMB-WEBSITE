@@ -305,6 +305,27 @@ test('16. Optional-email independent registration: Edge Function, config.toml, f
   assert.match(regJsx, /Optional\. Leave blank to register/);
 });
 
+test('17. Independent auth Phase 1 repair: exact password, emailRedirectTo, callback disambiguation, Google OAuth guard & school isolation', () => {
+  const regJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentSelfRegistration.jsx'), 'utf8');
+  assert.doesNotMatch(regJsx, /password:\s*passcode\.trim\(\)/);
+  assert.match(regJsx, /emailRedirectTo:\s*window\.location\.origin/);
+  assert.match(regJsx, /if \(isSubmitting \|\| createdCandidate\) return;/);
+
+  const homeJsx = fs.readFileSync(path.join(rootDir, 'src/views/HomeDashboard.jsx'), 'utf8');
+  assert.match(homeJsx, /callbackHandledRef/);
+  assert.match(homeJsx, /exchangeCodeForSession/);
+  assert.match(homeJsx, /if \(provider === 'google'\)/);
+  assert.match(homeJsx, /callbackType === 'recovery'/);
+  assert.match(homeJsx, /window\.history\.replaceState/);
+
+  const googleJsx = fs.readFileSync(path.join(rootDir, 'src/components/GoogleExamAuthModal.jsx'), 'utf8');
+  assert.match(googleJsx, /processingUserRef/);
+  assert.doesNotMatch(googleJsx, /fetch\(data\.url\)/);
+  assert.doesNotMatch(googleJsx, /findCandidateByEmail/);
+  assert.match(googleJsx, /fetchCandidateByAuthUserId\(verifiedUserId\)/);
+  assert.match(googleJsx, /username is already taken/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
