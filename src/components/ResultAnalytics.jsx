@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Award, CheckCircle2, XCircle, Clock, RotateCcw, 
   ChevronRight, BookOpen, AlertCircle, FileText, Check, HelpCircle,
@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { getWassceGrade } from '../data/questions';
 import { getAllSubjects, getStudentScheduledRank, getQuestionBank } from '../utils/storage';
+import { fetchScheduledExamReviewViaRpc } from '../services/supabaseService';
 import { computeExamScoring } from '../utils/scoring';
 import { computeResultVerificationRef } from '../utils/verification';
 import { analyzeSingleAttemptInsights } from '../utils/learningIntelligence';
@@ -21,8 +22,24 @@ export default function ResultAnalytics({
   onGoToDashboard,
   activeStudent 
 }) {
-  const { examConfig, answers, examQuestionsBySubject, timeSpentSeconds } = resultData;
+  const { examConfig, answers: rawAnswers, examQuestionsBySubject: rawQuestionsBySubject, timeSpentSeconds } = resultData;
   const { examType, candidateName, candidateReg, subjects } = examConfig;
+  const [scheduledReview, setScheduledReview] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (examConfig?.scheduledExamId && examConfig?.attemptId) {
+      fetchScheduledExamReviewViaRpc(examConfig.attemptId).then((res) => {
+        if (!cancelled && res.success && res.data) {
+          setScheduledReview(res.data);
+        }
+      }).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [examConfig?.scheduledExamId, examConfig?.attemptId]);
+
+  const answers = scheduledReview?.answers || rawAnswers;
+  const examQuestionsBySubject = scheduledReview?.questionsBySubject || rawQuestionsBySubject;
 
   const [resultSection, setResultSection] = useState('result'); // 'result' | 'insights'
   const [reviewFilter, setReviewFilter] = useState('all'); // 'all' | 'incorrect' | 'correct'
@@ -33,35 +50,55 @@ export default function ResultAnalytics({
     [resultData]
   );
 
-  // Calculate subject-level & aggregate statistics via shared scoring utility
-  const computed = computeExamScoring({
+  const normLabel = (v) => String(v || '').trim().toUpperCase();
+  const effectiveServer = scheduledReview || resultData?.serverResult;
+  const serverRes = effectiveServer && effectiveServer.resultsReleased !== false
+    ? effectiveServer
+    : null;
+  const hasServerResult = Boolean(
+    serverRes &&
+    serverRes.totalScore !== null &&
+    serverRes.totalScore !== undefined
+  );
+
+  // Use authoritative serverResult when present; only fall back to local computeExamScoring for offline/legacy results
+  const computed = useMemo(() => computeExamScoring({
     examType,
     subjects,
     answers,
     examQuestionsBySubject,
     markingConfig: examConfig?.markingConfig || null
-  });
+  }), [examType, subjects, answers, examQuestionsBySubject, examConfig?.markingConfig]);
 
   const subjectScores = subjects.map(subId => {
     const subObj = allSubjects.find(s => s.id === subId) || { name: subId, id: subId };
-    const s = computed.subjectScores[subId] || { correct: 0, attempted: 0, total: 0, score: 0, percentage: 0 };
+    const srvSubj = hasServerResult ? serverRes.subjectScores?.[subId] : null;
+    const s = srvSubj || computed.subjectScores[subId] || { correct: 0, attempted: 0, total: 0, score: 0, percentage: 0 };
+    const total = Number(s.total ?? s.attempted ?? 0);
+    const correct = Number(s.correct ?? 0);
+    const attempted = Number(s.attempted ?? total);
+    const percentage = Number(s.percentage ?? (total > 0 ? Math.round((correct / total) * 100) : 0));
+    const scaledScore = Number(s.score ?? Math.round(percentage));
     return {
       subId,
       name: subObj.name,
-      totalQuestions: s.total,
-      attempted: s.attempted,
-      correct: s.correct,
-      scaledScore: s.score,
-      percentage: s.percentage,
-      wassce: getWassceGrade(s.percentage)
+      totalQuestions: total,
+      attempted,
+      correct,
+      scaledScore,
+      percentage,
+      wassce: getWassceGrade(percentage)
     };
   });
 
-  const totalScaledJambScore = computed.totalScore;
-  const maxPossibleScore = computed.maxScore;
-  const totalCorrect = computed.totalCorrect;
-  const totalQuestions = computed.totalQuestions;
-  const overallPercentage = computed.percentage;
+  const totalScaledJambScore = hasServerResult ? Number(serverRes.totalScore) : computed.totalScore;
+  const maxPossibleScore = hasServerResult ? Number(serverRes.maxScore || computed.maxScore || 100) : computed.maxScore;
+  const totalCorrect = subjectScores.reduce((acc, curr) => acc + curr.correct, 0);
+  const totalQuestions = subjectScores.reduce((acc, curr) => acc + curr.totalQuestions, 0);
+  const overallPercentage = hasServerResult
+    ? Math.round(Number(serverRes.percentage ?? computed.percentage))
+    : computed.percentage;
+  const isSingleSubjectResult = subjects.length <= 1;
   const studentRank = examConfig?.scheduledExamId
     ? getStudentScheduledRank(examConfig.scheduledExamId, candidateReg, examConfig.candidateId)
     : null;
@@ -85,7 +122,7 @@ export default function ResultAnalytics({
   // Compile question review list
   const reviewQuestions = (examQuestionsBySubject[activeReviewSubject] || []).filter(q => {
     const studentAns = answers[q.id];
-    const isCorrect = studentAns === q.correctOption;
+    const isCorrect = Boolean(q.correctOption) && normLabel(studentAns) === normLabel(q.correctOption);
     if (reviewFilter === 'correct') return isCorrect;
     if (reviewFilter === 'incorrect') return !isCorrect;
     return true;
@@ -202,7 +239,7 @@ export default function ResultAnalytics({
             {maxPossibleScore > 100 || String(examType || '').toUpperCase().includes('JAMB') ? (
               <div>
                 <span className="text-xs uppercase font-extrabold tracking-wider text-slate-400 font-mono">
-                  {computed.isSingleSubject ? 'Practice Score' : 'Aggregate Examination Score'}
+                  {isSingleSubjectResult ? 'Practice Score' : 'Aggregate Examination Score'}
                 </span>
                 <div className="text-5xl sm:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-sky-300 to-white font-mono my-1">
                   {totalScaledJambScore}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Award, CheckCircle2, XCircle, BookOpen, Printer, Mail, 
   Clock, Check, X, ChevronRight, AlertCircle, ArrowLeft,
@@ -6,10 +6,37 @@ import {
 } from 'lucide-react';
 import { getAllSubjects, getStudentScheduledRank } from '../utils/storage';
 import { openMailClientForResult, sendResultEmail } from '../services/emailService';
+import { fetchScheduledExamReviewViaRpc } from '../services/supabaseService';
 import MathText from './MathText';
 
 export default function StudentResultReviewModal({ candidate, onClose }) {
-  const result = candidate?.examResult || {};
+  const baseResult = candidate?.examResult || {};
+  const scheduledExamId = baseResult?.scheduledExamId || candidate?.scheduledExamId || null;
+  const attemptId = baseResult?.attemptId || baseResult?.id || null;
+  const [serverReview, setServerReview] = useState(null);
+  const [revokedNotice, setRevokedNotice] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    if (scheduledExamId && attemptId) {
+      fetchScheduledExamReviewViaRpc(attemptId).then((res) => {
+        if (cancelled) return;
+        if (res.success && res.data) {
+          setServerReview(res.data);
+          setRevokedNotice('');
+        } else {
+          const msg = String(res.error?.message || '');
+          if (msg.toLowerCase().includes('not been released')) {
+            setServerReview(null);
+            setRevokedNotice('Results for this scheduled examination are currently withheld or pending administrator approval.');
+          }
+        }
+      }).catch(() => {});
+    }
+    return () => { cancelled = true; };
+  }, [scheduledExamId, attemptId]);
+
+  const result = serverReview || baseResult;
   const { 
     totalScore = 0, 
     maxScore = 400, 
@@ -17,8 +44,12 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
     timeSpentSeconds = 0, 
     subjectScores = {}, 
     answers = {}, 
-    examQuestionsBySubject = {} 
+    examQuestionsBySubject = {},
+    questionsBySubject = {}
   } = result;
+  const resolvedQuestionsBySubject = Object.keys(questionsBySubject || {}).length > 0
+    ? questionsBySubject
+    : examQuestionsBySubject;
 
   const allSubjectsList = getAllSubjects();
   const subjectsList = candidate?.registeredSubjects || Object.keys(subjectScores);
@@ -27,7 +58,6 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
   const [copiedSuccess, setCopiedSuccess] = useState(false);
 
   const minutesSpent = Math.round(timeSpentSeconds / 60);
-  const scheduledExamId = result?.scheduledExamId || candidate?.scheduledExamId || null;
   const studentRank = scheduledExamId
     ? getStudentScheduledRank(scheduledExamId, candidate?.username, candidate?.id)
     : null;
@@ -63,11 +93,11 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
   const activeQuestions = (() => {
     let list = [];
     if (selectedSubject === 'all') {
-      Object.entries(examQuestionsBySubject).forEach(([subId, qList]) => {
+      Object.entries(resolvedQuestionsBySubject).forEach(([subId, qList]) => {
         (qList || []).forEach(q => list.push({ ...q, subjectId: subId }));
       });
     } else {
-      const qList = examQuestionsBySubject[selectedSubject] || [];
+      const qList = resolvedQuestionsBySubject[selectedSubject] || [];
       list = qList.map(q => ({ ...q, subjectId: selectedSubject }));
     }
 
@@ -80,9 +110,28 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
     return list;
   })();
 
-  const totalMissed = Object.values(examQuestionsBySubject)
+  const totalMissed = Object.values(resolvedQuestionsBySubject)
     .flat()
     .filter(q => answers[q.id] !== q.correctOption).length;
+
+  if (revokedNotice) {
+    return (
+      <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 text-center space-y-4">
+          <AlertCircle size={32} className="text-amber-400 mx-auto" />
+          <h3 className="text-lg font-bold text-white">Result Withheld</h3>
+          <p className="text-xs text-slate-300">{revokedNotice}</p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold"
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto print:p-0 print:bg-white print:overflow-visible">

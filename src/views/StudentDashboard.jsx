@@ -186,6 +186,21 @@ export default function StudentDashboard({
   const isAttemptReleased = (att) => {
     if (!att) return false;
     if (!att.isScheduled && !att.scheduledExamId) return true;
+    // If liveStudent.examResult explicitly marks this scheduled exam as withheld/revoked, respect it over stale cache
+    if (
+      liveStudent?.examResult &&
+      liveStudent.examResult.scheduledExamId === att.scheduledExamId &&
+      liveStudent.examResult.resultsReleased === false
+    ) {
+      return false;
+    }
+    // If serverExamHistory was loaded from Supabase (where RLS hides results_released = false), require presence there
+    const attKey = String(att.attemptId || att.id || '');
+    if (serverExamHistory.length > 0 || liveStudent?.userId) {
+      return serverExamHistory.some(
+        (sh) => sh.resultsReleased && String(sh.id || '') === attKey
+      );
+    }
     if (att.resultsReleased) return true;
     const exam = allScheduledExams.find(e => e.id === att.scheduledExamId);
     if (exam && Array.isArray(exam.submissions)) {

@@ -13,6 +13,7 @@ import {
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
+import { releaseExamResultsViaRpc } from '../services/supabaseService';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
 
@@ -337,7 +338,21 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     showToast(`Access PIN ${pin} copied to clipboard!`);
   };
 
-  const handleApproveExamResults = (examId, targetSubId = null) => {
+  const handleApproveExamResults = async (examId, targetSubId = null, targetCandidateRecordId = null) => {
+    const rpcRes = await releaseExamResultsViaRpc({
+      scheduledExamId: examId,
+      candidateId: targetCandidateRecordId || null,
+      release: true
+    });
+    if (!rpcRes.success) {
+      const code = rpcRes.error?.code;
+      const isMissingRpc = code === '42883' || code === 'PGRST202';
+      if (!isMissingRpc && rpcRes.error?.message) {
+        showToast(rpcRes.error.message);
+        return;
+      }
+    }
+
     const count = approveScheduledExamResults(examId, targetSubId);
     const updatedList = getScheduledExams();
     setExams(updatedList);
@@ -348,7 +363,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     showToast(
       targetSubId
         ? 'Candidate result approved and released! Student can now check it using their username & password.'
-        : `Approved and released ${count} pending result(s)! Students can now check them using their username & password.`
+        : `Approved and released ${rpcRes.success ? (rpcRes.data?.updatedCount ?? count) : count} pending result(s)! Students can now check them using their username & password.`
     );
   };
 
@@ -929,7 +944,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                                   {!sub.resultsReleased ? (
                                     <button
                                       type="button"
-                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId)}
+                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId)}
                                       className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
                                     >
                                       Approve

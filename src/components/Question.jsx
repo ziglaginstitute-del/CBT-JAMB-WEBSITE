@@ -54,13 +54,14 @@ export default function Question({
     );
   }
 
-  // Fallbacks
+  // Fallbacks & normalized label comparison
+  const normLabel = (v) => String(v || '').trim().toUpperCase();
   const isTheory = question.questionFormat === 'theory';
   const diagramSrc = question.diagramUrl || question.imageUrl || '';
   const options = question.options || [];
   const correctOption = question.correctOption;
   const activeSelection = mode === 'review' ? studentAnswer : selectedOption;
-  const isCorrectReview = !isTheory && studentAnswer === correctOption;
+  const isCorrectReview = !isTheory && Boolean(correctOption) && normLabel(studentAnswer) === normLabel(correctOption);
   const isSkippedReview = mode === 'review' && !studentAnswer;
 
   return (
@@ -228,8 +229,8 @@ export default function Question({
       ) : (
       <div className="space-y-3 pt-1">
         {options.map((opt) => {
-          const isSelected = activeSelection === opt.label;
-          const isCorrect = correctOption === opt.label;
+          const isSelected = Boolean(activeSelection) && normLabel(activeSelection) === normLabel(opt.label);
+          const isCorrect = Boolean(correctOption) && normLabel(correctOption) === normLabel(opt.label);
 
           // Styling logic by mode
           let optionStyle =

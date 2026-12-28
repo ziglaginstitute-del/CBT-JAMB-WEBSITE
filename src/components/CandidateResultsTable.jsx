@@ -10,6 +10,7 @@ import {
   toggleCandidateResultsReleased, updateCandidate, getAllSubjects 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
+import { releaseExamResultsViaRpc } from '../services/supabaseService';
 import SendResultEmailModal from './SendResultEmailModal';
 import StudentResultReviewModal from './StudentResultReviewModal';
 import BulkResultEmailModal from './BulkResultEmailModal';
@@ -87,7 +88,26 @@ export default function CandidateResultsTable() {
     );
   };
 
-  const handleToggleCandidateRelease = (candId) => {
+  const handleToggleCandidateRelease = async (candId) => {
+    const targetCand = candidates.find(c => c.id === candId);
+    const desiredRelease = !(targetCand?.resultsReleased);
+    const schedId = targetCand?.scheduledExamId || targetCand?.examResult?.scheduledExamId;
+    if (schedId) {
+      const rpcRes = await releaseExamResultsViaRpc({
+        scheduledExamId: schedId,
+        candidateId: candId,
+        release: desiredRelease
+      });
+      if (!rpcRes.success) {
+        const code = rpcRes.error?.code;
+        const isMissingRpc = code === '42883' || code === 'PGRST202';
+        if (!isMissingRpc && rpcRes.error?.message) {
+          showToast(rpcRes.error.message);
+          return;
+        }
+      }
+    }
+
     const nextVal = toggleCandidateResultsReleased(candId);
     logAdminAction({
       action: nextVal ? 'release_candidate_result' : 'withhold_candidate_result',

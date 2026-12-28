@@ -259,7 +259,7 @@ export default function App() {
   const handleFinishExam = async (completedData) => {
     const { examConfig, answers, examQuestionsBySubject, timeSpentSeconds } = completedData;
 
-    // Separate LIE Focused Practice tracking: never creates an official exam attempt or alters candidate status
+    // Also record LIE focused practice metadata without bypassing authoritative server submission
     if (examConfig?.isLiePractice) {
       const subjectId = examConfig.subjects?.[0];
       const qList = subjectId ? (examQuestionsBySubject?.[subjectId] || []) : [];
@@ -273,12 +273,6 @@ export default function App() {
           timeSpentSeconds
         });
       }
-      setExamResult(completedData);
-      try {
-        sessionStorage.removeItem('prepcbt_active_exam_config');
-      } catch {}
-      setCurrentView('result');
-      return;
     }
 
     const scored = computeExamScoring({
@@ -390,6 +384,7 @@ export default function App() {
     const compactHistoryRecord = { ...historyRecord, examConfig: compactConfig };
 
     let hydratedQuestionsBySubject = examQuestionsBySubject;
+    let authoritativeServerResult = null;
     // Await authoritative RPC submission when Supabase Auth session is active; fallback to legacy sync otherwise
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -408,18 +403,38 @@ export default function App() {
           maxScore,
           timeSpentSeconds,
           responses: answers,
-          questionIdsBySubject
+          questionIdsBySubject,
+          metadata: examConfig?.isLiePractice
+            ? { isLiePractice: true, lieTopic: examConfig.lieTopic || 'General' }
+            : {}
         });
-        if (rpcRes?.success && rpcRes.data && rpcRes.data.correctOptions && typeof rpcRes.data.correctOptions === 'object') {
-          const correctMap = rpcRes.data.correctOptions;
-          hydratedQuestionsBySubject = Object.fromEntries(
-            Object.entries(examQuestionsBySubject || {}).map(([subId, qList]) => [
-              subId,
-              Array.isArray(qList)
-                ? qList.map((q) => (q && correctMap[q.id] ? { ...q, correctOption: correctMap[q.id] } : q))
-                : qList
-            ])
-          );
+        if (rpcRes?.success && rpcRes.data) {
+          authoritativeServerResult = rpcRes.data;
+          if (rpcRes.data.resultsReleased) {
+            const correctMap = rpcRes.data.correctOptions && typeof rpcRes.data.correctOptions === 'object'
+              ? rpcRes.data.correctOptions
+              : {};
+            const explanationMap = rpcRes.data.explanations && typeof rpcRes.data.explanations === 'object'
+              ? rpcRes.data.explanations
+              : {};
+            hydratedQuestionsBySubject = Object.fromEntries(
+              Object.entries(examQuestionsBySubject || {}).map(([subId, qList]) => [
+                subId,
+                Array.isArray(qList)
+                  ? qList.map((q) => {
+                      if (!q) return q;
+                      const nextCorrect = correctMap[q.id] ?? q.correctOption;
+                      const nextExpl = explanationMap[q.id] ?? q.explanation;
+                      return {
+                        ...q,
+                        ...(nextCorrect !== undefined ? { correctOption: nextCorrect } : {}),
+                        ...(nextExpl !== undefined ? { explanation: nextExpl } : {})
+                      };
+                    })
+                  : qList
+              ])
+            );
+          }
         }
         if (rpcRes?.success && rpcRes.data && syncedCandidate.examResult) {
           const serverData = rpcRes.data;
@@ -469,6 +484,7 @@ export default function App() {
     }
     setExamResult({
       ...completedData,
+      serverResult: authoritativeServerResult,
       examQuestionsBySubject: hydratedQuestionsBySubject,
       examConfig: {
         ...examConfig,

@@ -1135,7 +1135,9 @@ export const fetchExamHistory = async (candidateId = null) => {
         candidateName: row.candidate_name,
         scheduledExamId: row.scheduled_exam_id,
         isScheduled: isSched,
-        resultsReleased: !isSched || Boolean(cfg.resultsReleased)
+        resultsReleased: row.results_released !== undefined && row.results_released !== null
+          ? Boolean(row.results_released)
+          : (!isSched || Boolean(cfg.resultsReleased))
       };
     });
   } catch (err) {
@@ -1227,6 +1229,48 @@ export const startPracticeAttemptViaRpc = async ({
 };
 
 /**
+ * Authoritative administrator result approval / release RPC.
+ * Enforces platform-admin vs institution-admin ownership server-side.
+ */
+export const releaseExamResultsViaRpc = async ({
+  scheduledExamId,
+  candidateId = null,
+  release = true
+}) => {
+  try {
+    const { data, error } = await supabase.rpc('release_exam_results', {
+      p_scheduled_exam_id: scheduledExamId,
+      p_candidate_id: candidateId || null,
+      p_release: Boolean(release)
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error || new Error('Could not update result release status.') };
+    }
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+/**
+ * Post-release scheduled examination review RPC.
+ * Returns questions, correct answers, and explanations ONLY after results_released = true.
+ */
+export const fetchScheduledExamReviewViaRpc = async (attemptId) => {
+  try {
+    const { data, error } = await supabase.rpc('get_scheduled_exam_review', {
+      p_attempt_id: attemptId
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error || new Error('Examination review is not available.') };
+    }
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+/**
  * Authoritative server-side examination submission via Stage 1B RPC.
  * Sends candidate responses so the server computes & persists official scores.
  */
@@ -1238,14 +1282,16 @@ export const submitCandidateAttemptViaRpc = async ({
   maxScore = 100,
   timeSpentSeconds = 0,
   responses = {},
-  questionIdsBySubject = null
+  questionIdsBySubject = null,
+  metadata = {}
 }) => {
   try {
     const examResultPayload = {
       responses: responses || {},
       ...(questionIdsBySubject && typeof questionIdsBySubject === 'object'
         ? { questionIdsBySubject }
-        : {})
+        : {}),
+      ...(metadata && typeof metadata === 'object' ? metadata : {})
     };
     const { data, error } = await supabase.rpc('submit_candidate_attempt', {
       p_candidate_id: candidateId,

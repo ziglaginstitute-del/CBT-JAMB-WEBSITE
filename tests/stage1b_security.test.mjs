@@ -684,6 +684,98 @@ test('24. Final practice manifest acceptance: no local-sampler fallback, concurr
   assert.ok(postLockIdx > 0 && recheckIdx > postLockIdx && consumedIdx > recheckIdx);
 });
 
+test('25. Unified scoring recovery, LIE submission, result approval RPC & answer-key security', () => {
+  // 1-4. Authoritative serverResult in ResultAnalytics, normalized Question comparison & post-release hydration
+  const resJsx = fs.readFileSync(path.join(rootDir, 'src/components/ResultAnalytics.jsx'), 'utf8');
+  assert.match(resJsx, /resultData\?\.serverResult/);
+  assert.match(resJsx, /hasServerResult \? Number\(serverRes\.totalScore\)/);
+  assert.match(resJsx, /normLabel\(studentAns\) === normLabel\(q\.correctOption\)/);
+
+  const qJsx = fs.readFileSync(path.join(rootDir, 'src/components/Question.jsx'), 'utf8');
+  assert.match(qJsx, /normLabel\(studentAnswer\) === normLabel\(correctOption\)/);
+  assert.match(qJsx, /normLabel\(correctOption\) === normLabel\(opt\.label\)/);
+
+  // 5. LIE focused practice no longer bypasses submitCandidateAttemptViaRpc
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  assert.match(appJsx, /authoritativeServerResult = rpcRes\.data/);
+  assert.match(appJsx, /rpcRes\.data\.explanations/);
+  assert.match(appJsx, /serverResult: authoritativeServerResult/);
+  assert.doesNotMatch(appJsx, /if \(examConfig\?\.isLiePractice\) \{[\s\S]*?setCurrentView\('result'\);\s*return;\s*\}/);
+
+  // 6-14. SQL migration: exam_history release columns, explanations only when released, release_exam_results authorization
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_result_approval_and_explanations.sql'), 'utf8');
+  assert.match(sql, /add column if not exists results_released boolean not null default true/);
+  assert.match(sql, /add column if not exists approved_by uuid/);
+  assert.match(sql, /add column if not exists approved_at timestamptz/);
+  assert.match(sql, /create or replace function public\.release_exam_results\(/);
+  assert.match(sql, /public\.has_institution_role\(v_exam\.institution_id, array\['owner', 'admin', 'exam_officer'\]\)/);
+  assert.match(sql, /public\.is_platform_admin\(\) or public\.is_admin\(\)/);
+  assert.match(sql, /'explanations', case when v_released and not v_is_scheduled then v_explanations else null end/);
+  assert.match(sql, /'correctOptions', case when v_released and not v_is_scheduled then v_correct_options else null end/);
+  assert.match(sql, /revoke all on function public\.release_exam_results\(text, text, boolean\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.release_exam_results\(text, text, boolean\) to authenticated, service_role;/);
+
+  // 15. Admin UI & fetchExamHistory integration
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(svcJs, /row\.results_released !== undefined && row\.results_released !== null/);
+  assert.match(svcJs, /export const releaseExamResultsViaRpc = async/);
+
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+  assert.match(schedJsx, /releaseExamResultsViaRpc\(/);
+
+  const tblJsx = fs.readFileSync(path.join(rootDir, 'src/components/CandidateResultsTable.jsx'), 'utf8');
+  assert.match(tblJsx, /releaseExamResultsViaRpc\(/);
+});
+
+test('26. Post-release scheduled review RPC, unreleased score RLS isolation, scheduler sync & revocation cache guards', () => {
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_result_approval_and_explanations.sql'), 'utf8');
+
+  // 1-2. exam_history RLS blocks candidates from reading unreleased scheduled rows
+  assert.match(sql, /create policy "Exam history select scoped"/);
+  assert.match(sql, /results_released = true/);
+
+  // 3. submit_candidate_attempt never writes unreleased scores into candidates.exam_result
+  assert.match(sql, /'totalScore', case when v_released then v_computed_score else null end/);
+  assert.match(sql, /'correctCount', case when v_released then v_correct_count else null end/);
+
+  // 4. Dedicated get_scheduled_exam_review RPC enforces auth.uid(), candidate ownership, scheduled check, results_released = true
+  assert.match(sql, /create or replace function public\.get_scheduled_exam_review\(/);
+  assert.match(sql, /coalesce\(v_eh\.results_released, false\) <> true/);
+  assert.match(sql, /revoke all on function public\.get_scheduled_exam_review\(text\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.get_scheduled_exam_review\(text\) to authenticated;/);
+
+  // 5. release_exam_results rejects 0 updated rows, syncs scheduled_exams.submissions & withholds scores on p_release=false
+  assert.match(sql, /if v_updated_count = 0 then/);
+  assert.match(sql, /update public\.scheduled_exams\s+set submissions = v_synced_submissions/);
+  assert.match(sql, /'totalScore', case when v_release then eh\.score else null end/);
+  assert.match(sql, /scheduled_exam_results_withheld/);
+
+  // 6. Frontend integration & revocation cache guards
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  assert.match(svcJs, /export const fetchScheduledExamReviewViaRpc = async/);
+
+  const reviewModal = fs.readFileSync(path.join(rootDir, 'src/components/StudentResultReviewModal.jsx'), 'utf8');
+  assert.match(reviewModal, /fetchScheduledExamReviewViaRpc/);
+  assert.match(reviewModal, /Result Withheld/);
+
+  const resJsx = fs.readFileSync(path.join(rootDir, 'src/components/ResultAnalytics.jsx'), 'utf8');
+  assert.match(resJsx, /fetchScheduledExamReviewViaRpc/);
+
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  assert.match(dashJsx, /liveStudent\.examResult\.resultsReleased === false/);
+});
+
+test('27. SQL migration integrity: symmetric SELECT policy, immutable questionSnapshots, attemptId-guarded candidate sync & ordered rollback', () => {
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_result_approval_and_explanations.sql'), 'utf8');
+  assert.doesNotMatch(sql, /for pol in[\s\S]*from pg_policies/);
+  assert.match(sql, /exam_config \? 'resultsReleased'/);
+  assert.match(sql, /\(exam_config->>'resultsReleased'\)::boolean = false/);
+  assert.match(sql, /'questionSnapshots', case when v_is_scheduled then coalesce\(v_question_snapshots, '\{\}'::jsonb\) else 'null'::jsonb end/);
+  assert.match(sql, /if pg_catalog\.jsonb_typeof\(v_eh\.exam_config->'questionSnapshots'\) = 'object' then/);
+  assert.match(sql, /c\.exam_result->>'attemptId' = eh\.id/);
+  assert.match(sql, /drop policy if exists "Exam history select scoped" on public\.exam_history;/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
