@@ -322,6 +322,20 @@ export const signInCandidateWithIdentifier = async ({ identifier, password }) =>
   }
 };
 
+const extractEdgeFunctionError = async (data, error, fallback) => {
+  if (data?.error) return data.error;
+  if (error?.context && typeof error.context.json === 'function') {
+    try {
+      const parsed = await error.context.json();
+      if (parsed?.error) return parsed.error;
+      if (parsed?.message) return parsed.message;
+    } catch {
+      // Ignore JSON parse errors
+    }
+  }
+  return error?.message || fallback;
+};
+
 export const signInSchoolStudentWithCredentials = async ({ username, password }) => {
   if (!supabase) {
     return { success: false, error: 'Supabase authentication is not configured.' };
@@ -340,7 +354,7 @@ export const signInSchoolStudentWithCredentials = async ({ username, password })
     if (error || !data?.session?.access_token || !data?.session?.refresh_token) {
       return {
         success: false,
-        error: data?.error || 'Invalid school username or passcode.',
+        error: await extractEdgeFunctionError(data, error, 'Invalid school username or password.'),
       };
     }
 
@@ -364,20 +378,6 @@ export const signInSchoolStudentWithCredentials = async ({ username, password })
   } catch {
     return { success: false, error: 'Invalid school username or password.' };
   }
-};
-
-const extractEdgeFunctionError = async (data, error, fallback) => {
-  if (data?.error) return data.error;
-  if (error?.context && typeof error.context.json === 'function') {
-    try {
-      const parsed = await error.context.json();
-      if (parsed?.error) return parsed.error;
-      if (parsed?.message) return parsed.message;
-    } catch {
-      // Ignore JSON parse errors
-    }
-  }
-  return error?.message || fallback;
 };
 
 export const provisionSchoolCandidatesViaEdge = async ({ institutionId, candidates }) => {
