@@ -360,6 +360,35 @@ test('18. Phase 2 session isolation, Google provider/type guard, callback exchan
   assert.match(schoolEdge, /resolve_school_candidate_for_login/);
 });
 
+test('19. independent-username-register: PostgREST upsert error handling, top-level 500 CORS catch, partial registration recovery & no duplicate Auth users', () => {
+  const edgeSrc = fs.readFileSync(
+    path.join(rootDir, 'supabase/functions/independent-username-register/index.ts'),
+    'utf8'
+  );
+
+  // 1 & 2. Proper awaited PostgREST profile upsert with explicit error check (never .catch() on PostgREST builder)
+  assert.doesNotMatch(edgeSrc, /\.from\([^)]*\)\s*\.upsert\([\s\S]*?\)\s*\.catch\(/);
+  assert.match(edgeSrc, /const\s*\{\s*error:\s*profileError\s*\}\s*=\s*await\s+adminClient\s*\.from\('candidate_independent_profiles'\)\s*\.upsert\(/);
+  assert.match(edgeSrc, /if\s*\(\s*profileError\s*\)/);
+
+  // 3 & 4. Top-level try/catch in Deno.serve returning HTTP 500 JSON with CORS headers, and OPTIONS support
+  assert.match(edgeSrc, /if\s*\(\s*req\.method\s*===\s*'OPTIONS'\s*\)\s*\{\s*return\s+new\s+Response\('ok',\s*\{\s*headers:\s*corsHeaders\s*\}\)/);
+  assert.match(edgeSrc, /Deno\.serve\(async\s*\(req:\s*Request\)\s*=>\s*\{[\s\S]*?try\s*\{[\s\S]*?\}\s*catch\s*\(err\)\s*\{[\s\S]*?return\s+jsonResponse\(500,/);
+  assert.match(edgeSrc, /headers:\s*\{\s*\.\.\.corsHeaders,\s*'Content-Type':\s*'application\/json'\s*\}/);
+
+  // 5. Duplicate username returns HTTP 409
+  assert.match(edgeSrc, /return\s+jsonResponse\(409,\s*\{\s*error:\s*'This username is already taken\. Please choose another username\.'\s*\}\)/);
+
+  // 6. Partial registration recovery: no auto-deleteUser, reuses existing candidate & user_id after password proof
+  assert.doesNotMatch(edgeSrc, /deleteUser/);
+  assert.match(edgeSrc, /existingCand\.candidate_type\s*===\s*'independent'\s*&&\s*existingCand\.user_id/);
+  assert.match(edgeSrc, /if\s*\(\s*!existingProfile\?\.candidate_id\s*\)/);
+  assert.match(edgeSrc, /authClient\.auth\.signInWithPassword\(\{\s*email:\s*existingEmail,\s*password\s*\}\)/);
+
+  // 7. Successful registration returns expected session response
+  assert.match(edgeSrc, /return\s+jsonResponse\(200,\s*\{\s*success:\s*true,\s*candidateId,\s*session:/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
