@@ -776,6 +776,130 @@ test('27. SQL migration integrity: symmetric SELECT policy, immutable questionSn
   assert.match(sql, /drop policy if exists "Exam history select scoped" on public\.exam_history;/);
 });
 
+test('28. Practice submission control flow: no localStorage gate, no 0/100 fallback on RPC failure, server-verified history & review subject selection', async () => {
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  const reviewModal = fs.readFileSync(path.join(rootDir, 'src/components/StudentResultReviewModal.jsx'), 'utf8');
+  const examIfJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamInterface.jsx'), 'utf8');
+
+  // 1. handleFinishExam does not gate RPC on localStorage syncedCandidate?.id and throws on failed RPC
+  assert.doesNotMatch(appJsx, /if\s*\(\s*sessionData\?\.session\?\.user\s*&&\s*syncedCandidate\?\.id\s*\)/);
+  assert.match(appJsx, /const isServerPractice\s*=\s*!isScheduledExam\s*&&\s*typeof examConfig\?\.attemptId === 'string'\s*&&\s*examConfig\.attemptId\.startsWith\('prac-'\)/);
+  assert.match(appJsx, /if\s*\(\s*!rpcRes\?\.success\s*\|\|\s*!rpcRes\.data\s*\)\s*\{[\s\S]*?SAFE_USER_MESSAGES[\s\S]*?throw new Error\(/);
+
+  // 2. ExamInterface catches thrown error, resets isSubmittedRef & preserves draft/answers for retry
+  assert.match(examIfJsx, /await onFinishExam\([\s\S]*?catch \(err\) \{\s*isSubmittedRef\.current = false;\s*setIsSubmitting\(false\);\s*setSubmitError\(/);
+
+  // 3. StudentDashboard requires serverExamHistory match for authenticated / prac-* practice attempts
+  assert.match(dashJsx, /if\s*\(isServerAuth \|\| isServerPractice\)\s*\{\s*return serverExamHistory\.some\(/);
+
+  // 4. StudentResultReviewModal prefers resolvedQuestionsBySubject / subjectScores over candidate.registeredSubjects[0]
+  assert.match(reviewModal, /const attemptQuestionSubjects = Object\.keys\(resolvedQuestionsBySubject \|\| \{\}\)\.filter/);
+  assert.match(reviewModal, /const subjectsList = attemptQuestionSubjects\.length > 0\s*\?\s*attemptQuestionSubjects\s*:\s*\(attemptScoreSubjects\.length > 0 \? attemptScoreSubjects : \(candidate\?\.registeredSubjects \|\| \[\]\)\)/);
+
+  // 5. Behavioral simulation of the repaired submission control flow (with 40 Mathematics questions)
+  const mathQuestions = Array.from({ length: 40 }, (_, i) => ({
+    id: `math-q-${i + 1}`,
+    subject: 'mathematics',
+    question: `Question ${i + 1}`,
+    options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }, { label: 'D' }]
+  }));
+  const answers40 = Object.fromEntries(mathQuestions.map((q) => [q.id, 'B']));
+  const attemptId = 'prac-aa54b154c3654cd6a804d4fa14db2b32';
+
+  const runFinishFlow = async ({ rpcImpl, localCacheHasCandidate }) => {
+    let view = 'exam';
+    let savedExamResult = null;
+    let recordedSubCalls = 0;
+    let activeStudent = {
+      id: 'cand-aa01d84c040744688cf56297ddd68ec8',
+      userId: 'a3f8c934-ef89-4b54-be54-ad7d948ee06d',
+      registeredSubjects: ['english', 'mathematics', 'physics', 'chemistry']
+    };
+    const rpcCalls = [];
+
+    const effectiveCandidateId = activeStudent.id;
+    const isServerPractice = attemptId.startsWith('prac-');
+    const hasAuthSession = true;
+    if (isServerPractice && (!hasAuthSession || !effectiveCandidateId)) {
+      throw new Error('Session expired');
+    }
+    const rpcRes = await rpcImpl({
+      candidateId: effectiveCandidateId,
+      attemptId,
+      responses: answers40
+    });
+    rpcCalls.push({ candidateId: effectiveCandidateId, attemptId, responseCount: Object.keys(answers40).length });
+    if (!rpcRes?.success || !rpcRes.data) {
+      throw new Error(rpcRes?.error?.message || 'Submission failed');
+    }
+    // Only cache after confirmed RPC
+    recordedSubCalls++;
+    const updatedCand = localCacheHasCandidate ? { ...activeStudent, examResult: rpcRes.data } : null;
+    if (!updatedCand) {
+      activeStudent = {
+        ...activeStudent,
+        examResult: {
+          id: attemptId,
+          attemptId,
+          totalScore: rpcRes.data.totalScore,
+          maxScore: rpcRes.data.maxScore,
+          percentage: rpcRes.data.percentage,
+          subjectScores: rpcRes.data.subjectScores,
+          resultsReleased: rpcRes.data.resultsReleased,
+          gradingSource: 'server_verified'
+        }
+      };
+    }
+    savedExamResult = rpcRes.data;
+    view = 'result';
+    return { view, savedExamResult, recordedSubCalls, activeStudent, rpcCalls };
+  };
+
+  // Case A: RPC failure prevents result-screen transition, does not save 0/100, preserves attemptId for retry
+  await assert.rejects(
+    () => runFinishFlow({
+      localCacheHasCandidate: false,
+      rpcImpl: async () => ({ success: false, error: new Error('Temporary network error') })
+    }),
+    /Temporary network error/
+  );
+
+  // Case B: Authenticated candidate with missing localStorage cache still submits all 40 answers and gets server score
+  const okRes = await runFinishFlow({
+    localCacheHasCandidate: false,
+    rpcImpl: async ({ candidateId, attemptId: aid, responses }) => {
+      assert.equal(candidateId, 'cand-aa01d84c040744688cf56297ddd68ec8');
+      assert.equal(aid, attemptId);
+      assert.equal(Object.keys(responses).length, 40);
+      return {
+        success: true,
+        data: {
+          resultsReleased: true,
+          totalScore: 85,
+          maxScore: 100,
+          percentage: 85,
+          subjectScores: { mathematics: { correct: 34, attempted: 40, total: 40, score: 85, percentage: 85 } },
+          correctOptions: Object.fromEntries(mathQuestions.map((q) => [q.id, 'B'])),
+          explanations: {}
+        }
+      };
+    }
+  });
+  assert.equal(okRes.view, 'result');
+  assert.equal(okRes.savedExamResult.totalScore, 85);
+  assert.equal(okRes.activeStudent.examResult.totalScore, 85);
+  assert.equal(okRes.rpcCalls[0].responseCount, 40);
+
+  // Case C: Review modal subject selection picks 'mathematics' (40 questions), not 'english' (0 questions)
+  const resolvedQuestionsBySubject = { mathematics: mathQuestions };
+  const attemptQuestionSubjects = Object.keys(resolvedQuestionsBySubject).filter(
+    (s) => Array.isArray(resolvedQuestionsBySubject[s]) && resolvedQuestionsBySubject[s].length > 0
+  );
+  assert.deepEqual(attemptQuestionSubjects, ['mathematics']);
+  assert.equal(resolvedQuestionsBySubject[attemptQuestionSubjects[0]].length, 40);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

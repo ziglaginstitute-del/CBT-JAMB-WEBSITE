@@ -182,10 +182,22 @@ export default function StudentDashboard({
     });
   }, [serverExamHistory, localExamHistory]);
 
-  // Check whether a given attempt's result is released (scheduled mocks require admin approval)
+  // Check whether a given attempt's result is released (scheduled mocks require admin approval;
+  // authenticated/server-backed practice requires a matching persisted server exam_history record)
   const isAttemptReleased = (att) => {
     if (!att) return false;
-    if (!att.isScheduled && !att.scheduledExamId) return true;
+    const attKey = String(att.attemptId || att.id || '');
+    const isServerAuth = Boolean(liveStudent?.userId);
+    const isServerPractice = attKey.startsWith('prac-');
+
+    if (!att.isScheduled && !att.scheduledExamId) {
+      if (isServerAuth || isServerPractice) {
+        return serverExamHistory.some(
+          (sh) => sh.resultsReleased !== false && String(sh.attemptId || sh.id || '') === attKey
+        );
+      }
+      return true;
+    }
     // If liveStudent.examResult explicitly marks this scheduled exam as withheld/revoked, respect it over stale cache
     if (
       liveStudent?.examResult &&
@@ -195,10 +207,9 @@ export default function StudentDashboard({
       return false;
     }
     // If serverExamHistory was loaded from Supabase (where RLS hides results_released = false), require presence there
-    const attKey = String(att.attemptId || att.id || '');
-    if (serverExamHistory.length > 0 || liveStudent?.userId) {
+    if (serverExamHistory.length > 0 || isServerAuth) {
       return serverExamHistory.some(
-        (sh) => sh.resultsReleased && String(sh.id || '') === attKey
+        (sh) => sh.resultsReleased && String(sh.attemptId || sh.id || '') === attKey
       );
     }
     if (att.resultsReleased) return true;

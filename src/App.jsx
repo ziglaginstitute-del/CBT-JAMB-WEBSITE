@@ -259,7 +259,272 @@ export default function App() {
   const handleFinishExam = async (completedData) => {
     const { examConfig, answers, examQuestionsBySubject, timeSpentSeconds } = completedData;
 
-    // Also record LIE focused practice metadata without bypassing authoritative server submission
+    const isScheduledExam = Boolean(examConfig?.isScheduled || examConfig?.scheduledExamId);
+    const isServerPractice = !isScheduledExam && typeof examConfig?.attemptId === 'string' && examConfig.attemptId.startsWith('prac-');
+    const isSelfReg = !isScheduledExam && (
+      examConfig?.isSelfRegistered || 
+      examConfig?.showImmediateResult || 
+      examConfig?.category === 'Online Self-Service' ||
+      examConfig?.category === 'Targeted Topic Practice'
+    );
+
+    let effectiveCandidateId = examConfig.candidateId || activeStudent?.id || null;
+    let effectivePasscode = examConfig.candidatePasscode || null;
+    const expectedMaxScore = isScheduledExam
+      ? Number(examConfig?.markingConfig?.totalMarks || examConfig?.markingConfig?.maxScore || 400)
+      : (Math.max(1, (examConfig?.subjects || []).length) * 100);
+
+    const { data: sessionData } = await supabase.auth.getSession();
+    const hasAuthSession = Boolean(sessionData?.session?.user);
+
+    if (isServerPractice && (!hasAuthSession || !effectiveCandidateId)) {
+      throw new Error('Your session has expired. Please sign in again and retry submission.');
+    }
+
+    // Authoritative server-backed submission path (practice manifests + authenticated scheduled exams)
+    if (hasAuthSession && (isServerPractice || effectiveCandidateId)) {
+      const questionIdsBySubject = {};
+      Object.entries(examQuestionsBySubject || {}).forEach(([subId, qList]) => {
+        if (Array.isArray(qList) && qList.length > 0) {
+          questionIdsBySubject[subId] = qList.map((q) => q?.id).filter(Boolean);
+        }
+      });
+
+      const attemptId = examConfig.attemptId || `attempt-${Date.now()}`;
+      const rpcRes = await submitCandidateAttemptViaRpc({
+        candidateId: effectiveCandidateId,
+        attemptId,
+        scheduledExamId: examConfig.scheduledExamId || null,
+        examType: examConfig.examType || 'JAMB UTME',
+        maxScore: expectedMaxScore,
+        timeSpentSeconds,
+        responses: answers || {},
+        questionIdsBySubject,
+        metadata: examConfig?.isLiePractice
+          ? { isLiePractice: true, lieTopic: examConfig.lieTopic || 'General' }
+          : {}
+      });
+
+      if (!rpcRes?.success || !rpcRes.data) {
+        const rawErrMsg = String(rpcRes?.error?.message || '');
+        const errCode = rpcRes?.error?.code ? String(rpcRes.error.code) : null;
+        console.warn('Server submission RPC failed:', {
+          code: errCode,
+          attemptId,
+          isScheduledExam
+        });
+        const SAFE_USER_MESSAGES = [
+          'Authentication required to submit an examination attempt.',
+          'Scheduled examination not found or inactive.',
+          'Examination submission window has closed.',
+          'A submission already exists for this scheduled examination.',
+          'This practice attempt has already been submitted.',
+          'Practice attempt manifest has expired. Please start a new practice session.',
+          'Practice attempt manifest not found. Please start a new practice session.'
+        ];
+        const safeMessage = SAFE_USER_MESSAGES.find((msg) => rawErrMsg.includes(msg));
+        throw new Error(
+          safeMessage ||
+          'Submission could not be completed on the server. Your answers are safely saved—please click Submit again.'
+        );
+      }
+
+      const authoritativeServerResult = rpcRes.data;
+      const resultsReleased = Boolean(authoritativeServerResult.resultsReleased);
+      const serverTotalScore = resultsReleased && authoritativeServerResult.totalScore !== null && authoritativeServerResult.totalScore !== undefined
+        ? Number(authoritativeServerResult.totalScore)
+        : null;
+      const serverMaxScore = resultsReleased && authoritativeServerResult.maxScore
+        ? Number(authoritativeServerResult.maxScore)
+        : expectedMaxScore;
+      const serverPercentage = resultsReleased && authoritativeServerResult.percentage !== null && authoritativeServerResult.percentage !== undefined
+        ? Number(authoritativeServerResult.percentage)
+        : null;
+      const serverSubjectScores = resultsReleased && authoritativeServerResult.subjectScores
+        ? authoritativeServerResult.subjectScores
+        : {};
+
+      let hydratedQuestionsBySubject = examQuestionsBySubject;
+      if (resultsReleased) {
+        const correctMap = rpcRes.data.correctOptions && typeof rpcRes.data.correctOptions === 'object'
+          ? rpcRes.data.correctOptions
+          : {};
+        const explanationMap = rpcRes.data.explanations && typeof rpcRes.data.explanations === 'object'
+          ? rpcRes.data.explanations
+          : {};
+        hydratedQuestionsBySubject = Object.fromEntries(
+          Object.entries(examQuestionsBySubject || {}).map(([subId, qList]) => [
+            subId,
+            Array.isArray(qList)
+              ? qList.map((q) => {
+                  if (!q) return q;
+                  const nextCorrect = correctMap[q.id] ?? q.correctOption;
+                  const nextExpl = explanationMap[q.id] ?? q.explanation;
+                  return {
+                    ...q,
+                    ...(nextCorrect !== undefined ? { correctOption: nextCorrect } : {}),
+                    ...(nextExpl !== undefined ? { explanation: nextExpl } : {})
+                  };
+                })
+              : qList
+          ])
+        );
+      }
+
+      // Record LIE focused practice metadata using server-hydrated answers
+      if (examConfig?.isLiePractice) {
+        const subjectId = examConfig.subjects?.[0];
+        const qList = subjectId ? (hydratedQuestionsBySubject?.[subjectId] || []) : [];
+        if (effectiveCandidateId && subjectId) {
+          savePracticeSessionResult({
+            studentId: effectiveCandidateId,
+            subjectId,
+            topic: examConfig.lieTopic || 'General',
+            answers,
+            questions: qList,
+            timeSpentSeconds
+          });
+        }
+      }
+
+      const submittedAt = new Date().toISOString();
+      const updatedCand = recordCandidateSubmission(effectiveCandidateId, {
+        attemptId,
+        totalScore: serverTotalScore,
+        maxScore: serverMaxScore,
+        percentage: serverPercentage,
+        timeSpentSeconds,
+        submittedAt,
+        submissionType: completedData.submissionType || 'manual',
+        auditSummary: completedData.auditSummary || null,
+        subjectScores: serverSubjectScores,
+        answers,
+        examQuestionsBySubject: hydratedQuestionsBySubject,
+        examConfig,
+        gradingSource: 'server_verified',
+        resultsReleased,
+        isSelfRegistered: isSelfReg,
+        isScheduled: isScheduledExam,
+        scheduledExamId: examConfig.scheduledExamId || null,
+        scheduledExamTitle: examConfig.scheduledExamTitle || null
+      });
+
+      if (updatedCand) {
+        const patchedResult = updatedCand.examResult
+          ? {
+              ...updatedCand.examResult,
+              resultsReleased,
+              gradingSource: 'server_verified',
+              ...(resultsReleased && serverTotalScore !== null
+                ? {
+                    totalScore: serverTotalScore,
+                    maxScore: serverMaxScore,
+                    percentage: serverPercentage,
+                    subjectScores: serverSubjectScores
+                  }
+                : {})
+            }
+          : null;
+        const patchedHistory = Array.isArray(updatedCand.examHistory)
+          ? updatedCand.examHistory.map((att) =>
+              att && att.id === attemptId && patchedResult ? { ...att, ...patchedResult } : att
+            )
+          : (patchedResult ? [patchedResult] : []);
+        const updatedLocal = {
+          ...updatedCand,
+          resultsReleased,
+          ...(patchedResult ? { examResult: patchedResult } : {}),
+          examHistory: patchedHistory
+        };
+        effectivePasscode = effectivePasscode || updatedLocal.password;
+        setActiveStudent(updatedLocal);
+        setActiveStudentSession(updatedLocal);
+      } else if (activeStudent && activeStudent.id === effectiveCandidateId) {
+        const cachedAttempt = {
+          id: attemptId,
+          attemptId,
+          examType: examConfig.examType || 'JAMB UTME',
+          totalScore: serverTotalScore,
+          maxScore: serverMaxScore,
+          percentage: serverPercentage,
+          timeSpentSeconds,
+          submittedAt,
+          submissionType: completedData.submissionType || 'manual',
+          subjectScores: serverSubjectScores,
+          answers,
+          examQuestionsBySubject: hydratedQuestionsBySubject,
+          examConfig,
+          gradingSource: 'server_verified',
+          resultsReleased,
+          isScheduled: isScheduledExam,
+          scheduledExamId: examConfig.scheduledExamId || null,
+          scheduledExamTitle: examConfig.scheduledExamTitle || null
+        };
+        const prevHist = Array.isArray(activeStudent.examHistory) ? activeStudent.examHistory : [];
+        const nextStudent = {
+          ...activeStudent,
+          status: 'Completed',
+          resultsReleased,
+          examResult: cachedAttempt,
+          examHistory: [cachedAttempt, ...prevHist.filter((h) => h && h.id !== attemptId)]
+        };
+        setActiveStudent(nextStudent);
+        setActiveStudentSession(nextStudent);
+      }
+
+      if (isScheduledExam && examConfig.scheduledExamId) {
+        recordExamSubmission(examConfig.scheduledExamId, {
+          candidateName: examConfig.candidateName,
+          candidateId: examConfig.candidateReg,
+          candidateRecordId: effectiveCandidateId,
+          subjects: examConfig.subjects || [],
+          submittedAt,
+          totalScore: serverTotalScore,
+          maxScore: serverMaxScore,
+          percentage: serverPercentage,
+          timeSpentSeconds,
+          subjectScores: serverSubjectScores
+        });
+      }
+
+      saveToHistory({
+        id: attemptId,
+        timestamp: submittedAt,
+        examConfig,
+        score: serverTotalScore ?? 0,
+        maxScore: serverMaxScore,
+        percentage: serverPercentage ?? 0,
+        timeSpentSeconds,
+        submissionType: completedData.submissionType || 'manual'
+      });
+
+      // Refresh authoritative exam_history in background
+      fetchExamHistory(effectiveCandidateId).catch(() => null);
+
+      setExamResult({
+        ...completedData,
+        serverResult: authoritativeServerResult,
+        examQuestionsBySubject: hydratedQuestionsBySubject,
+        examConfig: {
+          ...examConfig,
+          candidateId: effectiveCandidateId,
+          candidatePasscode: effectivePasscode
+        }
+      });
+
+      try {
+        sessionStorage.removeItem('prepcbt_active_exam_config');
+      } catch {}
+
+      if (isSelfReg && resultsReleased) {
+        setCurrentView('result');
+      } else {
+        setCurrentView('submission-confirmed');
+      }
+      return;
+    }
+
+    // Legacy / walk-in PIN scheduled mock path (no Supabase Auth session)
     if (examConfig?.isLiePractice) {
       const subjectId = examConfig.subjects?.[0];
       const qList = subjectId ? (examQuestionsBySubject?.[subjectId] || []) : [];
@@ -300,18 +565,6 @@ export default function App() {
       submissionType: completedData.submissionType || 'manual'
     };
 
-    const isScheduledExam = Boolean(examConfig?.isScheduled || examConfig?.scheduledExamId);
-    const isSelfReg = !isScheduledExam && (
-      examConfig?.isSelfRegistered || 
-      examConfig?.showImmediateResult || 
-      examConfig?.category === 'Online Self-Service' ||
-      examConfig?.category === 'Targeted Topic Practice'
-    );
-
-    let effectiveCandidateId = examConfig.candidateId || null;
-    let effectivePasscode = examConfig.candidatePasscode || null;
-
-    // Ensure walk-in PIN scheduled mock takers also get/use a candidate record so they can check results later with username & password
     if (isScheduledExam && !effectiveCandidateId) {
       const generatedPass = generateCandidatePasscode();
       const createdWalkIn = addCandidate({
@@ -379,113 +632,25 @@ export default function App() {
 
     saveToHistory(historyRecord);
 
-    // Strip heavy question objects before writing to Supabase exam_history
     const { questionsBySubject: _cfgQbs, ...compactConfig } = examConfig || {};
     const compactHistoryRecord = { ...historyRecord, examConfig: compactConfig };
 
-    let hydratedQuestionsBySubject = examQuestionsBySubject;
-    let authoritativeServerResult = null;
-    // Await authoritative RPC submission when Supabase Auth session is active; fallback to legacy sync otherwise
     try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (sessionData?.session?.user && syncedCandidate?.id) {
-        const questionIdsBySubject = {};
-        Object.entries(examQuestionsBySubject || {}).forEach(([subId, qList]) => {
-          if (Array.isArray(qList) && qList.length > 0) {
-            questionIdsBySubject[subId] = qList.map((q) => q?.id).filter(Boolean);
-          }
-        });
-        const rpcRes = await submitCandidateAttemptViaRpc({
-          candidateId: syncedCandidate.id,
-          attemptId: examConfig.attemptId || historyRecord.id,
-          scheduledExamId: examConfig.scheduledExamId || null,
-          examType: examConfig.examType || 'JAMB UTME',
-          maxScore,
-          timeSpentSeconds,
-          responses: answers,
-          questionIdsBySubject,
-          metadata: examConfig?.isLiePractice
-            ? { isLiePractice: true, lieTopic: examConfig.lieTopic || 'General' }
-            : {}
-        });
-        if (rpcRes?.success && rpcRes.data) {
-          authoritativeServerResult = rpcRes.data;
-          if (rpcRes.data.resultsReleased) {
-            const correctMap = rpcRes.data.correctOptions && typeof rpcRes.data.correctOptions === 'object'
-              ? rpcRes.data.correctOptions
-              : {};
-            const explanationMap = rpcRes.data.explanations && typeof rpcRes.data.explanations === 'object'
-              ? rpcRes.data.explanations
-              : {};
-            hydratedQuestionsBySubject = Object.fromEntries(
-              Object.entries(examQuestionsBySubject || {}).map(([subId, qList]) => [
-                subId,
-                Array.isArray(qList)
-                  ? qList.map((q) => {
-                      if (!q) return q;
-                      const nextCorrect = correctMap[q.id] ?? q.correctOption;
-                      const nextExpl = explanationMap[q.id] ?? q.explanation;
-                      return {
-                        ...q,
-                        ...(nextCorrect !== undefined ? { correctOption: nextCorrect } : {}),
-                        ...(nextExpl !== undefined ? { explanation: nextExpl } : {})
-                      };
-                    })
-                  : qList
-              ])
-            );
-          }
-        }
-        if (rpcRes?.success && rpcRes.data && syncedCandidate.examResult) {
-          const serverData = rpcRes.data;
-          const mergedResult = {
-            ...syncedCandidate.examResult,
-            resultsReleased: Boolean(serverData.resultsReleased),
-            ...(serverData.resultsReleased && serverData.totalScore !== null && serverData.totalScore !== undefined
-              ? {
-                  totalScore: serverData.totalScore,
-                  maxScore: serverData.maxScore || maxScore,
-                  percentage: serverData.percentage ?? percentage,
-                  subjectScores: serverData.subjectScores || subjectScores
-                }
-              : {})
-          };
-          const updatedHistory = Array.isArray(syncedCandidate.examHistory)
-            ? syncedCandidate.examHistory.map(att =>
-                att && att.id === mergedResult.id ? { ...att, ...mergedResult } : att
-              )
-            : [mergedResult];
-          const updatedLocal = {
-            ...syncedCandidate,
-            resultsReleased: Boolean(serverData.resultsReleased),
-            examResult: mergedResult,
-            examHistory: updatedHistory
-          };
-          setActiveStudent(updatedLocal);
-          setActiveStudentSession(updatedLocal);
-        } else if (!isScheduledExam) {
-          // Practice drill fallback (e.g., local SEED_QUESTIONS not in remote questions table)
-          await Promise.allSettled([
-            syncCandidateToCloud(syncedCandidate),
-            createExamHistoryRecord(compactHistoryRecord)
-          ]);
-        }
-      } else {
-        await Promise.race([
-          Promise.allSettled([
-            syncedCandidate ? syncCandidateToCloud(syncedCandidate) : Promise.resolve(true),
-            createExamHistoryRecord(compactHistoryRecord)
-          ]),
-          new Promise(resolve => setTimeout(resolve, 10000))
-        ]);
-      }
+      await Promise.race([
+        Promise.allSettled([
+          syncedCandidate ? syncCandidateToCloud(syncedCandidate) : Promise.resolve(true),
+          createExamHistoryRecord(compactHistoryRecord)
+        ]),
+        new Promise(resolve => setTimeout(resolve, 10000))
+      ]);
     } catch (e) {
       console.warn('Cloud submission sync notice:', e);
     }
+
     setExamResult({
       ...completedData,
-      serverResult: authoritativeServerResult,
-      examQuestionsBySubject: hydratedQuestionsBySubject,
+      serverResult: null,
+      examQuestionsBySubject,
       examConfig: {
         ...examConfig,
         candidateId: effectiveCandidateId,
@@ -497,7 +662,6 @@ export default function App() {
       sessionStorage.removeItem('prepcbt_active_exam_config');
     } catch {}
 
-    // Scheduled mock results are NEVER released automatically — they require admin approval.
     if (isSelfReg) {
       setCurrentView('result');
     } else {

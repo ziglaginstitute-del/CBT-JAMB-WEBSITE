@@ -51,11 +51,24 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
     ? questionsBySubject
     : examQuestionsBySubject;
 
+  const normLabel = (v) => String(v || '').trim().toUpperCase();
   const allSubjectsList = getAllSubjects();
-  const subjectsList = candidate?.registeredSubjects || Object.keys(subjectScores);
+  const attemptQuestionSubjects = Object.keys(resolvedQuestionsBySubject || {}).filter(
+    (s) => Array.isArray(resolvedQuestionsBySubject[s]) && resolvedQuestionsBySubject[s].length > 0
+  );
+  const attemptScoreSubjects = Object.keys(subjectScores || {});
+  const subjectsList = attemptQuestionSubjects.length > 0
+    ? attemptQuestionSubjects
+    : (attemptScoreSubjects.length > 0 ? attemptScoreSubjects : (candidate?.registeredSubjects || []));
   const [selectedSubject, setSelectedSubject] = useState(subjectsList[0] || 'all');
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'missed' | 'correct'
   const [copiedSuccess, setCopiedSuccess] = useState(false);
+
+  useEffect(() => {
+    if (subjectsList.length > 0 && selectedSubject !== 'all' && !subjectsList.includes(selectedSubject)) {
+      setSelectedSubject(subjectsList[0]);
+    }
+  }, [subjectsList.join('|')]);
 
   const minutesSpent = Math.round(timeSpentSeconds / 60);
   const studentRank = scheduledExamId
@@ -102,25 +115,32 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
     }
 
     if (filterMode === 'missed') {
-      return list.filter(q => answers[q.id] !== q.correctOption);
+      return list.filter(q => !q.correctOption || normLabel(answers[q.id]) !== normLabel(q.correctOption));
     }
     if (filterMode === 'correct') {
-      return list.filter(q => answers[q.id] === q.correctOption);
+      return list.filter(q => Boolean(q.correctOption) && normLabel(answers[q.id]) === normLabel(q.correctOption));
     }
     return list;
   })();
 
   const totalMissed = Object.values(resolvedQuestionsBySubject)
     .flat()
-    .filter(q => answers[q.id] !== q.correctOption).length;
+    .filter(q => !q.correctOption || normLabel(answers[q.id]) !== normLabel(q.correctOption)).length;
 
-  if (revokedNotice) {
+  const isUnverifiedPractice = !scheduledExamId && (
+    result?.resultsReleased === false ||
+    (String(attemptId || '').startsWith('prac-') && result?.resultsReleased !== true && result?.gradingSource !== 'server_verified' && !serverReview)
+  );
+
+  if (revokedNotice || isUnverifiedPractice) {
     return (
       <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
         <div className="bg-slate-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 text-center space-y-4">
           <AlertCircle size={32} className="text-amber-400 mx-auto" />
           <h3 className="text-lg font-bold text-white">Result Withheld</h3>
-          <p className="text-xs text-slate-300">{revokedNotice}</p>
+          <p className="text-xs text-slate-300">
+            {revokedNotice || 'This practice submission has not been confirmed by the server and cannot be displayed as an official result.'}
+          </p>
           <button
             type="button"
             onClick={onClose}
@@ -395,7 +415,7 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
               <div className="space-y-4">
                 {activeQuestions.map((q, idx) => {
                   const studentAnswer = answers[q.id];
-                  const isCorrect = studentAnswer === q.correctOption;
+                  const isCorrect = Boolean(q.correctOption) && normLabel(studentAnswer) === normLabel(q.correctOption);
                   const isUnanswered = !studentAnswer;
 
                   return (
