@@ -13,7 +13,7 @@ import {
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
-import { fetchQuestions, releaseExamResultsViaRpc } from '../services/supabaseService';
+import { fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc } from '../services/supabaseService';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
 
@@ -45,6 +45,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [pickerTopicFilter, setPickerTopicFilter] = useState('all');
   const [pickerVisibilityFilter, setPickerVisibilityFilter] = useState('all'); // 'all' | 'mockOnly' | 'general'
   const [autoReleaseQuestionsAfterEnd, setAutoReleaseQuestionsAfterEnd] = useState(false);
+  const [markingMode, setMarkingMode] = useState('per_question'); // 'per_question' | 'scaled_100'
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -53,14 +54,66 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setAllSubjects(getAllSubjects());
   }, []);
 
+  const mergeExamHistorySubmissions = (examList, historyList) => {
+    const byExamId = new Map();
+    (Array.isArray(historyList) ? historyList : []).forEach((h) => {
+      if (!h?.scheduledExamId) return;
+      if (!byExamId.has(h.scheduledExamId)) byExamId.set(h.scheduledExamId, []);
+      byExamId.get(h.scheduledExamId).push({
+        id: h.id,
+        attemptId: h.id,
+        candidateRecordId: h.candidateId,
+        candidateId: h.candidateId,
+        fullName: h.candidateName || h.candidateId,
+        username: h.candidateId,
+        totalScore: Number(h.totalScore ?? h.score ?? 0),
+        maxScore: Number(h.maxScore ?? 100),
+        percentage: Number(h.percentage ?? 0),
+        subjectScores: h.subjectScores || {},
+        timeSpentSeconds: Number(h.timeSpentSeconds ?? 0),
+        submittedAt: h.submittedAt || h.timestamp,
+        resultsReleased: Boolean(h.resultsReleased)
+      });
+    });
+
+    return (Array.isArray(examList) ? examList : []).map((exam) => {
+      const rpcSubs = byExamId.get(exam.id) || [];
+      const legacySubs = Array.isArray(exam.submissions) ? exam.submissions : [];
+      if (rpcSubs.length === 0) return exam;
+
+      const mergedByCand = new Map();
+      legacySubs.forEach((s) => {
+        const key = s.candidateRecordId || s.candidateId || s.id;
+        if (key) mergedByCand.set(key, s);
+      });
+      rpcSubs.forEach((s) => {
+        const key = s.candidateRecordId || s.candidateId || s.id;
+        const prev = mergedByCand.get(key) || {};
+        mergedByCand.set(key, {
+          ...prev,
+          ...s,
+          fullName: (s.fullName && s.fullName !== s.candidateId) ? s.fullName : (prev.fullName || s.fullName),
+          username: prev.username || s.username
+        });
+      });
+      return { ...exam, submissions: Array.from(mergedByCand.values()) };
+    });
+  };
+
   const loadExams = () => {
     autoReleaseExpiredMockQuestions();
     setExams(getScheduledExams());
     setAllSubjects(getAllSubjects());
-    syncFromSupabase().then(() => {
+    Promise.all([
+      syncFromSupabase().catch(() => null),
+      fetchExamHistory().catch(() => null)
+    ]).then(([, historyList]) => {
       autoReleaseExpiredMockQuestions();
-      setExams(getScheduledExams());
+      const baseExams = getScheduledExams();
+      const mergedExams = mergeExamHistorySubmissions(baseExams, historyList);
+      setExams(mergedExams);
       setAllSubjects(getAllSubjects());
+      setViewingSubmissionsExam((prev) => (prev ? (mergedExams.find((e) => e.id === prev.id) || prev) : null));
     }).catch(() => {});
   };
 
@@ -103,6 +156,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerTopicFilter('all');
     setPickerVisibilityFilter('all');
     setAutoReleaseQuestionsAfterEnd(false);
+    setMarkingMode('per_question');
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -131,6 +185,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerTopicFilter('all');
     setPickerVisibilityFilter('all');
     setAutoReleaseQuestionsAfterEnd(Boolean(exam.autoReleaseQuestionsAfterEnd));
+    setMarkingMode(exam.markingConfig?.mode === 'scaled' ? 'scaled_100' : 'per_question');
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -319,6 +374,12 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       questionRefsBySubject[subId] = chosen.map((q) => ({ id: q.id }));
     }
 
+    const markingConfig = examType === 'jamb'
+      ? { mode: 'scaled', totalMarks: 400 }
+      : (markingMode === 'scaled_100'
+        ? { mode: 'scaled', totalMarks: 100 }
+        : { mode: 'per_question', marksPerQuestion: 1 });
+
     const newExamPayload = {
       ...(editingExamId ? { id: editingExamId } : {}),
       title: title.trim(),
@@ -328,6 +389,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       durationMinutes: Number(durationMinutes),
       startsAt: new Date(startsAt).toISOString(),
       endsAt: new Date(endsAt).toISOString(),
+      markingConfig,
       questionCounts: subjectQuestionCounts,
       selectedTopics,
       selectionStrategy: questionSelectionMode,
@@ -364,11 +426,11 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     showToast(`Access PIN ${pin} copied to clipboard!`);
   };
 
-  const handleApproveExamResults = async (examId, targetSubId = null, targetCandidateRecordId = null) => {
+  const handleApproveExamResults = async (examId, targetSubId = null, targetCandidateRecordId = null, release = true) => {
     const rpcRes = await releaseExamResultsViaRpc({
       scheduledExamId: examId,
       candidateId: targetCandidateRecordId || null,
-      release: true
+      release
     });
     if (!rpcRes.success) {
       const code = rpcRes.error?.code;
@@ -379,17 +441,14 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       }
     }
 
-    const count = approveScheduledExamResults(examId, targetSubId);
-    const updatedList = getScheduledExams();
-    setExams(updatedList);
-    if (viewingSubmissionsExam && viewingSubmissionsExam.id === examId) {
-      const refreshed = updatedList.find(e => e.id === examId);
-      if (refreshed) setViewingSubmissionsExam(refreshed);
-    }
+    const count = release ? approveScheduledExamResults(examId, targetSubId) : 0;
+    loadExams();
     showToast(
-      targetSubId
-        ? 'Candidate result approved and released! Student can now check it using their username & password.'
-        : `Approved and released ${rpcRes.success ? (rpcRes.data?.updatedCount ?? count) : count} pending result(s)! Students can now check them using their username & password.`
+      release
+        ? (targetSubId
+          ? 'Candidate result approved and released! Student can now view their score and review.'
+          : `Approved and released ${rpcRes.success ? (rpcRes.data?.updatedCount ?? count) : count} pending result(s)!`)
+        : 'Result(s) withheld from candidate view.'
     );
   };
 
@@ -708,19 +767,46 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                       <span>Edit Questions</span>
                     </button>
 
-                    {(exam.submissions || []).some(s => !s.resultsReleased) && (
-                      <button
-                        type="button"
-                        onClick={() => handleApproveExamResults(exam.id)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-md shadow-emerald-600/25 transition"
-                        title="Approve and release all pending results for this scheduled mock"
-                      >
-                        <Unlock size={14} />
-                        <span>
-                          Approve Results ({(exam.submissions || []).filter(s => !s.resultsReleased).length} Pending)
-                        </span>
-                      </button>
-                    )}
+                    {(() => {
+                      const pendingCount = (exam.submissions || []).filter(s => !s.resultsReleased).length;
+                      if (pendingCount > 0) {
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveExamResults(exam.id, null, null, true)}
+                            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold shadow-md shadow-emerald-600/25 transition"
+                            title="Approve and release all pending results for this scheduled mock"
+                          >
+                            <Unlock size={14} />
+                            <span>Release Results ({pendingCount} Pending)</span>
+                          </button>
+                        );
+                      }
+                      if (totalSubmissions > 0) {
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => handleApproveExamResults(exam.id, null, null, false)}
+                            className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-500/15 hover:bg-amber-600/25 text-emerald-300 hover:text-amber-300 rounded-xl font-bold border border-emerald-500/30 hover:border-amber-500/40 transition"
+                            title="All results released. Click to withhold results."
+                          >
+                            <CheckCircle2 size={14} />
+                            <span>Results Released ({totalSubmissions})</span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setViewingSubmissionsExam(exam)}
+                          className="flex items-center gap-1.5 px-3 py-2 bg-slate-800/70 hover:bg-slate-800 text-slate-400 rounded-xl font-semibold border border-slate-700/70 transition"
+                          title="Result release controls appear here once candidates submit"
+                        >
+                          <Lock size={13} />
+                          <span>Release Results (0 Submitted)</span>
+                        </button>
+                      );
+                    })()}
 
                     <button
                       onClick={() => setViewingSubmissionsExam(exam)}
@@ -970,13 +1056,19 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                                   {!sub.resultsReleased ? (
                                     <button
                                       type="button"
-                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId)}
+                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId, true)}
                                       className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
                                     >
-                                      Approve
+                                      Release
                                     </button>
                                   ) : (
-                                    <span className="text-[11px] text-emerald-400 font-semibold">Released ✓</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId, false)}
+                                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-amber-600/30 text-emerald-400 hover:text-amber-300 border border-emerald-500/30 text-[11px] font-semibold transition"
+                                    >
+                                      Released ✓ (Withhold)
+                                    </button>
                                   )}
                                 </td>
                               </tr>
@@ -1050,7 +1142,23 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   >
                     <option value="jamb">JAMB UTME (4 Subjects, 400 Marks)</option>
                     <option value="wassce">WASSCE (WAEC Letter Grades A1-F9)</option>
+                    <option value="custom">Custom / Subject-Based Exam (1+ Subjects)</option>
                   </select>
+                  {examType !== 'jamb' && (
+                    <div className="mt-2">
+                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                        Scoring Mode
+                      </label>
+                      <select
+                        value={markingMode}
+                        onChange={(e) => setMarkingMode(e.target.value)}
+                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-medium"
+                      >
+                        <option value="per_question">Per Question (1 Mark Each)</option>
+                        <option value="scaled_100">Scaled Total (100 Marks)</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1131,7 +1239,9 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                     Subjects ({selectedSubjects.length} {examType === 'jamb' ? '/ 4 Selected' : 'Selected'})
                   </label>
                   <span className="text-[11px] text-sky-400 font-medium">
-                    Standard: English (60 Qs) + 3 Subjects (40 Qs each) = 180 Qs
+                    {examType === 'jamb'
+                      ? 'Standard: English (60 Qs) + 3 Subjects (40 Qs each) = 180 Qs'
+                      : 'Select 1 or more subjects (e.g. Chemistry alone) and set question counts'}
                   </span>
                 </div>
 

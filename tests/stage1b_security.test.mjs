@@ -1153,6 +1153,18 @@ test('33. Final SQL review: recovery metadata fidelity, theory format handling, 
   assert.doesNotMatch(deliverySql, /'explanation'/);
 });
 
+test('34. ExamScheduler syncs exam_history for result release/withholding & supports custom subject-based exams', async () => {
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+
+  assert.match(schedJsx, /import \{ fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc \} from '\.\.\/services\/supabaseService';/);
+  assert.match(schedJsx, /const mergeExamHistorySubmissions = \(examList, historyList\) =>/);
+  assert.match(schedJsx, /Release Results \(\{pendingCount\} Pending\)/);
+  assert.match(schedJsx, /Release Results \(0 Submitted\)/);
+  assert.match(schedJsx, /Released ✓ \(Withhold\)/);
+  assert.match(schedJsx, /<option value="custom">Custom \/ Subject-Based Exam \(1\+ Subjects\)<\/option>/);
+  assert.match(schedJsx, /markingMode === 'scaled_100'/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
