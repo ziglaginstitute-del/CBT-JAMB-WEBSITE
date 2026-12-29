@@ -14,6 +14,7 @@ import {
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
 import { fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc } from '../services/supabaseService';
+import TheoryGradingModal from './TheoryGradingModal';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
 
@@ -23,6 +24,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [isCreatorOpen, setIsCreatorOpen] = useState(false);
   const [editingExamId, setEditingExamId] = useState(null);
   const [viewingSubmissionsExam, setViewingSubmissionsExam] = useState(null);
+  const [gradingSubmission, setGradingSubmission] = useState(null);
   const [toastMsg, setToastMsg] = useState(null);
 
   // Form State
@@ -70,6 +72,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
         maxScore: Number(h.maxScore ?? 100),
         percentage: Number(h.percentage ?? 0),
         subjectScores: h.subjectScores || {},
+        examConfig: h.examConfig || {},
         timeSpentSeconds: Number(h.timeSpentSeconds ?? 0),
         submittedAt: h.submittedAt || h.timestamp,
         resultsReleased: Boolean(h.resultsReleased)
@@ -1053,23 +1056,34 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                                   )}
                                 </td>
                                 <td className="py-3 pr-3 text-right">
-                                  {!sub.resultsReleased ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId, true)}
-                                      className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
-                                    >
-                                      Release
-                                    </button>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId, false)}
-                                      className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-amber-600/30 text-emerald-400 hover:text-amber-300 border border-emerald-500/30 text-[11px] font-semibold transition"
-                                    >
-                                      Released ✓ (Withhold)
-                                    </button>
-                                  )}
+                                  <div className="inline-flex items-center gap-1.5 justify-end">
+                                    {Object.values(sub.subjectScores || {}).some((s) => s?.theoryCount > 0 || s?.pendingTheoryReview) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setGradingSubmission(sub)}
+                                        className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] font-bold transition"
+                                      >
+                                        Grade Theory
+                                      </button>
+                                    )}
+                                    {!sub.resultsReleased ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId, true)}
+                                        className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition"
+                                      >
+                                        Release
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleApproveExamResults(viewingSubmissionsExam.id, sub.id || sub.candidateId, sub.candidateRecordId, false)}
+                                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-amber-600/30 text-emerald-400 hover:text-amber-300 border border-emerald-500/30 text-[11px] font-semibold transition"
+                                      >
+                                        Released ✓ (Withhold)
+                                      </button>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             ))}
@@ -1093,6 +1107,19 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
           </div>
         );
       })()}
+
+      {/* Theory & Calculative Grading Modal */}
+      {gradingSubmission && viewingSubmissionsExam && (
+        <TheoryGradingModal
+          exam={viewingSubmissionsExam}
+          submission={gradingSubmission}
+          onClose={() => setGradingSubmission(null)}
+          onGraded={() => {
+            loadExams();
+            showToast('Theory grades saved and total score updated!');
+          }}
+        />
+      )}
 
       {/* Schedule Exam Creation Modal */}
       {isCreatorOpen && (

@@ -1165,6 +1165,32 @@ test('34. ExamScheduler syncs exam_history for result release/withholding & supp
   assert.match(schedJsx, /markingMode === 'scaled_100'/);
 });
 
+test('35. Option B theory & calculative grading: storage RLS, theory-safe submission, grade_theory_attempt RPC, Question toolbar/upload & TheoryGradingModal', async () => {
+  const theorySql = fs.readFileSync(path.join(rootDir, 'supabase_theory_grading.sql'), 'utf8');
+  const cfgToml = fs.readFileSync(path.join(rootDir, 'supabase/config.toml'), 'utf8');
+  const edgeTs = fs.readFileSync(path.join(rootDir, 'supabase/functions/grade-theory-ai/index.ts'), 'utf8');
+  const qJsx = fs.readFileSync(path.join(rootDir, 'src/components/Question.jsx'), 'utf8');
+  const modalJsx = fs.readFileSync(path.join(rootDir, 'src/components/TheoryGradingModal.jsx'), 'utf8');
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+
+  assert.match(theorySql, /insert into storage\.buckets \(id, name, public, file_size_limit, allowed_mime_types\)/);
+  assert.match(theorySql, /'theory-workings'/);
+  assert.match(theorySql, /coalesce\(q\.question_format, 'objective'\) <> 'theory'/);
+  assert.match(theorySql, /create or replace function public\.grade_theory_attempt\(/);
+  assert.match(theorySql, /revoke all on function public\.grade_theory_attempt\(text, jsonb\) from public, anon;/);
+  assert.match(theorySql, /grant execute on function public\.grade_theory_attempt\(text, jsonb\) to authenticated;/);
+
+  assert.match(cfgToml, /\[functions\.grade-theory-ai\]\s*verify_jwt = true/);
+  assert.match(edgeTs, /aiConfigured:\s*false/);
+  assert.match(qJsx, /THEORY_SYMBOL_TOOLBAR/);
+  assert.match(qJsx, /uploadTheoryWorkingFile/);
+  assert.match(modalJsx, /gradeTheoryAttemptViaRpc/);
+  assert.match(modalJsx, /suggestTheoryGradeViaAi/);
+  assert.match(schedJsx, /Grade Theory/);
+  assert.match(svcJs, /export const gradeTheoryAttemptViaRpc =/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

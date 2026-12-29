@@ -1749,3 +1749,90 @@ export const revokeAdminPasscodeRecoveryToken = async (tokenId) => {
     return { success: false, error: err?.message || 'Could not revoke recovery token.' };
   }
 };
+
+// ============================================================================
+// THEORY GRADING & HANDWRITTEN WORKINGS STORAGE
+// ============================================================================
+
+export const uploadTheoryWorkingFile = async (file, questionId = 'q') => {
+  if (!supabase) return { success: false, error: 'Supabase is not configured.' };
+  if (!file) return { success: false, error: 'No file selected.' };
+  if (file.size > 5 * 1024 * 1024) {
+    return { success: false, error: 'File size must be 5 MB or less.' };
+  }
+  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
+  if (!allowedTypes.includes(file.type)) {
+    return { success: false, error: 'Only JPG, PNG, WebP images or PDF files are supported.' };
+  }
+  try {
+    const { data: authData, error: authErr } = await supabase.auth.getUser();
+    const uid = authData?.user?.id;
+    if (authErr || !uid) {
+      return { success: false, error: 'Please sign in to upload handwritten workings.' };
+    }
+    const safeExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'jpg';
+    const safeQ = String(questionId || 'q').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+    const storagePath = `${uid}/${safeQ}-${Date.now()}.${safeExt}`;
+
+    const { error: uploadErr } = await supabase.storage
+      .from('theory-workings')
+      .upload(storagePath, file, { upsert: true, contentType: file.type });
+
+    if (uploadErr) {
+      return { success: false, error: uploadErr.message || 'Upload failed.' };
+    }
+    return { success: true, path: storagePath, name: file.name };
+  } catch (err) {
+    return { success: false, error: err?.message || 'Could not upload workings.' };
+  }
+};
+
+export const getTheoryWorkingSignedUrl = async (storagePath, expiresInSeconds = 3600) => {
+  if (!supabase || !storagePath) return null;
+  try {
+    const { data, error } = await supabase.storage
+      .from('theory-workings')
+      .createSignedUrl(storagePath, expiresInSeconds);
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
+};
+
+export const gradeTheoryAttemptViaRpc = async ({ attemptId, theoryGrades }) => {
+  if (!supabase) return { success: false, error: { message: 'Supabase is not configured.' } };
+  try {
+    const { data, error } = await supabase.rpc('grade_theory_attempt', {
+      p_attempt_id: attemptId,
+      p_theory_grades: theoryGrades || {}
+    });
+    if (error) return { success: false, error };
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+export const suggestTheoryGradeViaAi = async (payload) => {
+  if (!supabase) return { success: false, aiConfigured: false, error: 'Supabase is not configured.' };
+  try {
+    const { data, error } = await supabase.functions.invoke('grade-theory-ai', {
+      body: payload
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        aiConfigured: data?.aiConfigured !== false,
+        error: await extractEdgeFunctionError(data, error, 'AI grading suggestion unavailable. Enter marks manually.')
+      };
+    }
+    return data;
+  } catch (err) {
+    return {
+      success: false,
+      aiConfigured: false,
+      error: err?.message || 'AI grading suggestion unavailable. Enter marks manually.'
+    };
+  }
+};

@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   CheckCircle2, XCircle, Lightbulb, Sparkles, Flag, 
-  Check, ChevronLeft, ChevronRight, HelpCircle 
+  Check, ChevronLeft, ChevronRight, HelpCircle, Upload, Paperclip, Trash2 
 } from 'lucide-react';
 import MathText from './MathText';
+import { THEORY_SYMBOL_TOOLBAR, parseTheoryResponse, serializeTheoryResponse } from '../utils/theoryResponse';
+import { uploadTheoryWorkingFile, getTheoryWorkingSignedUrl } from '../services/supabaseService';
 
 /**
  * Question Component
@@ -45,6 +47,9 @@ export default function Question({
   customActions = null
 }) {
   const [showHint, setShowHint] = useState(showHintByDefault);
+  const [isUploadingWorking, setIsUploadingWorking] = useState(false);
+  const [workingUploadError, setWorkingUploadError] = useState('');
+  const theoryTextareaRef = useRef(null);
 
   if (!question) {
     return (
@@ -61,8 +66,53 @@ export default function Question({
   const options = question.options || [];
   const correctOption = question.correctOption;
   const activeSelection = mode === 'review' ? studentAnswer : selectedOption;
+  const theoryParsed = isTheory ? parseTheoryResponse(activeSelection) : null;
   const isCorrectReview = !isTheory && Boolean(correctOption) && normLabel(studentAnswer) === normLabel(correctOption);
   const isSkippedReview = mode === 'review' && !studentAnswer;
+
+  const updateTheoryField = (patch) => {
+    if (!onSelectOption) return;
+    const next = { ...(theoryParsed || {}), ...patch };
+    onSelectOption(serializeTheoryResponse(next));
+  };
+
+  const insertTheorySymbol = (symbol) => {
+    const el = theoryTextareaRef.current;
+    const currentText = theoryParsed?.workings || '';
+    if (!el) {
+      updateTheoryField({ workings: `${currentText}${symbol}` });
+      return;
+    }
+    const start = el.selectionStart ?? currentText.length;
+    const end = el.selectionEnd ?? currentText.length;
+    const updated = `${currentText.slice(0, start)}${symbol}${currentText.slice(end)}`;
+    updateTheoryField({ workings: updated });
+    setTimeout(() => {
+      el.focus();
+      el.setSelectionRange(start + symbol.length, start + symbol.length);
+    }, 0);
+  };
+
+  const handleTheoryFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setWorkingUploadError('');
+    setIsUploadingWorking(true);
+    const res = await uploadTheoryWorkingFile(file, question?.id);
+    setIsUploadingWorking(false);
+    if (!res.success) {
+      setWorkingUploadError(res.error || 'Upload failed.');
+      return;
+    }
+    updateTheoryField({ attachmentPath: res.path, attachmentName: res.name });
+  };
+
+  const handleOpenTheoryAttachment = async () => {
+    if (!theoryParsed?.attachmentPath) return;
+    const url = await getTheoryWorkingSignedUrl(theoryParsed.attachmentPath);
+    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className={`space-y-5 ${className}`}>
@@ -199,30 +249,131 @@ export default function Question({
       {isTheory ? (
         <div className="space-y-3 pt-1">
           {mode === 'exam' || mode === 'practice' ? (
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="font-semibold uppercase tracking-wider text-[#102A43] dark:text-amber-400">
-                  Your Theory / Essay Response ({question.marks || 10} Marks)
+                  Your Theory / Calculative Response ({question.marks || 10} Marks)
                 </span>
-                <span className="text-[#64748B] dark:text-slate-400 text-[11px]">Show clear steps, formulas, or explanations</span>
+                <span className="text-[#64748B] dark:text-slate-400 text-[11px]">
+                  Show steps, formulas &amp; units — or upload handwritten workings
+                </span>
               </div>
+
+              {/* Math & Science Quick Symbol Toolbar */}
+              <div className="flex flex-wrap items-center gap-1 p-1.5 rounded-lg bg-[#F8FAFC] dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400 px-1.5">
+                  Symbols:
+                </span>
+                {THEORY_SYMBOL_TOOLBAR.map((sym) => (
+                  <button
+                    key={sym}
+                    type="button"
+                    disabled={disabled || (mode === 'practice' && isAnswerChecked)}
+                    onClick={() => insertTheorySymbol(sym)}
+                    className="px-2 py-0.5 text-xs font-mono rounded bg-white dark:bg-slate-800 border border-[#E2E8F0] dark:border-slate-700 text-[#102A43] dark:text-slate-200 hover:border-[#159A9C] hover:text-[#159A9C] disabled:opacity-50 transition"
+                  >
+                    {sym}
+                  </button>
+                ))}
+              </div>
+
               <textarea
-                rows={6}
+                ref={theoryTextareaRef}
+                rows={5}
                 disabled={disabled || (mode === 'practice' && isAnswerChecked)}
-                value={typeof activeSelection === 'string' ? activeSelection : ''}
-                onChange={(e) => onSelectOption && onSelectOption(e.target.value)}
-                placeholder="Type your full theory answer and workings here..."
+                value={theoryParsed?.workings || ''}
+                onChange={(e) => updateTheoryField({ workings: e.target.value })}
+                placeholder="Type your step-by-step workings, formulas, or essay explanation here..."
                 className="w-full bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-700 rounded-xl p-4 text-sm text-[#172B4D] dark:text-white focus:outline-none focus:border-[#159A9C] leading-relaxed select-text"
               />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                    Final Answer &amp; Unit (for calculative questions)
+                  </label>
+                  <input
+                    type="text"
+                    disabled={disabled || (mode === 'practice' && isAnswerChecked)}
+                    value={theoryParsed?.finalAnswer || ''}
+                    onChange={(e) => updateTheoryField({ finalAnswer: e.target.value })}
+                    placeholder="e.g. 24.5 m/s² or 0.50 mol/dm³"
+                    className="w-full bg-white dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-700 rounded-xl px-3.5 py-2 text-sm text-[#172B4D] dark:text-white focus:outline-none focus:border-[#159A9C] select-text"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#64748B] dark:text-slate-400 mb-1">
+                    Handwritten Workings Photo / PDF (Optional, max 5 MB)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <label className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition ${
+                      disabled || (mode === 'practice' && isAnswerChecked) || isUploadingWorking
+                        ? 'opacity-50 pointer-events-none bg-slate-100 dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-500'
+                        : 'bg-white dark:bg-slate-950 border-[#E2E8F0] dark:border-slate-700 text-[#102A43] dark:text-slate-200 hover:border-[#159A9C]'
+                    }`}>
+                      <Upload size={14} className="text-[#159A9C]" />
+                      <span>{isUploadingWorking ? 'Uploading...' : (theoryParsed?.attachmentPath ? 'Replace File' : 'Upload Photo / PDF')}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        onChange={handleTheoryFileSelect}
+                        className="hidden"
+                      />
+                    </label>
+                    {theoryParsed?.attachmentPath && (
+                      <button
+                        type="button"
+                        onClick={() => updateTheoryField({ attachmentPath: '', attachmentName: '' })}
+                        title="Remove uploaded workings"
+                        className="p-2 rounded-xl border border-rose-500/30 text-rose-500 hover:bg-rose-500/10 transition"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {theoryParsed?.attachmentPath && (
+                <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-teal-500/10 border border-teal-500/30 text-xs text-teal-700 dark:text-teal-300">
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <Paperclip size={13} />
+                    <span>Attached: {theoryParsed.attachmentName || 'Handwritten workings'}</span>
+                  </span>
+                  <button type="button" onClick={handleOpenTheoryAttachment} className="font-bold underline ml-2 shrink-0">
+                    Preview
+                  </button>
+                </div>
+              )}
+
+              {workingUploadError && (
+                <p className="text-xs text-rose-500 font-medium">{workingUploadError}</p>
+              )}
             </div>
           ) : mode === 'review' ? (
-            <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-950/70 border border-[#E2E8F0] dark:border-slate-800 space-y-1.5">
+            <div className="p-4 rounded-xl bg-[#F8FAFC] dark:bg-slate-950/70 border border-[#E2E8F0] dark:border-slate-800 space-y-2.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B] dark:text-slate-400 block">
                 Your Submitted Response:
               </span>
               <p className="text-sm text-[#172B4D] dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
-                {studentAnswer ? studentAnswer : <span className="italic text-[#64748B]">No response typed.</span>}
+                {theoryParsed?.workings ? theoryParsed.workings : <span className="italic text-[#64748B]">No typed workings.</span>}
               </p>
+              {theoryParsed?.finalAnswer && (
+                <div className="text-xs font-semibold text-[#102A43] dark:text-sky-300 pt-1 border-t border-[#E2E8F0] dark:border-slate-800">
+                  Final Answer: <span className="font-mono">{theoryParsed.finalAnswer}</span>
+                </div>
+              )}
+              {theoryParsed?.attachmentPath && (
+                <button
+                  type="button"
+                  onClick={handleOpenTheoryAttachment}
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#159A9C] hover:underline"
+                >
+                  <Paperclip size={13} />
+                  <span>View Uploaded Handwritten Workings ({theoryParsed.attachmentName || 'Attachment'})</span>
+                </button>
+              )}
             </div>
           ) : null}
         </div>
