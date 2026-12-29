@@ -33,7 +33,7 @@ import {
   getActiveStudentSession, setActiveStudentSession, clearActiveStudentSession
 } from './utils/storage';
 import { supabase } from './supabaseClient';
-import { createExamHistoryRecord, fetchExamHistory, verifyAdminSession, signOutAdminFromSupabase, submitCandidateAttemptViaRpc } from './services/supabaseService';
+import { createExamHistoryRecord, fetchExamHistory, verifyAdminSession, signOutAdminFromSupabase, startPracticeAttemptViaRpc, submitCandidateAttemptViaRpc } from './services/supabaseService';
 import { getStoredTheme, applyTheme } from './utils/theme';
 import { computeExamScoring } from './utils/scoring';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
@@ -73,13 +73,40 @@ export default function App() {
   // Active student candidate session
   const [activeStudent, setActiveStudent] = useState(() => getActiveStudentSession());
 
-  // Primary view defaults strictly to candidate CBT login portal or student dashboard (or active exam on refresh)
+  const validateRestoredExamConfig = (rawConfig, student) => {
+    if (!rawConfig || typeof rawConfig !== 'object') return { valid: false, config: null };
+    const isScheduled = Boolean(rawConfig.isScheduled || rawConfig.scheduledExamId);
+    if (isScheduled) return { valid: true, config: rawConfig };
+
+    const requiresManifest = Boolean(
+      rawConfig.isCandidateSession ||
+      rawConfig.candidateId ||
+      student?.userId
+    );
+    if (requiresManifest) {
+      const hasValidPracId = typeof rawConfig.attemptId === 'string' && rawConfig.attemptId.startsWith('prac-');
+      const candidateMismatch = Boolean(student?.id && rawConfig.candidateId && rawConfig.candidateId !== student.id);
+      if (!hasValidPracId || candidateMismatch) {
+        return { valid: false, config: null };
+      }
+    }
+    return { valid: true, config: rawConfig };
+  };
+
+  const [staleSessionNotice, setStaleSessionNotice] = useState('');
+
+  // Primary view defaults strictly to candidate CBT login portal or student dashboard (or validated active exam on refresh)
   const [currentView, setCurrentView] = useState(() => {
+    const student = getActiveStudentSession();
     try {
       const savedExam = sessionStorage.getItem('prepcbt_active_exam_config');
-      if (savedExam) return 'exam';
+      if (savedExam) {
+        const parsed = JSON.parse(savedExam);
+        const check = validateRestoredExamConfig(parsed, student);
+        if (check.valid) return 'exam';
+        sessionStorage.removeItem('prepcbt_active_exam_config');
+      }
     } catch {}
-    const student = getActiveStudentSession();
     return student ? 'student-dashboard' : 'login';
   });
   
@@ -98,11 +125,17 @@ export default function App() {
   const [isSetupOpen, setIsSetupOpen] = useState(false);
   const [isInstructionsOpen, setIsInstructionsOpen] = useState(false);
 
-  // Active exam configuration (restored from sessionStorage if page refreshed mid-exam)
+  // Active exam configuration (restored from sessionStorage only if validated)
   const [activeExamConfig, setActiveExamConfig] = useState(() => {
+    const student = getActiveStudentSession();
     try {
       const saved = sessionStorage.getItem('prepcbt_active_exam_config');
-      return saved ? JSON.parse(saved) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      const check = validateRestoredExamConfig(parsed, student);
+      if (check.valid) return check.config;
+      sessionStorage.removeItem('prepcbt_active_exam_config');
+      return null;
     } catch {
       return null;
     }
@@ -181,6 +214,20 @@ export default function App() {
   };
 
   const handleStudentLogin = (candidate) => {
+    try {
+      const rawSaved = sessionStorage.getItem('prepcbt_active_exam_config');
+      if (rawSaved) {
+        const parsed = JSON.parse(rawSaved);
+        const check = validateRestoredExamConfig(parsed, candidate);
+        if (!check.valid) {
+          sessionStorage.removeItem('prepcbt_active_exam_config');
+          setActiveExamConfig(null);
+        }
+      }
+    } catch {
+      try { sessionStorage.removeItem('prepcbt_active_exam_config'); } catch {}
+      setActiveExamConfig(null);
+    }
     setActiveStudent(candidate);
     setActiveStudentSession(candidate);
     setCurrentView('student-dashboard');
@@ -244,6 +291,13 @@ export default function App() {
   };
 
   const handleStartExam = (config) => {
+    const isScheduled = Boolean(config?.isScheduled || config?.scheduledExamId);
+    const isAuthPractice = !isScheduled && Boolean(config?.isCandidateSession || config?.candidateId || activeStudent?.id);
+    if (isAuthPractice && !(typeof config?.attemptId === 'string' && config.attemptId.startsWith('prac-'))) {
+      setStaleSessionNotice('Practice examination could not be started without a valid server manifest. Please start a new practice session.');
+      return;
+    }
+    setStaleSessionNotice('');
     const enrichedConfig = {
       ...config,
       attemptId: config.attemptId || `attempt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -283,6 +337,9 @@ export default function App() {
 
     // Authoritative server-backed submission path (practice manifests + authenticated scheduled exams)
     if (hasAuthSession && (isServerPractice || effectiveCandidateId)) {
+      if (!isScheduledExam && !(typeof examConfig?.attemptId === 'string' && examConfig.attemptId.startsWith('prac-'))) {
+        throw new Error('This practice session has no valid server manifest. Please start a new practice session.');
+      }
       const questionIdsBySubject = {};
       Object.entries(examQuestionsBySubject || {}).forEach(([subId, qList]) => {
         if (Array.isArray(qList) && qList.length > 0) {
@@ -705,6 +762,7 @@ export default function App() {
     );
 
     handleStartExam({
+      attemptId: customConfig?.attemptId || null,
       examType: customConfig?.examType || candidate.examType || 'JAMB UTME',
       candidateName: candidate.fullName,
       candidateReg: candidate.username,
@@ -715,6 +773,9 @@ export default function App() {
       isCandidateSession: true,
       isSelfRegistered: isSelfReg,
       showImmediateResult: isSelfReg,
+      isLiePractice: Boolean(customConfig?.isLiePractice),
+      lieTopic: customConfig?.lieTopic || null,
+      markingConfig: customConfig?.markingConfig || assignedExam?.markingConfig || null,
       subjects: customConfig?.subjects || assignedExam?.subjectIds || candidate.registeredSubjects || ['english', 'mathematics', 'physics', 'chemistry'],
       extraTimeMinutes: customConfig?.isUntimed ? 0 : Number(candidate.extraTimeMinutes || 0),
       durationMinutes: customConfig?.durationMinutes !== undefined
@@ -751,6 +812,20 @@ export default function App() {
 
       {/* Main View Router */}
       <main className="flex-1 flex flex-col">
+        {staleSessionNotice && currentView !== 'exam' && (
+          <div className="max-w-4xl mx-auto w-full px-4 pt-4">
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs flex items-center justify-between gap-3">
+              <span>{staleSessionNotice}</span>
+              <button
+                type="button"
+                onClick={() => setStaleSessionNotice('')}
+                className="font-bold underline shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         <ErrorBoundary onNavigateHome={() => setCurrentView('login')}>
           {/* DEDICATED STUDENT DASHBOARD & PROGRESS PORTAL */}
           {currentView === 'student-dashboard' && activeStudent && (
@@ -883,9 +958,30 @@ export default function App() {
             <ResultAnalytics
               resultData={examResult}
               activeStudent={activeStudent}
-              onPracticeTopic={({ subjectId, topic, questionsBySubject }) => {
+              onPracticeTopic={async ({ subjectId, topic }) => {
                 if (!activeStudent) return;
+                const { data: sessData } = await supabase.auth.getSession();
+                if (!sessData?.session?.user) {
+                  setStaleSessionNotice('Your session has expired. Please sign in again to start focused practice.');
+                  setCurrentView('login');
+                  return;
+                }
+                const rpcRes = await startPracticeAttemptViaRpc({
+                  candidateId: activeStudent.id,
+                  examType: 'LIE Focused Practice',
+                  subjects: [subjectId],
+                  questionFormat: 'objective',
+                  institutionId: activeStudent.candidateType === 'institutional' ? (activeStudent.institutionId || null) : null,
+                  isLiePractice: true,
+                  lieTopic: topic
+                });
+                if (!rpcRes?.success || !rpcRes.attemptId || !Array.isArray(rpcRes.questionsBySubject?.[subjectId]) || rpcRes.questionsBySubject[subjectId].length === 0) {
+                  setStaleSessionNotice('Focused practice service is temporarily unavailable. Please try again shortly.');
+                  setCurrentView('student-dashboard');
+                  return;
+                }
                 handleStartExam({
+                  attemptId: rpcRes.attemptId,
                   examType: 'LIE Focused Practice',
                   candidateName: activeStudent.fullName,
                   candidateReg: activeStudent.username,
@@ -893,14 +989,16 @@ export default function App() {
                   candidateEmail: activeStudent.email || '',
                   category: 'Focused Learning Practice',
                   isCandidateSession: true,
-                  isSelfRegistered: true,
+                  candidateType: activeStudent.candidateType || 'independent',
+                  institutionId: activeStudent.candidateType === 'institutional' ? (activeStudent.institutionId || null) : null,
+                  isSelfRegistered: activeStudent.candidateType !== 'institutional',
                   showImmediateResult: true,
                   isLiePractice: true,
                   lieTopic: topic,
                   subjects: [subjectId],
                   durationMinutes: 0,
                   isUntimed: true,
-                  questionsBySubject
+                  questionsBySubject: rpcRes.questionsBySubject
                 });
               }}
               onGoToDashboard={() => {
@@ -996,7 +1094,38 @@ export default function App() {
       <ExamSetupModal
         isOpen={isSetupOpen}
         onClose={() => setIsSetupOpen(false)}
-        onStartExam={handleStartExam}
+        onStartExam={async (cfg) => {
+          const { data: sessData } = await supabase.auth.getSession();
+          const hasAuth = Boolean(sessData?.session?.user);
+          if (hasAuth && activeStudent?.id && !cfg?.scheduledExamId && !cfg?.isScheduled) {
+            const rpcRes = await startPracticeAttemptViaRpc({
+              candidateId: activeStudent.id,
+              examType: cfg.examType || 'JAMB UTME',
+              subjects: cfg.subjects || ['english', 'mathematics', 'physics', 'chemistry'],
+              questionFormat: 'objective',
+              institutionId: activeStudent.candidateType === 'institutional' ? (activeStudent.institutionId || null) : null
+            });
+            if (!rpcRes?.success || !rpcRes.attemptId) {
+              setStaleSessionNotice('Practice examination service is temporarily unavailable. Please try again shortly.');
+              setIsSetupOpen(false);
+              setCurrentView('student-dashboard');
+              return;
+            }
+            handleStartExam({
+              ...cfg,
+              attemptId: rpcRes.attemptId,
+              candidateId: activeStudent.id,
+              candidateName: activeStudent.fullName || cfg.candidateName,
+              candidateReg: activeStudent.username || cfg.candidateReg,
+              isCandidateSession: true,
+              isSelfRegistered: activeStudent.candidateType !== 'institutional',
+              showImmediateResult: true,
+              questionsBySubject: rpcRes.questionsBySubject
+            });
+            return;
+          }
+          handleStartExam(cfg);
+        }}
       />
 
       {/* Guidelines & Shortcuts Modal */}

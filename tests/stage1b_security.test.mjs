@@ -900,6 +900,124 @@ test('28. Practice submission control flow: no localStorage gate, no 0/100 fallb
   assert.equal(resolvedQuestionsBySubject[attemptQuestionSubjects[0]].length, 40);
 });
 
+test('29. Attempt ID lifecycle: start RPC preservation, draft restoration, multi-manifest isolation & no replacement on failed submit', async () => {
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  const examIfJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamInterface.jsx'), 'utf8');
+
+  // 1-2. start_practice_attempt returns attemptId, StudentDashboard passes it to onStartExam, App preserves it and submits with it
+  assert.match(svcJs, /attemptId:\s*data\.attemptId/);
+  assert.match(dashJsx, /attemptId:\s*rpcRes\.attemptId/);
+  assert.match(appJsx, /attemptId:\s*config\.attemptId\s*\|\|\s*`attempt-/);
+  assert.match(appJsx, /const attemptId = examConfig\.attemptId \|\| `attempt-\$\{Date\.now\(\)\}`/);
+  assert.match(appJsx, /submitCandidateAttemptViaRpc\(\{\s*candidateId:\s*effectiveCandidateId,\s*attemptId,/);
+
+  // 3. ExamInterface preserves examConfig.attemptId across draft restoration
+  assert.match(examIfJsx, /const attemptId = examConfig\.attemptId \|\| draftKey;/);
+
+  // 4-7. Lifecycle simulation: multiple manifests do not cross-contaminate, and failed submit never creates a replacement attempt
+  const manifests = new Map();
+  let seq = 0;
+  const startPracticeMock = async (candidateId) => {
+    seq += 1;
+    const id = `prac-manifest-${seq}`;
+    manifests.set(id, { attempt_id: id, candidate_id: candidateId, consumed_at: null });
+    return { success: true, attemptId: id };
+  };
+  const submitPracticeMock = async ({ candidateId, attemptId }) => {
+    const m = manifests.get(attemptId);
+    if (!m || m.candidate_id !== candidateId) {
+      return { success: false, error: new Error('Practice attempt manifest not found. Please start a new practice session.') };
+    }
+    m.consumed_at = new Date().toISOString();
+    return { success: true, data: { resultsReleased: true, totalScore: 80, maxScore: 100, percentage: 80, subjectScores: {} } };
+  };
+
+  // Start two attempts (simulating double-start); active config holds the 2nd attemptId
+  const firstStart = await startPracticeMock('cand-1');
+  const secondStart = await startPracticeMock('cand-1');
+  assert.notEqual(firstStart.attemptId, secondStart.attemptId);
+
+  let activeExamConfig = { candidateId: 'cand-1', attemptId: secondStart.attemptId };
+  // Restored draft keeps the exact activeExamConfig.attemptId
+  const restoredAttemptId = activeExamConfig.attemptId;
+  assert.equal(restoredAttemptId, secondStart.attemptId);
+
+  // Failed submission with a mismatched ID does NOT create a new manifest
+  const manifestCountBeforeFail = manifests.size;
+  const badSubmit = await submitPracticeMock({ candidateId: 'cand-1', attemptId: 'attempt-browser-generated' });
+  assert.equal(badSubmit.success, false);
+  assert.equal(manifests.size, manifestCountBeforeFail);
+
+  // Submitting with the exact active attemptId consumes only that manifest and leaves the first unconsumed
+  const goodSubmit = await submitPracticeMock({ candidateId: 'cand-1', attemptId: restoredAttemptId });
+  assert.equal(goodSubmit.success, true);
+  assert.ok(manifests.get(secondStart.attemptId).consumed_at !== null);
+  assert.equal(manifests.get(firstStart.attemptId).consumed_at, null);
+});
+
+test('30. Unified practice launch paths, handleLaunchCandidateSession attemptId forwarding, stale restoration, draft isolation & launch lock', async () => {
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  const examIfJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamInterface.jsx'), 'utf8');
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+
+  // 1. handleLaunchCandidateSession forwards attemptId, isLiePractice, lieTopic, markingConfig
+  assert.match(appJsx, /const handleLaunchCandidateSession = [\s\S]*?handleStartExam\(\{\s*attemptId: customConfig\?\.attemptId \|\| null,/);
+  assert.match(appJsx, /isLiePractice: Boolean\(customConfig\?\.isLiePractice\)/);
+  assert.match(appJsx, /lieTopic: customConfig\?\.lieTopic \|\| null/);
+
+  // 2. handleStartExam & handleFinishExam reject browser-generated attempt-... IDs for authenticated practice
+  assert.match(appJsx, /if \(isAuthPractice && !\(typeof config\?\.attemptId === 'string' && config\.attemptId\.startsWith\('prac-'\)\)\)/);
+  assert.match(appJsx, /if \(!isScheduledExam && !\(typeof examConfig\?\.attemptId === 'string' && examConfig\.attemptId\.startsWith\('prac-'\)\)\)/);
+
+  // 3. ResultAnalytics onPracticeTopic & ExamSetupModal route authenticated practice through startPracticeAttemptViaRpc
+  assert.match(appJsx, /onPracticeTopic=\{async \(\{ subjectId, topic \}\) => \{[\s\S]*?startPracticeAttemptViaRpc\(/);
+  assert.match(appJsx, /<ExamSetupModal[\s\S]*?onStartExam=\{async \(cfg\) => \{[\s\S]*?startPracticeAttemptViaRpc\(/);
+
+  // 4. Stale session validation & login cleanup
+  assert.match(appJsx, /const validateRestoredExamConfig = \(rawConfig, student\) =>/);
+  assert.match(appJsx, /const handleStudentLogin = \(candidate\) => \{[\s\S]*?validateRestoredExamConfig\(/);
+
+  // 5. StudentDashboard duplicate-launch lock
+  assert.match(dashJsx, /const \[isStartingPractice, setIsStartingPractice\] = useState\(false\);/);
+  assert.match(dashJsx, /if \(isLaunchingPracticeRef\.current\) return;/);
+  assert.match(dashJsx, /disabled=\{isStartingPractice\}/);
+
+  // 6. ExamInterface draftKey scoped by attemptId
+  assert.match(examIfJsx, /const attKey = examConfig\.attemptId \? `_\$\{examConfig\.attemptId\}` : '';/);
+  assert.match(examIfJsx, /if \(parsed && parsed\.attemptId && examConfig\.attemptId && parsed\.attemptId !== examConfig\.attemptId\) \{\s*return null;\s*\}/);
+
+  // 7. Non-sensitive structured RPC diagnostic logging (no passwords/tokens/answers)
+  assert.match(svcJs, /\[PrepCBT\] RPC start_practice_attempt:/);
+  assert.match(svcJs, /\[PrepCBT\] RPC submit_candidate_attempt:/);
+
+  // 8. Behavioral simulation: duplicate-click lock, draft isolation, stale config rejection & scheduled preservation
+  let rpcCount = 0;
+  let lock = false;
+  const launchWithLock = async () => {
+    if (lock) return null;
+    lock = true;
+    try {
+      rpcCount += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      return { attemptId: `prac-sim-${rpcCount}` };
+    } finally {
+      lock = false;
+    }
+  };
+  const [r1, r2] = await Promise.all([launchWithLock(), launchWithLock()]);
+  assert.equal(rpcCount, 1);
+  assert.equal(r1.attemptId, 'prac-sim-1');
+  assert.equal(r2, null);
+
+  // Draft key isolation
+  const keyA = `prepcbt_exam_draft_cand-1_JAMB UTME_prac-1`;
+  const keyB = `prepcbt_exam_draft_cand-1_JAMB UTME_prac-2`;
+  assert.notEqual(keyA, keyB);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

@@ -17,17 +17,23 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
   const draftKey = useMemo(() => {
     const candKey = examConfig.candidateId || examConfig.candidateReg || 'anon';
     const examKey = examConfig.scheduledExamId || examConfig.examType || 'mock';
-    return `prepcbt_exam_draft_${candKey}_${examKey}`;
-  }, [examConfig.candidateId, examConfig.candidateReg, examConfig.scheduledExamId, examConfig.examType]);
+    const attKey = examConfig.attemptId ? `_${examConfig.attemptId}` : '';
+    return `prepcbt_exam_draft_${candKey}_${examKey}${attKey}`;
+  }, [examConfig.candidateId, examConfig.candidateReg, examConfig.scheduledExamId, examConfig.examType, examConfig.attemptId]);
 
   const savedDraft = useMemo(() => {
     try {
       const raw = localStorage.getItem(draftKey);
-      return raw ? JSON.parse(raw) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.attemptId && examConfig.attemptId && parsed.attemptId !== examConfig.attemptId) {
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }
-  }, [draftKey]);
+  }, [draftKey, examConfig.attemptId]);
 
   const isSubmittedRef = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -264,6 +270,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
       localStorage.setItem(
         draftKey,
         JSON.stringify({
+          attemptId: examConfig.attemptId || null,
           answers,
           flagged,
           activeSubject,

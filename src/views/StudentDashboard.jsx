@@ -90,6 +90,8 @@ export default function StudentDashboard({
   const [wassceFormat, setWassceFormat] = useState('objective'); // 'objective' | 'theory'
   const [isUntimed, setIsUntimed] = useState(false);
   const [launchError, setLaunchError] = useState('');
+  const [isStartingPractice, setIsStartingPractice] = useState(false);
+  const isLaunchingPracticeRef = React.useRef(false);
   const [liveStudent, setLiveStudent] = useState(student);
   const [serverExamHistory, setServerExamHistory] = useState([]);
   const [allScheduledExams, setAllScheduledExams] = useState(() => getScheduledExams());
@@ -296,6 +298,9 @@ export default function StudentDashboard({
       return;
     }
 
+    if (isLaunchingPracticeRef.current) return;
+    isLaunchingPracticeRef.current = true;
+    setIsStartingPractice(true);
     setLaunchError('');
     const resolvedExamType = selectedExamType === 'Topic Practice'
       ? 'Random Practice'
@@ -365,6 +370,9 @@ export default function StudentDashboard({
       });
     } catch {
       setLaunchError('Practice examination service is temporarily unavailable. Please check your connection and try again.');
+    } finally {
+      isLaunchingPracticeRef.current = false;
+      setIsStartingPractice(false);
     }
   };
 
@@ -1172,6 +1180,9 @@ export default function StudentDashboard({
             <LearningInsightsPanel
               profile={computeCandidateLearningProfile(student, releasedHistory, getQuestionBank())}
               onStartFocusedPractice={async ({ subjectId, topic }) => {
+                if (isLaunchingPracticeRef.current) return;
+                isLaunchingPracticeRef.current = true;
+                setIsStartingPractice(true);
                 setLaunchError('');
                 try {
                   const { data: sessData } = await supabase.auth.getSession();
@@ -1216,6 +1227,9 @@ export default function StudentDashboard({
                   });
                 } catch {
                   setLaunchError('Focused practice service is temporarily unavailable. Please try again shortly.');
+                } finally {
+                  isLaunchingPracticeRef.current = false;
+                  setIsStartingPractice(false);
                 }
               }}
             />
@@ -1585,11 +1599,12 @@ export default function StudentDashboard({
                   type="button"
                   variant="primary"
                   size="lg"
+                  disabled={isStartingPractice}
                   onClick={() => handleLaunchConfiguredExam()}
                   className="w-full sm:w-auto"
                 >
                   <Play size={16} />
-                  <span>Start Examination</span>
+                  <span>{isStartingPractice ? 'Starting Examination...' : 'Start Examination'}</span>
                   <ArrowRight size={16} />
                 </Button>
               </div>

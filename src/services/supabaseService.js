@@ -1212,6 +1212,14 @@ export const startPracticeAttemptViaRpc = async ({
       p_lie_topic: lieTopic || null,
       p_difficulty: difficulty || null
     });
+    console.info('[PrepCBT] RPC start_practice_attempt:', {
+      rpc: 'start_practice_attempt',
+      candidateId: candidateId || null,
+      authenticated: true,
+      attemptIdReturned: Boolean(data?.attemptId),
+      attemptId: data?.attemptId || null,
+      errorCode: error?.code || null
+    });
     if (error || !data?.success || !data?.attemptId) {
       return { success: false, error: error || new Error('Could not start practice attempt.') };
     }
@@ -1305,6 +1313,15 @@ export const submitCandidateAttemptViaRpc = async ({
       p_subject_scores: {},
       p_exam_result: examResultPayload
     });
+    console.info('[PrepCBT] RPC submit_candidate_attempt:', {
+      rpc: 'submit_candidate_attempt',
+      candidateId: candidateId || null,
+      attemptId: attemptId || null,
+      scheduledExamId: scheduledExamId || null,
+      isServerPractice: typeof attemptId === 'string' && attemptId.startsWith('prac-'),
+      success: Boolean(!error && data?.success),
+      errorCode: error?.code || null
+    });
     if (error) {
       return { success: false, error };
     }
@@ -1330,6 +1347,15 @@ export const registerIndependentCandidateViaRpc = async ({
       p_username: username,
       p_exam_type: examType,
       p_registered_subjects: registeredSubjects
+    });
+    console.info('[PrepCBT] RPC submit_candidate_attempt:', {
+      rpc: 'submit_candidate_attempt',
+      candidateId: candidateId || null,
+      attemptId: attemptId || null,
+      scheduledExamId: scheduledExamId || null,
+      isServerPractice: typeof attemptId === 'string' && attemptId.startsWith('prac-'),
+      success: Boolean(!error && data?.success),
+      errorCode: error?.code || null
     });
     if (error) {
       return { success: false, error };
