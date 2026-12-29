@@ -877,6 +877,93 @@ export const createQuestion = async (q) => {
 };
 
 /**
+ * Insert new questions into Supabase in chunks of 100 (insert-only; never overwrites existing IDs).
+ * Returns confirmed IDs and failed records separately so callers can cache only persisted rows and retry failures.
+ */
+export const bulkCreateQuestions = async (questions, { chunkSize = 100 } = {}) => {
+  const list = Array.isArray(questions) ? questions : [];
+  if (list.length === 0) {
+    return { success: true, confirmedIds: [], failedRecords: [], error: null };
+  }
+
+  const activeInstId = getActiveInstitutionId();
+  const confirmedIds = [];
+  const failedRecords = [];
+  let lastError = null;
+
+  for (let i = 0; i < list.length; i += chunkSize) {
+    const chunk = list.slice(i, i + chunkSize);
+    const rows = chunk.map((q) => ({
+      id: q.id,
+      owner_type: activeInstId ? 'institution' : 'platform',
+      institution_id: activeInstId || null,
+      visibility: activeInstId ? 'institution_private' : 'platform_shared',
+      status: 'active',
+      subject: (q.subject || 'english').toLowerCase(),
+      topic: q.topic || 'General',
+      difficulty: q.difficulty || 'Intermediate',
+      question_text: q.question,
+      passage: q.passage || null,
+      options: packOptionsWithMeta(q),
+      correct_option: q.correctOption,
+      hint: q.hint || null,
+      explanation: q.explanation || null,
+      year: q.year || 2026
+    }));
+
+    try {
+      const { data, error } = await supabase
+        .from('questions')
+        .insert(rows)
+        .select('id');
+
+      if (error) {
+        lastError = error;
+        failedRecords.push(...chunk);
+      } else {
+        const persistedSet = new Set((data || []).map((r) => r.id));
+        chunk.forEach((item) => {
+          if (persistedSet.has(item.id)) {
+            confirmedIds.push(item.id);
+          } else {
+            failedRecords.push(item);
+          }
+        });
+      }
+    } catch (err) {
+      lastError = err;
+      failedRecords.push(...chunk);
+    }
+  }
+
+  return {
+    success: failedRecords.length === 0 && !lastError,
+    confirmedIds,
+    failedRecords,
+    error: lastError
+  };
+};
+
+/**
+ * Explicit ID-preserving question recovery RPC (never overwrites conflicting existing rows).
+ */
+export const recoverQuestionsViaRpc = async (questions) => {
+  try {
+    const activeInstId = getActiveInstitutionId();
+    const { data, error } = await supabase.rpc('recover_question_records', {
+      p_questions: questions || [],
+      p_institution_id: activeInstId || null
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error || new Error('Question recovery failed.') };
+    }
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+/**
  * Update an existing question
  */
 export const updateQuestionRecord = async (id, fields) => {
@@ -976,6 +1063,29 @@ export const fetchScheduledExams = async () => {
   } catch (err) {
     console.warn('Supabase network error in fetchScheduledExams:', err);
     return null;
+  }
+};
+
+/**
+ * Server-validated scheduled examination creation & update RPC.
+ * Validates all question IDs against public.questions and stores lean { id } references.
+ */
+export const saveScheduledExamViaRpc = async (exam, isUpdate = false) => {
+  try {
+    const activeInstId = getActiveInstitutionId();
+    const { data, error } = await supabase.rpc('save_scheduled_exam', {
+      p_exam: {
+        ...exam,
+        institutionId: activeInstId || null,
+        isUpdate: Boolean(isUpdate)
+      }
+    });
+    if (error || !data?.success) {
+      return { success: false, error: error || new Error('Could not save scheduled examination.') };
+    }
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: err };
   }
 };
 
@@ -1257,6 +1367,57 @@ export const releaseExamResultsViaRpc = async ({
     return { success: true, data };
   } catch (err) {
     return { success: false, error: err };
+  }
+};
+
+/**
+ * Authoritative scheduled examination question delivery RPC.
+ * Returns exact configured questions from scheduled_exams.questions_by_subject WITHOUT answer keys.
+ */
+export const fetchScheduledExamQuestionsViaRpc = async (scheduledExamId) => {
+  try {
+    const { data, error } = await supabase.rpc('get_scheduled_exam_questions', {
+      p_scheduled_exam_id: scheduledExamId
+    });
+    const rawMsg = String(error?.message || '');
+    const errCode = error?.code ? String(error.code) : null;
+    let errorType = null;
+    if (error || !data?.success) {
+      if (errCode === '42883' || errCode === 'PGRST202') {
+        errorType = 'missing_rpc';
+      } else if (/unauthorised|authentication/i.test(rawMsg)) {
+        errorType = 'unauthorised';
+      } else if (/inactive|incomplete|no valid configured|not found|closed/i.test(rawMsg)) {
+        errorType = 'invalid_config';
+      } else {
+        errorType = 'rpc_error';
+      }
+    }
+    console.info('[PrepCBT] RPC get_scheduled_exam_questions:', {
+      rpc: 'get_scheduled_exam_questions',
+      scheduledExamId: scheduledExamId || null,
+      success: Boolean(!error && data?.success),
+      totalQuestions: data?.totalQuestions || 0,
+      errorType,
+      errorCode: errCode
+    });
+    if (error || !data?.success) {
+      return {
+        success: false,
+        errorType,
+        error: error || new Error('Could not load scheduled examination questions.')
+      };
+    }
+    return {
+      success: true,
+      scheduledExamId: data.scheduledExamId || scheduledExamId,
+      subjectIds: Array.isArray(data.subjectIds) ? data.subjectIds : [],
+      totalQuestions: Number(data.totalQuestions || 0),
+      markingConfig: data.markingConfig || null,
+      questionsBySubject: data.questionsBySubject || {}
+    };
+  } catch (err) {
+    return { success: false, errorType: 'network_error', error: err };
   }
 };
 

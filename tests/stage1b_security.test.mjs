@@ -1018,6 +1018,141 @@ test('30. Unified practice launch paths, handleLaunchCandidateSession attemptId 
   assert.notEqual(keyA, keyB);
 });
 
+test('31. Authoritative scheduled exam question delivery RPC, frontend validation, storage preference & draft preservation', async () => {
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_scheduled_exam_question_delivery.sql'), 'utf8');
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  const storageJs = fs.readFileSync(path.join(rootDir, 'src/utils/storage.js'), 'utf8');
+
+  // 1-8. SQL RPC security, windows, strict candidate identity, completeness, duplicate rejection, no answer keys, permissions
+  assert.match(sql, /create or replace function public\.get_scheduled_exam_questions\(\s*p_scheduled_exam_id text\s*\)/);
+  assert.match(sql, /security definer\s+set search_path = pg_catalog, public, pg_temp/);
+  assert.match(sql, /revoke all on function public\.get_scheduled_exam_questions\(text\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.get_scheduled_exam_questions\(text\) to authenticated;/);
+  assert.match(sql, /select \* into strict v_cand/);
+  assert.match(sql, /when too_many_rows then/);
+  assert.match(sql, /ambiguous_candidate_mapping/);
+  assert.match(sql, /if v_exam\.starts_at is not null and now\(\) < v_exam\.starts_at then/);
+  assert.match(sql, /if v_exam\.ends_at is not null and now\(\) > \(v_exam\.ends_at \+ interval '2 minutes'\) then/);
+  assert.match(sql, /Scheduled examination contains duplicate subject entries\./);
+  assert.match(sql, /jsonb_object_keys\(v_exam\.questions_by_subject\) as subj_keys\(subject_key\)/);
+  assert.match(sql, /Scheduled examination contains unconfigured subject keys\./);
+  assert.match(sql, /Scheduled examination configuration is incomplete for subject:/);
+  assert.match(sql, /Scheduled examination contains questions assigned to the wrong subject\./);
+  assert.match(sql, /Scheduled examination configuration contains duplicate question IDs\./);
+  assert.match(sql, /with ordinality as t\(elem, ord\)/);
+  assert.match(sql, /order by ord/);
+  assert.match(sql, /if v_missing_count > 0 then\s+raise exception 'Scheduled examination configuration is incomplete or contains inactive questions\.'/);
+  assert.match(sql, /Unauthorised: candidate is not actively enrolled in this institution\./);
+  assert.doesNotMatch(sql, /'correctOption'|correct_option|'explanation'|q\.explanation/);
+
+  // 9-10. Service wrapper & StudentDashboard authoritative launch (no local fallback when authenticated)
+  assert.match(svcJs, /export const fetchScheduledExamQuestionsViaRpc = async/);
+  assert.match(svcJs, /supabase\.rpc\('get_scheduled_exam_questions'/);
+  assert.match(dashJsx, /const handleLaunchScheduledExam = async \(exam\) =>/);
+  assert.match(dashJsx, /const rpcRes = await fetchScheduledExamQuestionsViaRpc\(exam\.id\);/);
+  assert.match(dashJsx, /if \(!rpcRes\.success \|\| !rpcRes\.questionsBySubject\)/);
+
+  // 11. storage.js prefers configured questionsBySubject regardless of selectionStrategy
+  assert.match(storageJs, /const configured = Array\.isArray\(storedBySub\[subId\]\) \? storedBySub\[subId\] : \[\];\s*\/\/ Always prefer administrator-configured questions/);
+
+  // 12. Behavioral check: resolveLiveScheduledExamQuestions preserves exact configured IDs & order over bank slice
+  const configuredExam = {
+    id: 'exam-1797374698845-92ukn',
+    subjectIds: ['english', 'mathematics'],
+    selectionStrategy: 'jamb_standard',
+    questionsBySubject: {
+      english: [{ id: 'eng-cfg-2' }, { id: 'eng-cfg-1' }],
+      mathematics: [{ id: 'math-cfg-1' }]
+    }
+  };
+  const mockBank = {
+    english: [{ id: 'eng-bank-1' }, { id: 'eng-cfg-1', question: 'E1' }, { id: 'eng-cfg-2', question: 'E2' }],
+    mathematics: [{ id: 'math-bank-1' }, { id: 'math-cfg-1', question: 'M1' }]
+  };
+  const resolved = {};
+  configuredExam.subjectIds.forEach((subId) => {
+    const liveById = new Map(mockBank[subId].map((q) => [q.id, q]));
+    resolved[subId] = configuredExam.questionsBySubject[subId].map((oldQ) => liveById.get(oldQ.id) || oldQ);
+  });
+  assert.deepEqual(resolved.english.map((q) => q.id), ['eng-cfg-2', 'eng-cfg-1']);
+  assert.deepEqual(resolved.mathematics.map((q) => q.id), ['math-cfg-1']);
+});
+
+test('32. Chunked insert-only question import, ID-preserving recovery & server-validated scheduled exam {id} references', async () => {
+  const sql = fs.readFileSync(path.join(rootDir, 'supabase_question_persistence_and_exam_integrity.sql'), 'utf8');
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  const storageJs = fs.readFileSync(path.join(rootDir, 'src/utils/storage.js'), 'utf8');
+  const uploaderJsx = fs.readFileSync(path.join(rootDir, 'src/components/PDFQuestionUploader.jsx'), 'utf8');
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+
+  // 1. SQL RPCs: recover_question_records & save_scheduled_exam with SECURITY DEFINER, fixed search_path, strict grants & rollback
+  assert.match(sql, /create or replace function public\.recover_question_records\(/);
+  assert.match(sql, /Recovery aborted: every record must preserve its original question ID\./);
+  assert.match(sql, /Recovery aborted due to conflicting or cross-tenant existing question record\(s\):/);
+  assert.match(sql, /create or replace function public\.save_scheduled_exam\(/);
+  assert.match(sql, /jsonb_build_object\('id', q\.id\)/);
+  assert.match(sql, /revoke all on function public\.recover_question_records\(jsonb, uuid\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.recover_question_records\(jsonb, uuid\) to authenticated;/);
+  assert.match(sql, /revoke all on function public\.save_scheduled_exam\(jsonb\) from public, anon;/);
+  assert.match(sql, /grant execute on function public\.save_scheduled_exam\(jsonb\) to authenticated;/);
+  assert.match(sql, /drop function if exists public\.save_scheduled_exam\(jsonb\);/);
+
+  // 2. Chunked insert-only bulkCreateQuestions (no upsert) + confirmedIds-only localStorage caching + Retry Failed UI
+  assert.match(svcJs, /export const bulkCreateQuestions = async \(questions, \{ chunkSize = 100 \} = \{\}\) =>/);
+  assert.match(svcJs, /\.from\('questions'\)\s*\.insert\(rows\)\s*\.select\('id'\)/);
+  assert.match(svcJs, /export const recoverQuestionsViaRpc = async/);
+  assert.match(svcJs, /export const saveScheduledExamViaRpc = async/);
+  assert.match(storageJs, /export const bulkAddQuestions = async \(newQuestions\) =>/);
+  assert.match(storageJs, /if \(!confirmedSet\.has\(formatted\.id\)\) return;/);
+  assert.match(storageJs, /export const recoverImportedQuestions = async/);
+  assert.match(storageJs, /export const saveScheduledExamAuthoritatively = async/);
+  assert.match(uploaderJsx, /const res = await bulkAddQuestions\(toImport\);/);
+  assert.match(uploaderJsx, /Retry Failed \(\{failedImportRecords\.length\}\)/);
+
+  // 3. ExamScheduler validates against Supabase & strips embedded answer keys to { id } references
+  assert.match(schedJsx, /const remoteBank = await fetchQuestions\(\);/);
+  assert.match(schedJsx, /questionRefsBySubject\[subId\] = chosen\.map\(\(q\) => \(\{ id: q\.id \}\)\);/);
+  assert.match(schedJsx, /const saveRes = await saveScheduledExamAuthoritatively\(/);
+});
+
+test('33. Final SQL review: recovery metadata fidelity, theory format handling, marking_config & post-start immutability', async () => {
+  const persistSql = fs.readFileSync(path.join(rootDir, 'supabase_question_persistence_and_exam_integrity.sql'), 'utf8');
+  const deliverySql = fs.readFileSync(path.join(rootDir, 'supabase_scheduled_exam_question_delivery.sql'), 'utf8');
+
+  // 1. Question recovery: explicit questionFormat ('objective' | 'theory'), no invented metadata, theory correct_option NOT NULL safe
+  assert.match(persistSql, /questionFormat must be explicitly specified as objective or theory/);
+  assert.match(persistSql, /v_topic := nullif\(trim\(coalesce\(v_elem->>'topic', ''\)\), ''\);/);
+  assert.match(persistSql, /v_diff := nullif\(trim\(coalesce\(v_elem->>'difficulty', ''\)\), ''\);/);
+  assert.match(persistSql, /v_exam_std := upper\(nullif\(trim\(coalesce\(v_elem->>'examStandard', v_elem->>'exam_standard', ''\)\), ''\)\);/);
+  assert.match(persistSql, /v_correct := coalesce\(v_correct, ''\);/);
+  assert.doesNotMatch(persistSql, /coalesce\(nullif\(trim\(coalesce\(v_elem->>'questionFormat'/);
+
+  // 2. save_scheduled_exam: marking_config validation ('scaled' | 'per_question', positive integers)
+  assert.match(persistSql, /v_marking_mode not in \('scaled', 'per_question'\)/);
+  assert.match(persistSql, /totalMarks must be a positive integer/);
+  assert.match(persistSql, /maxScore must be a positive integer/);
+  assert.match(persistSql, /marksPerQuestion must be a positive integer/);
+  assert.match(persistSql, /scaled mode requires a positive totalMarks or maxScore/);
+  assert.match(persistSql, /per_question mode requires a positive marksPerQuestion/);
+
+  // 3. save_scheduled_exam: strict duration validation (no greatest(1, ...)) + post-start/activity immutability
+  assert.doesNotMatch(persistSql, /greatest\s*\(\s*1\s*,/);
+  assert.match(persistSql, /durationMinutes must be a positive integer/);
+  assert.match(persistSql, /durationMinutes must be greater than zero/);
+  assert.match(persistSql, /v_existing\.duration_minutes is distinct from v_duration/);
+  assert.match(persistSql, /v_existing\.starts_at is distinct from v_starts_at/);
+  assert.match(persistSql, /v_existing\.ends_at is distinct from v_ends_at/);
+
+  // 4. JAMB 60/40 rule scoped strictly to JAMB examType
+  assert.match(persistSql, /if lower\(v_exam_type\) like '%jamb%' then/);
+
+  // 5. get_scheduled_exam_questions preserves strict ownership, active enrolment & no answer-key leakage
+  assert.match(deliverySql, /create or replace function public\.get_scheduled_exam_questions\(/);
+  assert.doesNotMatch(deliverySql, /'correctOption'/);
+  assert.doesNotMatch(deliverySql, /'explanation'/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

@@ -21,7 +21,8 @@ import { supabase } from '../supabaseClient';
 import {
   completeSchoolFirstLoginPasswordChange,
   fetchExamHistory,
-  startPracticeAttemptViaRpc
+  startPracticeAttemptViaRpc,
+  fetchScheduledExamQuestionsViaRpc
 } from '../services/supabaseService';
 import { 
   getAllSubjects, 
@@ -376,28 +377,81 @@ export default function StudentDashboard({
     }
   };
 
-  const handleLaunchScheduledExam = (exam) => {
-    const config = {
-      examType: exam.examType?.toUpperCase() || 'JAMB UTME',
-      candidateName: liveStudent.fullName,
-      candidateReg: liveStudent.username,
-      candidateId: liveStudent.id,
-      candidatePasscode: liveStudent.password,
-      candidateEmail: liveStudent.email || '',
-      category: 'Institution Scheduled Mock',
-      isCandidateSession: true,
-      isSelfRegistered: false,
-      showImmediateResult: false, // Scheduled mocks require admin approval before result release
-      subjects: exam.subjectIds || ['english', 'mathematics', 'physics', 'chemistry'],
-      durationMinutes: exam.durationMinutes || 120,
-      endsAt: exam.endsAt || null,
-      isScheduled: true,
-      scheduledExamId: exam.id,
-      scheduledExamTitle: exam.title,
-      questionsBySubject: resolveLiveScheduledExamQuestions(exam)
-    };
+  const handleLaunchScheduledExam = async (exam) => {
+    if (isLaunchingPracticeRef.current) return;
+    isLaunchingPracticeRef.current = true;
+    setIsStartingPractice(true);
+    setLaunchError('');
 
-    onStartExam(config);
+    try {
+      const { data: sessData } = await supabase.auth.getSession();
+      const hasAuthSession = Boolean(sessData?.session?.user);
+      let authoritativeQuestions = null;
+      let authoritativeSubjects = exam.subjectIds || ['english', 'mathematics', 'physics', 'chemistry'];
+      let authoritativeMarkingConfig = exam.markingConfig || null;
+
+      if (hasAuthSession) {
+        const rpcRes = await fetchScheduledExamQuestionsViaRpc(exam.id);
+        if (!rpcRes.success || !rpcRes.questionsBySubject) {
+          if (rpcRes.errorType === 'missing_rpc') {
+            setLaunchError('Scheduled examination service is temporarily unavailable. Please try again shortly or contact support.');
+          } else if (rpcRes.errorType === 'unauthorised') {
+            setLaunchError('You are not authorised to access this scheduled examination.');
+          } else {
+            setLaunchError(rpcRes.error?.message || 'Scheduled examination questions could not be loaded. Please contact your administrator.');
+          }
+          return;
+        }
+
+        const returnedSubjects = Object.keys(rpcRes.questionsBySubject).filter(
+          (s) => Array.isArray(rpcRes.questionsBySubject[s]) && rpcRes.questionsBySubject[s].length > 0
+        );
+        const totalReturned = returnedSubjects.reduce(
+          (sum, s) => sum + rpcRes.questionsBySubject[s].length,
+          0
+        );
+        if (returnedSubjects.length === 0 || totalReturned === 0 || (rpcRes.totalQuestions > 0 && totalReturned !== rpcRes.totalQuestions)) {
+          setLaunchError('Scheduled examination configuration is incomplete. Please contact your administrator.');
+          return;
+        }
+
+        const configuredOrder = (rpcRes.subjectIds?.length > 0 ? rpcRes.subjectIds : authoritativeSubjects)
+          .filter((s) => returnedSubjects.includes(s));
+        authoritativeSubjects = configuredOrder.length > 0 ? configuredOrder : returnedSubjects;
+        authoritativeQuestions = rpcRes.questionsBySubject;
+        authoritativeMarkingConfig = rpcRes.markingConfig || authoritativeMarkingConfig;
+      } else {
+        authoritativeQuestions = resolveLiveScheduledExamQuestions(exam);
+      }
+
+      const config = {
+        examType: exam.examType?.toUpperCase() || 'JAMB UTME',
+        candidateName: liveStudent.fullName,
+        candidateReg: liveStudent.username,
+        candidateId: liveStudent.id,
+        candidatePasscode: liveStudent.password,
+        candidateEmail: liveStudent.email || '',
+        category: 'Institution Scheduled Mock',
+        isCandidateSession: true,
+        isSelfRegistered: false,
+        showImmediateResult: false, // Scheduled mocks require admin approval before result release
+        subjects: authoritativeSubjects,
+        durationMinutes: exam.durationMinutes || 120,
+        endsAt: exam.endsAt || null,
+        isScheduled: true,
+        scheduledExamId: exam.id,
+        scheduledExamTitle: exam.title,
+        markingConfig: authoritativeMarkingConfig,
+        questionsBySubject: authoritativeQuestions
+      };
+
+      onStartExam(config);
+    } catch {
+      setLaunchError('Scheduled examination could not be loaded. Please check your connection and try again.');
+    } finally {
+      isLaunchingPracticeRef.current = false;
+      setIsStartingPractice(false);
+    }
   };
 
   if (!liveStudent?.id || !['independent', 'institutional'].includes(liveStudent?.candidateType)) {
@@ -1758,6 +1812,13 @@ export default function StudentDashboard({
                 Official institutional mock examinations scheduled by your administrator.
               </p>
             </div>
+
+            {launchError && (
+              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2">
+                <AlertCircle size={16} className="shrink-0" />
+                <span>{launchError}</span>
+              </div>
+            )}
 
             {visibleScheduledExams.length === 0 ? (
               <EmptyState

@@ -7,12 +7,15 @@ import {
   deleteCandidateRecord,
   fetchQuestions,
   createQuestion,
+  bulkCreateQuestions,
+  recoverQuestionsViaRpc,
   updateQuestionRecord,
   deleteQuestionRecord,
   fetchScheduledExams,
   createScheduledExam,
   updateScheduledExamRecord,
   deleteScheduledExamRecord,
+  saveScheduledExamViaRpc,
   fetchExamHistory,
   createExamHistoryRecord
 } from '../services/supabaseService';
@@ -867,22 +870,73 @@ export const autoReleaseExpiredMockQuestions = () => {
   return totalReleased;
 };
 
-export const bulkAddQuestions = (newQuestions) => {
-  const bank = getQuestionBank();
-  let count = 0;
-  newQuestions.forEach(q => {
-    const sub = q.subject || 'english';
-    if (!bank[sub]) bank[sub] = [];
-    const formatted = {
-      ...q,
-      id: `q-imp-${Date.now()}-${count++}-${Math.random().toString(36).substr(2, 6)}`
+export const bulkAddQuestions = async (newQuestions) => {
+  const list = Array.isArray(newQuestions) ? newQuestions : [];
+  const invalid = list.filter(
+    (q) => !q || !q.subject || !String(q.question || '').trim() || !Array.isArray(q.options) || q.options.length === 0 || !q.correctOption
+  );
+  if (invalid.length > 0) {
+    return {
+      success: false,
+      importedCount: 0,
+      confirmedIds: [],
+      failedRecords: list,
+      error: new Error(`${invalid.length} question(s) are missing required fields (subject, question, options, or correctOption).`)
     };
-    bank[sub].unshift(formatted);
-    // Sync to Supabase
-    createQuestion(formatted).catch(e => console.warn('Supabase bulk question write error', e));
+  }
+
+  let count = 0;
+  const formattedList = list.map((q) => ({
+    ...q,
+    id: q.id || `q-imp-${Date.now()}-${count++}-${Math.random().toString(36).substr(2, 6)}`
+  }));
+
+  const res = await bulkCreateQuestions(formattedList, { chunkSize: 100 });
+  const confirmedSet = new Set(res.confirmedIds || []);
+
+  if (confirmedSet.size > 0) {
+    const bank = getQuestionBank();
+    formattedList.forEach((formatted) => {
+      if (!confirmedSet.has(formatted.id)) return;
+      const sub = (formatted.subject || 'english').toLowerCase();
+      if (!bank[sub]) bank[sub] = [];
+      if (!bank[sub].some((existing) => existing && existing.id === formatted.id)) {
+        bank[sub].unshift(formatted);
+      }
+    });
+    saveQuestionBank(bank);
+  }
+
+  return {
+    success: Boolean(res.success),
+    importedCount: confirmedSet.size,
+    confirmedIds: res.confirmedIds || [],
+    failedRecords: res.failedRecords || [],
+    error: res.error || null
+  };
+};
+
+export const recoverImportedQuestions = async (questions) => {
+  const list = Array.isArray(questions) ? questions : [];
+  if (list.some((q) => !q || !q.id)) {
+    return {
+      success: false,
+      error: new Error('Every recovery question record must preserve its original ID.')
+    };
+  }
+  const res = await recoverQuestionsViaRpc(list);
+  if (!res.success) return res;
+
+  const bank = getQuestionBank();
+  list.forEach((q) => {
+    const sub = (q.subject || 'english').toLowerCase();
+    if (!bank[sub]) bank[sub] = [];
+    if (!bank[sub].some((existing) => existing && existing.id === q.id)) {
+      bank[sub].unshift(q);
+    }
   });
   saveQuestionBank(bank);
-  return newQuestions.length;
+  return res;
 };
 
 // ============================================================================
@@ -927,6 +981,40 @@ export const saveScheduledExams = (exams) => {
   } catch (err) {
     console.error('Failed to save scheduled exams', err);
   }
+};
+
+export const saveScheduledExamAuthoritatively = async (exam, isUpdate = false) => {
+  const res = await saveScheduledExamViaRpc(exam, isUpdate);
+  if (!res.success) {
+    return { success: false, error: res.error };
+  }
+  const savedId = res.data?.id || exam.id;
+  const savedQbs = res.data?.questionsBySubject || exam.questionsBySubject;
+  const exams = getScheduledExams();
+  if (isUpdate) {
+    const idx = exams.findIndex((e) => e.id === savedId);
+    const updated = {
+      ...(idx >= 0 ? exams[idx] : {}),
+      ...exam,
+      id: savedId,
+      questionsBySubject: savedQbs,
+      updatedAt: new Date().toISOString()
+    };
+    if (idx >= 0) exams[idx] = updated;
+    else exams.unshift(updated);
+    saveScheduledExams(exams);
+    return { success: true, exam: updated };
+  }
+  const newExam = {
+    ...exam,
+    id: savedId,
+    questionsBySubject: savedQbs,
+    submissions: exam.submissions || [],
+    createdAt: exam.createdAt || new Date().toISOString()
+  };
+  exams.unshift(newExam);
+  saveScheduledExams(exams);
+  return { success: true, exam: newExam };
 };
 
 export const addScheduledExam = (exam) => {
@@ -982,20 +1070,26 @@ export const resolveLiveScheduledExamQuestions = (exam) => {
 
   subjectIds.forEach(subId => {
     const livePool = bank[subId] || [];
+    const configured = Array.isArray(storedBySub[subId]) ? storedBySub[subId] : [];
 
-    if (strategy === 'manual_pick') {
-      const picked = storedBySub[subId] || [];
-      if (picked.length > 0 && livePool.length > 0) {
+    // Always prefer administrator-configured questions when present (regardless of selectionStrategy)
+    if (configured.length > 0) {
+      if (livePool.length > 0) {
         const liveById = new Map(livePool.map(q => [q.id, q]));
-        resolved[subId] = picked.map(oldQ => liveById.get(oldQ.id) || oldQ);
+        resolved[subId] = configured
+          .map(oldQ => {
+            const qid = typeof oldQ === 'string' ? oldQ : oldQ?.id;
+            return (qid && liveById.get(qid)) || (typeof oldQ === 'object' ? oldQ : null);
+          })
+          .filter(Boolean);
       } else {
-        resolved[subId] = picked;
+        resolved[subId] = configured;
       }
       return;
     }
 
     if (livePool.length === 0) {
-      resolved[subId] = storedBySub[subId] || [];
+      resolved[subId] = [];
       return;
     }
 

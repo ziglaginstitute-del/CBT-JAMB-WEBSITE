@@ -7,13 +7,13 @@ import {
 } from 'lucide-react';
 import MathText from './MathText';
 import { 
-  getScheduledExams, addScheduledExam, updateScheduledExam,
+  getScheduledExams, saveScheduledExamAuthoritatively,
   deleteScheduledExam, getQuestionBank, resolveLiveScheduledExamQuestions,
   releaseExamMockQuestionsToGeneralBank, autoReleaseExpiredMockQuestions,
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
-import { releaseExamResultsViaRpc } from '../services/supabaseService';
+import { fetchQuestions, releaseExamResultsViaRpc } from '../services/supabaseService';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
 
@@ -231,7 +231,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     });
   };
 
-  const handleCreateExam = (e) => {
+  const handleCreateExam = async (e) => {
     e.preventDefault();
     if (!title.trim()) {
       setFormError('Exam title is required.');
@@ -296,7 +296,31 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
 
     const finalPin = accessCode.trim().replace(/[^0-9]/g, '') || Math.floor(100000 + Math.random() * 900000).toString();
 
+    // Validate selected questions against authoritative Supabase question bank & store lean { id } references
+    const remoteBank = await fetchQuestions();
+    if (!remoteBank) {
+      setFormError('Could not verify questions against the Supabase question bank. Please check your connection and try again.');
+      return;
+    }
+
+    const questionRefsBySubject = {};
+    for (const subId of selectedSubjects) {
+      const chosen = Array.isArray(questionsBySubject[subId]) ? questionsBySubject[subId] : [];
+      const remoteIds = new Set((remoteBank[subId] || []).map((q) => q?.id).filter(Boolean));
+      const missing = chosen.filter((q) => !q?.id || !remoteIds.has(q.id));
+      if (chosen.length === 0 || missing.length > 0) {
+        setFormError(
+          missing.length > 0
+            ? `${missing.length} selected ${subId} question(s) are not persisted/active in Supabase. Please re-sync or import them first.`
+            : `No active questions selected for ${subId}.`
+        );
+        return;
+      }
+      questionRefsBySubject[subId] = chosen.map((q) => ({ id: q.id }));
+    }
+
     const newExamPayload = {
+      ...(editingExamId ? { id: editingExamId } : {}),
       title: title.trim(),
       accessCode: finalPin,
       examType,
@@ -308,21 +332,23 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       selectedTopics,
       selectionStrategy: questionSelectionMode,
       autoReleaseQuestionsAfterEnd,
-      questionsBySubject
+      questionsBySubject: questionRefsBySubject
     };
 
-    if (editingExamId) {
-      updateScheduledExam(editingExamId, newExamPayload);
-      loadExams();
-      setIsCreatorOpen(false);
-      setEditingExamId(null);
-      showToast(`Scheduled Exam "${title}" updated with latest questions!`);
-    } else {
-      addScheduledExam({ ...newExamPayload, submissions: [] });
-      loadExams();
-      setIsCreatorOpen(false);
-      showToast(`Batch Exam "${title}" scheduled successfully!`);
+    const saveRes = await saveScheduledExamAuthoritatively(newExamPayload, Boolean(editingExamId));
+    if (!saveRes.success) {
+      setFormError(saveRes.error?.message || 'Server validation rejected this scheduled examination configuration.');
+      return;
     }
+
+    loadExams();
+    setIsCreatorOpen(false);
+    setEditingExamId(null);
+    showToast(
+      editingExamId
+        ? `Scheduled Exam "${title}" updated and validated!`
+        : `Batch Exam "${title}" scheduled and validated!`
+    );
   };
 
   const handleDelete = (id) => {

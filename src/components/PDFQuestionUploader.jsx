@@ -74,6 +74,8 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
   const [editingIndex, setEditingIndex] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [isImporting, setIsImporting] = useState(false);
+  const [failedImportRecords, setFailedImportRecords] = useState([]);
 
   const allSubjects = getAllSubjects();
 
@@ -471,17 +473,38 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
     setParsedQuestions(prev => prev.filter((_, i) => i !== idx));
   };
 
-  const handleCommitImport = () => {
-    const toImport = parsedQuestions
-      .filter((_, idx) => !!selectedQuestions[idx])
-      .map(q => ({ ...q, mockOnly: q.mockOnly !== undefined ? q.mockOnly : targetMockOnly }));
+  const handleCommitImport = async (recordsToCommit = null) => {
+    if (isImporting) return;
+    const toImport = Array.isArray(recordsToCommit)
+      ? recordsToCommit
+      : parsedQuestions
+          .filter((_, idx) => !!selectedQuestions[idx])
+          .map(q => ({ ...q, mockOnly: q.mockOnly !== undefined ? q.mockOnly : targetMockOnly }));
     if (toImport.length === 0) {
       setErrorMsg('Please select at least one question to import.');
       return;
     }
 
-    const count = bulkAddQuestions(toImport);
-    onImportComplete(count);
+    setIsImporting(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await bulkAddQuestions(toImport);
+      if (res.success) {
+        setFailedImportRecords([]);
+        onImportComplete(res.importedCount);
+      } else {
+        setFailedImportRecords(res.failedRecords || []);
+        const msg = res.importedCount > 0
+          ? `Partially imported ${res.importedCount} question(s), but ${(res.failedRecords || []).length} failed to persist to Supabase. Use "Retry Failed" to complete without duplicating saved records.`
+          : (res.error?.message || 'Could not persist questions to Supabase. Local bank was not updated.');
+        setErrorMsg(msg);
+      }
+    } catch (err) {
+      setErrorMsg(err?.message || 'Unexpected error while persisting imported questions.');
+    } finally {
+      setIsImporting(false);
+    }
   };
 
   const loadSampleData = () => {
@@ -1168,13 +1191,26 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                 <span>Auto-Format Math to LaTeX</span>
               </button>
 
+              {failedImportRecords.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleCommitImport(failedImportRecords)}
+                  disabled={isImporting}
+                  className="px-4 py-2.5 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition disabled:opacity-40 flex items-center gap-2"
+                >
+                  <RefreshCw size={14} className={isImporting ? 'animate-spin' : ''} />
+                  <span>Retry Failed ({failedImportRecords.length})</span>
+                </button>
+              )}
+
               <button
-                onClick={handleCommitImport}
-                disabled={selectedCount === 0}
+                type="button"
+                onClick={() => handleCommitImport()}
+                disabled={selectedCount === 0 || isImporting}
                 className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-lg shadow-emerald-600/30 disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
               >
                 <Check size={16} />
-                <span>Commit & Save {selectedCount} Questions</span>
+                <span>{isImporting ? 'Persisting to Supabase...' : `Commit & Save ${selectedCount} Questions`}</span>
               </button>
             </div>
           </div>
