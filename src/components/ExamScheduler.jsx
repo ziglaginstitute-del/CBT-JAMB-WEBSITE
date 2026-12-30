@@ -10,10 +10,10 @@ import {
   getScheduledExams, saveScheduledExamAuthoritatively,
   deleteScheduledExam, getQuestionBank, resolveLiveScheduledExamQuestions,
   releaseExamMockQuestionsToGeneralBank, autoReleaseExpiredMockQuestions,
-  syncFromSupabase, getAllSubjects, approveScheduledExamResults 
+  syncFromSupabase, getAllSubjects, approveScheduledExamResults, getCandidates 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
-import { fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc, setScheduledExamProctoringViaRpc } from '../services/supabaseService';
+import { fetchCandidates, fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc, setScheduledExamProctoringViaRpc } from '../services/supabaseService';
 import { getActiveInstitution } from '../services/tenantService';
 import TheoryGradingModal from './TheoryGradingModal';
 import { SUBJECTS } from '../data/questions';
@@ -59,18 +59,27 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setAllSubjects(getAllSubjects());
   }, []);
 
-  const mergeExamHistorySubmissions = (examList, historyList) => {
+  const mergeExamHistorySubmissions = (examList, historyList, candidateList = []) => {
+    const candById = new Map();
+    (Array.isArray(candidateList) ? candidateList : []).forEach((c) => {
+      if (c?.id) candById.set(c.id, c);
+    });
+
     const byExamId = new Map();
     (Array.isArray(historyList) ? historyList : []).forEach((h) => {
       if (!h?.scheduledExamId) return;
       if (!byExamId.has(h.scheduledExamId)) byExamId.set(h.scheduledExamId, []);
+      const cand = candById.get(h.candidateId) || null;
+      const resolvedName = h.candidateName || cand?.fullName || h.candidateId;
+      const resolvedUsername = cand?.username || h.candidateId;
       byExamId.get(h.scheduledExamId).push({
         id: h.id,
         attemptId: h.id,
         candidateRecordId: h.candidateId,
-        candidateId: h.candidateId,
-        fullName: h.candidateName || h.candidateId,
-        username: h.candidateId,
+        candidateId: resolvedUsername,
+        candidateName: resolvedName,
+        fullName: resolvedName,
+        username: resolvedUsername,
         totalScore: Number(h.totalScore ?? h.score ?? 0),
         maxScore: Number(h.maxScore ?? 100),
         percentage: Number(h.percentage ?? 0),
@@ -95,11 +104,19 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       rpcSubs.forEach((s) => {
         const key = s.candidateRecordId || s.candidateId || s.id;
         const prev = mergedByCand.get(key) || {};
+        const bestName = (s.candidateName && s.candidateName !== s.candidateRecordId)
+          ? s.candidateName
+          : (prev.candidateName || prev.fullName || s.candidateName);
+        const bestUsername = (s.username && s.username !== s.candidateRecordId)
+          ? s.username
+          : (prev.username || prev.candidateId || s.username);
         mergedByCand.set(key, {
           ...prev,
           ...s,
-          fullName: (s.fullName && s.fullName !== s.candidateId) ? s.fullName : (prev.fullName || s.fullName),
-          username: prev.username || s.username
+          candidateName: bestName,
+          fullName: bestName,
+          username: bestUsername,
+          candidateId: bestUsername
         });
       });
       return { ...exam, submissions: Array.from(mergedByCand.values()) };
@@ -112,11 +129,16 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setAllSubjects(getAllSubjects());
     Promise.all([
       syncFromSupabase().catch(() => null),
-      fetchExamHistory().catch(() => null)
-    ]).then(([, historyList]) => {
+      fetchExamHistory().catch(() => null),
+      fetchCandidates().catch(() => null)
+    ]).then(([, historyList, remoteCandidates]) => {
       autoReleaseExpiredMockQuestions();
       const baseExams = getScheduledExams();
-      const mergedExams = mergeExamHistorySubmissions(baseExams, historyList);
+      const localCands = getCandidates() || [];
+      const candList = Array.isArray(remoteCandidates) && remoteCandidates.length > 0
+        ? remoteCandidates
+        : localCands;
+      const mergedExams = mergeExamHistorySubmissions(baseExams, historyList, candList);
       setExams(mergedExams);
       setAllSubjects(getAllSubjects());
       setViewingSubmissionsExam((prev) => (prev ? (mergedExams.find((e) => e.id === prev.id) || prev) : null));
@@ -1006,7 +1028,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                                 {item.subjectName}
                               </span>
                               <div className="font-bold text-white text-xs truncate">
-                                {item.winner.candidateName}
+                                {item.winner.candidateName || item.winner.fullName || item.winner.candidateId}
                               </div>
                               <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-800/80">
                                 <span className="text-slate-400 font-mono truncate">{item.winner.candidateId}</span>
@@ -1052,7 +1074,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                                     #{sub.rank}
                                   </span>
                                 </td>
-                                <td className="py-3 font-bold text-white">{sub.candidateName}</td>
+                                <td className="py-3 font-bold text-white">{sub.candidateName || sub.fullName || sub.candidateId}</td>
                                 <td className="py-3 font-mono text-slate-400">{sub.candidateId}</td>
                                 <td className="py-3 font-mono font-bold text-sky-400 text-sm">
                                   {sub.totalScore} / {sub.maxScore || 400}

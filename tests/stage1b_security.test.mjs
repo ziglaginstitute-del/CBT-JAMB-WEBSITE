@@ -1156,8 +1156,8 @@ test('33. Final SQL review: recovery metadata fidelity, theory format handling, 
 test('34. ExamScheduler syncs exam_history for result release/withholding & supports custom subject-based exams', async () => {
   const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
 
-  assert.match(schedJsx, /import \{ fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc, setScheduledExamProctoringViaRpc \} from '\.\.\/services\/supabaseService';/);
-  assert.match(schedJsx, /const mergeExamHistorySubmissions = \(examList, historyList\) =>/);
+  assert.match(schedJsx, /import \{ fetchCandidates, fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc, setScheduledExamProctoringViaRpc \} from '\.\.\/services\/supabaseService';/);
+  assert.match(schedJsx, /const mergeExamHistorySubmissions = \(examList, historyList, candidateList = \[\]\) =>/);
   assert.match(schedJsx, /Release Results \(\{pendingCount\} Pending\)/);
   assert.match(schedJsx, /Release Results \(0 Submitted\)/);
   assert.match(schedJsx, /Released ✓ \(Withhold\)/);
@@ -1220,6 +1220,13 @@ test('37. StudentDashboard trusts authoritative serverExamHistory over stale loc
   assert.ok(serverCheckIdx > -1, 'Expected serverMatch lookup against serverExamHistory');
   assert.ok(localWithheldIdx > serverCheckIdx, 'Expected serverExamHistory check to run before stale localStorage resultsReleased === false check');
   assert.match(dashJsx, /if \(serverMatch\) \{\s*return Boolean\(serverMatch\.resultsReleased\);\s*\}/);
+});
+
+test('38. ExamScheduler resolves candidateName and username from candidates for approved mock results', async () => {
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+  assert.match(schedJsx, /candidateName: resolvedName/);
+  assert.match(schedJsx, /username: resolvedUsername/);
+  assert.match(schedJsx, /sub\.candidateName \|\| sub\.fullName \|\| sub\.candidateId/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
