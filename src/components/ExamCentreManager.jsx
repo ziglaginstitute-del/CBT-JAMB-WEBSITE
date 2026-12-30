@@ -7,6 +7,7 @@ import {
   getExamCentres, addExamCentre, deleteExamCentre,
   allocateSeatsForCentre, markCandidateAttendance
 } from '../utils/centreStorage';
+import { setCandidateAttendanceViaRpc } from '../services/supabaseService';
 import { getCandidates } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
 import { Card, StatusBadge, EmptyState, Button } from './ui';
@@ -78,8 +79,12 @@ export default function ExamCentreManager() {
     showToast(`Allocated ${count} computer seat(s) in ${centre.name}.`);
   };
 
-  const handleAttendance = (candId, status) => {
+  const handleAttendance = async (candId, status) => {
     markCandidateAttendance(candId, status);
+    const rpcRes = await setCandidateAttendanceViaRpc(candId, status);
+    if (!rpcRes.success && rpcRes.error?.code !== '42883' && rpcRes.error?.code !== 'PGRST202') {
+      showToast(rpcRes.error?.message || 'Could not sync attendance to server.');
+    }
     logAdminAction({
       action: 'mark_attendance',
       target: candId,

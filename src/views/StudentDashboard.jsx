@@ -91,6 +91,9 @@ export default function StudentDashboard({
   const [wassceFormat, setWassceFormat] = useState('objective'); // 'objective' | 'theory'
   const [isUntimed, setIsUntimed] = useState(false);
   const [launchError, setLaunchError] = useState('');
+  const [hallPinPromptExam, setHallPinPromptExam] = useState(null);
+  const [hallPinInput, setHallPinInput] = useState('');
+  const [hallPinError, setHallPinError] = useState('');
   const [isStartingPractice, setIsStartingPractice] = useState(false);
   const isLaunchingPracticeRef = React.useRef(false);
   const [liveStudent, setLiveStudent] = useState(student);
@@ -377,7 +380,15 @@ export default function StudentDashboard({
     }
   };
 
-  const handleLaunchScheduledExam = async (exam) => {
+  const handleLaunchScheduledExam = async (exam, suppliedHallPin = null) => {
+    const isSchoolExam = exam?.ownerType === 'institution' || Boolean(exam?.institutionId);
+    if (isSchoolExam && exam?.requireHallPin && !suppliedHallPin) {
+      setHallPinInput('');
+      setHallPinError('');
+      setHallPinPromptExam(exam);
+      return;
+    }
+
     if (isLaunchingPracticeRef.current) return;
     isLaunchingPracticeRef.current = true;
     setIsStartingPractice(true);
@@ -391,10 +402,16 @@ export default function StudentDashboard({
       let authoritativeMarkingConfig = exam.markingConfig || null;
 
       if (hasAuthSession) {
-        const rpcRes = await fetchScheduledExamQuestionsViaRpc(exam.id);
+        const rpcRes = await fetchScheduledExamQuestionsViaRpc(exam.id, suppliedHallPin);
         if (!rpcRes.success || !rpcRes.questionsBySubject) {
           if (rpcRes.errorType === 'missing_rpc') {
             setLaunchError('Scheduled examination service is temporarily unavailable. Please try again shortly or contact support.');
+          } else if (rpcRes.errorType === 'venue_checkin_required') {
+            setHallPinPromptExam(null);
+            setLaunchError(rpcRes.error?.message || 'Venue check-in required: please check in with your school exam supervisor at the venue to unlock this examination.');
+          } else if (rpcRes.errorType === 'hall_pin_required') {
+            setHallPinError(rpcRes.error?.message || 'Invalid or missing Hall Access PIN.');
+            setHallPinPromptExam(exam);
           } else if (rpcRes.errorType === 'unauthorised') {
             setLaunchError('You are not authorised to access this scheduled examination.');
           } else {
@@ -402,6 +419,7 @@ export default function StudentDashboard({
           }
           return;
         }
+        setHallPinPromptExam(null);
 
         const returnedSubjects = Object.keys(rpcRes.questionsBySubject).filter(
           (s) => Array.isArray(rpcRes.questionsBySubject[s]) && rpcRes.questionsBySubject[s].length > 0
@@ -2148,6 +2166,64 @@ export default function StudentDashboard({
               <Button type="submit" variant="teal" size="lg" loading={isSavingPw} className="w-full">
                 Save Password & Enter Dashboard
               </Button>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {/* Hall Access PIN Modal for School-Only Venue-Proctored Exams */}
+      {hallPinPromptExam && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <Card className="w-full max-w-md p-6 space-y-4 shadow-2xl border border-slate-200 dark:border-slate-700">
+            <div className="space-y-1">
+              <h3 className="text-lg font-bold text-[#102A43] dark:text-white">
+                School Exam Hall Verification
+              </h3>
+              <p className="text-xs text-[#64748B] dark:text-slate-400">
+                Enter the 6-digit Hall Access PIN announced by your school exam supervisor to unlock{' '}
+                <strong className="text-[#102A43] dark:text-white">{hallPinPromptExam.title}</strong>.
+              </p>
+            </div>
+            {hallPinError && (
+              <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-400">
+                {hallPinError}
+              </div>
+            )}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!hallPinInput.trim()) {
+                  setHallPinError('Please enter the Hall Access PIN.');
+                  return;
+                }
+                handleLaunchScheduledExam(hallPinPromptExam, hallPinInput.trim());
+              }}
+              className="space-y-3"
+            >
+              <input
+                type="text"
+                autoFocus
+                maxLength={12}
+                value={hallPinInput}
+                onChange={(e) => setHallPinInput(e.target.value)}
+                placeholder="Enter Hall Access PIN"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-900 text-center font-mono text-lg font-bold tracking-widest text-[#102A43] dark:text-white"
+              />
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setHallPinPromptExam(null);
+                    setHallPinError('');
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" variant="teal" loading={isStartingPractice}>
+                  Verify &amp; Start Exam
+                </Button>
+              </div>
             </form>
           </Card>
         </div>

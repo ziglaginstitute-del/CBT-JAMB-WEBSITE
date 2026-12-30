@@ -1058,6 +1058,8 @@ export const fetchScheduledExams = async () => {
       endsAt: row.ends_at,
       questionsBySubject: row.questions_by_subject || {},
       submissions: row.submissions || [],
+      requireVenueCheckin: Boolean(row.require_venue_checkin),
+      requireHallPin: Boolean(row.require_hall_pin),
       createdAt: row.created_at
     }));
   } catch (err) {
@@ -1374,17 +1376,23 @@ export const releaseExamResultsViaRpc = async ({
  * Authoritative scheduled examination question delivery RPC.
  * Returns exact configured questions from scheduled_exams.questions_by_subject WITHOUT answer keys.
  */
-export const fetchScheduledExamQuestionsViaRpc = async (scheduledExamId) => {
+export const fetchScheduledExamQuestionsViaRpc = async (scheduledExamId, accessCode = null) => {
   try {
-    const { data, error } = await supabase.rpc('get_scheduled_exam_questions', {
-      p_scheduled_exam_id: scheduledExamId
-    });
+    const rpcParams = { p_scheduled_exam_id: scheduledExamId };
+    if (accessCode !== null && accessCode !== undefined && String(accessCode).trim() !== '') {
+      rpcParams.p_access_code = String(accessCode).trim();
+    }
+    const { data, error } = await supabase.rpc('get_scheduled_exam_questions', rpcParams);
     const rawMsg = String(error?.message || '');
     const errCode = error?.code ? String(error.code) : null;
     let errorType = null;
     if (error || !data?.success) {
       if (errCode === '42883' || errCode === 'PGRST202') {
         errorType = 'missing_rpc';
+      } else if (/venue check-in required/i.test(rawMsg)) {
+        errorType = 'venue_checkin_required';
+      } else if (/hall access pin/i.test(rawMsg)) {
+        errorType = 'hall_pin_required';
       } else if (/unauthorised|authentication/i.test(rawMsg)) {
         errorType = 'unauthorised';
       } else if (/inactive|incomplete|no valid configured|not found|closed/i.test(rawMsg)) {
@@ -1834,5 +1842,38 @@ export const suggestTheoryGradeViaAi = async (payload) => {
       aiConfigured: false,
       error: err?.message || 'AI grading suggestion unavailable. Enter marks manually.'
     };
+  }
+};
+
+export const setCandidateAttendanceViaRpc = async (candidateId, attendanceStatus) => {
+  if (!supabase) return { success: false, error: { message: 'Supabase is not configured.' } };
+  try {
+    const { data, error } = await supabase.rpc('set_candidate_attendance', {
+      p_candidate_id: candidateId,
+      p_attendance_status: attendanceStatus
+    });
+    if (error) return { success: false, error };
+    return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+export const setScheduledExamProctoringViaRpc = async ({
+  scheduledExamId,
+  requireVenueCheckin = false,
+  requireHallPin = false
+}) => {
+  if (!supabase) return { success: false, error: { message: 'Supabase is not configured.' } };
+  try {
+    const { data, error } = await supabase.rpc('set_scheduled_exam_proctoring', {
+      p_scheduled_exam_id: scheduledExamId,
+      p_require_venue_checkin: Boolean(requireVenueCheckin),
+      p_require_hall_pin: Boolean(requireHallPin)
+    });
+    if (error) return { success: false, error };
+    return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
   }
 };

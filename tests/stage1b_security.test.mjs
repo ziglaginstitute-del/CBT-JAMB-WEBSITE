@@ -1049,8 +1049,8 @@ test('31. Authoritative scheduled exam question delivery RPC, frontend validatio
   // 9-10. Service wrapper & StudentDashboard authoritative launch (no local fallback when authenticated)
   assert.match(svcJs, /export const fetchScheduledExamQuestionsViaRpc = async/);
   assert.match(svcJs, /supabase\.rpc\('get_scheduled_exam_questions'/);
-  assert.match(dashJsx, /const handleLaunchScheduledExam = async \(exam\) =>/);
-  assert.match(dashJsx, /const rpcRes = await fetchScheduledExamQuestionsViaRpc\(exam\.id\);/);
+  assert.match(dashJsx, /const handleLaunchScheduledExam = async \(exam, suppliedHallPin = null\) =>/);
+  assert.match(dashJsx, /const rpcRes = await fetchScheduledExamQuestionsViaRpc\(exam\.id, suppliedHallPin\);/);
   assert.match(dashJsx, /if \(!rpcRes\.success \|\| !rpcRes\.questionsBySubject\)/);
 
   // 11. storage.js prefers configured questionsBySubject regardless of selectionStrategy
@@ -1156,7 +1156,7 @@ test('33. Final SQL review: recovery metadata fidelity, theory format handling, 
 test('34. ExamScheduler syncs exam_history for result release/withholding & supports custom subject-based exams', async () => {
   const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
 
-  assert.match(schedJsx, /import \{ fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc \} from '\.\.\/services\/supabaseService';/);
+  assert.match(schedJsx, /import \{ fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc, setScheduledExamProctoringViaRpc \} from '\.\.\/services\/supabaseService';/);
   assert.match(schedJsx, /const mergeExamHistorySubmissions = \(examList, historyList\) =>/);
   assert.match(schedJsx, /Release Results \(\{pendingCount\} Pending\)/);
   assert.match(schedJsx, /Release Results \(0 Submitted\)/);
@@ -1189,6 +1189,27 @@ test('35. Option B theory & calculative grading: storage RLS, theory-safe submis
   assert.match(modalJsx, /suggestTheoryGradeViaAi/);
   assert.match(schedJsx, /Grade Theory/);
   assert.match(svcJs, /export const gradeTheoryAttemptViaRpc =/);
+});
+
+test('36. School-only venue proctoring: supervisor check-in & Hall PIN enforced strictly for institution exams, never platform-wide', async () => {
+  const proctorSql = fs.readFileSync(path.join(rootDir, 'supabase_school_venue_proctoring.sql'), 'utf8');
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  const centreJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamCentreManager.jsx'), 'utf8');
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+
+  assert.match(proctorSql, /create or replace function public\.set_candidate_attendance\(/);
+  assert.match(proctorSql, /create or replace function public\.set_scheduled_exam_proctoring\(/);
+  assert.match(proctorSql, /Platform-wide exams never enforce school venue check-in or hall PIN/);
+  assert.match(proctorSql, /if v_exam\.owner_type = 'institution' or v_exam\.visibility = 'institution_private' then[\s\S]*?Venue check-in required/);
+  assert.match(proctorSql, /Invalid or missing Hall Access PIN/);
+
+  assert.match(svcJs, /export const setCandidateAttendanceViaRpc =/);
+  assert.match(svcJs, /export const setScheduledExamProctoringViaRpc =/);
+  assert.match(centreJsx, /setCandidateAttendanceViaRpc\(candId, status\)/);
+  assert.match(schedJsx, /School Venue Proctoring \(School Candidates Only\)/);
+  assert.match(dashJsx, /School Exam Hall Verification/);
+  assert.match(dashJsx, /fetchScheduledExamQuestionsViaRpc\(exam\.id, suppliedHallPin\)/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

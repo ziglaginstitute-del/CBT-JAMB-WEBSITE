@@ -13,7 +13,8 @@ import {
   syncFromSupabase, getAllSubjects, approveScheduledExamResults 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
-import { fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc } from '../services/supabaseService';
+import { fetchExamHistory, fetchQuestions, releaseExamResultsViaRpc, setScheduledExamProctoringViaRpc } from '../services/supabaseService';
+import { getActiveInstitution } from '../services/tenantService';
 import TheoryGradingModal from './TheoryGradingModal';
 import { SUBJECTS } from '../data/questions';
 import { getTargetQuestionCountForSubject, DEFAULT_MOCK_QUESTION_COUNTS } from '../data/defaultSettings';
@@ -48,6 +49,8 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [pickerVisibilityFilter, setPickerVisibilityFilter] = useState('all'); // 'all' | 'mockOnly' | 'general'
   const [autoReleaseQuestionsAfterEnd, setAutoReleaseQuestionsAfterEnd] = useState(false);
   const [markingMode, setMarkingMode] = useState('per_question'); // 'per_question' | 'scaled_100'
+  const [requireVenueCheckin, setRequireVenueCheckin] = useState(true);
+  const [requireHallPin, setRequireHallPin] = useState(true);
   const [formError, setFormError] = useState('');
 
   useEffect(() => {
@@ -160,6 +163,9 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerVisibilityFilter('all');
     setAutoReleaseQuestionsAfterEnd(false);
     setMarkingMode('per_question');
+    const isSchoolScope = Boolean(getActiveInstitution()?.institutionId);
+    setRequireVenueCheckin(isSchoolScope);
+    setRequireHallPin(isSchoolScope);
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -189,6 +195,8 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setPickerVisibilityFilter('all');
     setAutoReleaseQuestionsAfterEnd(Boolean(exam.autoReleaseQuestionsAfterEnd));
     setMarkingMode(exam.markingConfig?.mode === 'scaled' ? 'scaled_100' : 'per_question');
+    setRequireVenueCheckin(Boolean(exam.requireVenueCheckin));
+    setRequireHallPin(Boolean(exam.requireHallPin));
     setFormError('');
     setIsCreatorOpen(true);
   };
@@ -404,6 +412,16 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     if (!saveRes.success) {
       setFormError(saveRes.error?.message || 'Server validation rejected this scheduled examination configuration.');
       return;
+    }
+
+    const activeInstId = getActiveInstitution()?.institutionId || null;
+    const savedExamId = saveRes.exam?.id || newExamPayload.id;
+    if (activeInstId && savedExamId) {
+      await setScheduledExamProctoringViaRpc({
+        scheduledExamId: savedExamId,
+        requireVenueCheckin,
+        requireHallPin
+      });
     }
 
     loadExams();
@@ -1258,6 +1276,39 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   />
                 </div>
               </div>
+
+              {Boolean(getActiveInstitution()?.institutionId) && (
+                <div className="p-3.5 rounded-xl bg-amber-500/5 border border-amber-500/25 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                      School Venue Proctoring (School Candidates Only)
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      Prevents students from taking this exam from home
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs text-slate-200">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={requireVenueCheckin}
+                        onChange={(e) => setRequireVenueCheckin(e.target.checked)}
+                        className="rounded border-slate-600 text-amber-500 focus:ring-amber-500"
+                      />
+                      <span>Require Supervisor Check-In (Checked-In)</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={requireHallPin}
+                        onChange={(e) => setRequireHallPin(e.target.checked)}
+                        className="rounded border-slate-600 text-amber-500 focus:ring-amber-500"
+                      />
+                      <span>Require Hall Access PIN at Start</span>
+                    </label>
+                  </div>
+                </div>
+              )}
 
               {/* Subject Selection & Configurable Question Counts */}
               <div className="space-y-3">
