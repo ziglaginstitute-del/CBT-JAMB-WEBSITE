@@ -127,6 +127,28 @@ export default function StudentDashboard({
       fetchExamHistory(student.id).then((rows) => {
         if (Array.isArray(rows)) {
           setServerExamHistory(rows);
+          const currentRes = liveStudent?.examResult;
+          if (currentRes && currentRes.resultsReleased === false) {
+            const currentAttKey = String(currentRes.attemptId || currentRes.id || '');
+            const releasedMatch = rows.find((sh) =>
+              sh.resultsReleased === true && (
+                (currentAttKey && String(sh.attemptId || sh.id || '') === currentAttKey) ||
+                (!currentAttKey && currentRes.scheduledExamId && sh.scheduledExamId === currentRes.scheduledExamId)
+              )
+            );
+            if (releasedMatch) {
+              updateCandidate(student.id, {
+                examResult: {
+                  ...currentRes,
+                  resultsReleased: true,
+                  totalScore: releasedMatch.totalScore ?? releasedMatch.score ?? currentRes.totalScore,
+                  maxScore: releasedMatch.maxScore ?? currentRes.maxScore,
+                  percentage: releasedMatch.percentage ?? currentRes.percentage,
+                  subjectScores: releasedMatch.subjectScores ?? currentRes.subjectScores
+                }
+              });
+            }
+          }
         }
       }).catch(() => {});
     }
@@ -204,6 +226,15 @@ export default function StudentDashboard({
       }
       return true;
     }
+    // Authoritative Supabase exam_history (protected by RLS) always overrides stale localStorage flags
+    const serverMatch = serverExamHistory.find(
+      (sh) =>
+        (attKey && String(sh.attemptId || sh.id || '') === attKey) ||
+        (!attKey && att.scheduledExamId && sh.scheduledExamId === att.scheduledExamId)
+    );
+    if (serverMatch) {
+      return Boolean(serverMatch.resultsReleased);
+    }
     // If liveStudent.examResult explicitly marks this scheduled exam as withheld/revoked, respect it over stale cache
     if (
       liveStudent?.examResult &&
@@ -214,9 +245,7 @@ export default function StudentDashboard({
     }
     // If serverExamHistory was loaded from Supabase (where RLS hides results_released = false), require presence there
     if (serverExamHistory.length > 0 || isServerAuth) {
-      return serverExamHistory.some(
-        (sh) => sh.resultsReleased && String(sh.attemptId || sh.id || '') === attKey
-      );
+      return false;
     }
     if (att.resultsReleased) return true;
     const exam = allScheduledExams.find(e => e.id === att.scheduledExamId);

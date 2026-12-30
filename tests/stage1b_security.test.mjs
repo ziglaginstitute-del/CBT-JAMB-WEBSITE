@@ -1212,6 +1212,16 @@ test('36. School-only venue proctoring: supervisor check-in & Hall PIN enforced 
   assert.match(dashJsx, /fetchScheduledExamQuestionsViaRpc\(exam\.id, suppliedHallPin\)/);
 });
 
+test('37. StudentDashboard trusts authoritative serverExamHistory over stale localStorage resultsReleased=false', async () => {
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+
+  const serverCheckIdx = dashJsx.indexOf('const serverMatch = serverExamHistory.find(');
+  const localWithheldIdx = dashJsx.indexOf('liveStudent.examResult.resultsReleased === false', serverCheckIdx > -1 ? serverCheckIdx : 0);
+  assert.ok(serverCheckIdx > -1, 'Expected serverMatch lookup against serverExamHistory');
+  assert.ok(localWithheldIdx > serverCheckIdx, 'Expected serverExamHistory check to run before stale localStorage resultsReleased === false check');
+  assert.match(dashJsx, /if \(serverMatch\) \{\s*return Boolean\(serverMatch\.resultsReleased\);\s*\}/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
