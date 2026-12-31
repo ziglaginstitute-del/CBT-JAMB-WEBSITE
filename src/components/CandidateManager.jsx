@@ -809,15 +809,6 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
               <span>Export CSV</span>
             </button>
 
-            <button
-              onClick={handlePushToSupabase}
-              disabled={isSyncingSupabase}
-              className="flex items-center gap-1.5 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition shadow-md shadow-sky-600/30 disabled:opacity-60"
-              title="Push all candidates directly to Supabase cloud database"
-            >
-              <Cloud size={15} />
-              <span>{isSyncingSupabase ? 'Syncing...' : 'Sync with Supabase'}</span>
-            </button>
           </div>
         </div>
 
