@@ -12,8 +12,6 @@ import {
 import { logAdminAction } from '../utils/auditLog';
 import { releaseExamResultsViaRpc } from '../services/supabaseService';
 import StudentResultReviewModal from './StudentResultReviewModal';
-import BulkResultEmailModal from './BulkResultEmailModal';
-import EmailSettingsModal from './EmailSettingsModal';
 
 export default function CandidateResultsTable() {
   const [candidates, setCandidates] = useState([]);
@@ -23,8 +21,6 @@ export default function CandidateResultsTable() {
   const [sortBy, setSortBy] = useState('score-desc');
   const [selectedCandidateDetail, setSelectedCandidateDetail] = useState(null);
   const [reviewCandidate, setReviewCandidate] = useState(null);
-  const [isBulkEmailOpen, setIsBulkEmailOpen] = useState(false);
-  const [isEmailSettingsOpen, setIsEmailSettingsOpen] = useState(false);
   const [isGlobalReleased, setIsGlobalReleased] = useState(() => getGlobalResultsReleased());
   const [toastMsg, setToastMsg] = useState(null);
 
@@ -283,70 +279,6 @@ export default function CandidateResultsTable() {
         </div>
       </div>
 
-      {/* Master Results Release & Anti-Malpractice Control Bar */}
-      <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-            isGlobalReleased 
-              ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400' 
-              : 'bg-amber-500/10 border border-amber-500/30 text-amber-400'
-          }`}>
-            {isGlobalReleased ? <Unlock size={20} /> : <Lock size={20} />}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-extrabold text-white text-sm">Official CBT Score Release Control</span>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                isGlobalReleased 
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
-                  : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-              }`}>
-                {isGlobalReleased ? 'ALL RESULTS APPROVED & RELEASED' : 'SCORES WITHHELD (AUDIT IN PROGRESS)'}
-              </span>
-            </div>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {isGlobalReleased 
-                ? 'Scores and answers are accessible to candidates via student login and official email dispatch.'
-                : 'Raw scores and answers are blocked from candidate terminals pending administrative sign-off.'}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsEmailSettingsOpen(true)}
-            className="p-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-xl text-xs font-semibold border border-slate-700 transition"
-            title="Configure Email Delivery Backend (Resend, EmailJS, Google Apps Script)"
-          >
-            <Settings size={15} />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleNotifyAllReleasedCandidates}
-            className="px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-2 bg-sky-600 hover:bg-sky-500 text-white shadow-lg shadow-sky-600/25"
-            title="Dispatch official result notification emails to released candidates"
-          >
-            <Mail size={14} />
-            <span>Email Released Students</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleToggleGlobalRelease}
-            className={`px-4 py-2.5 rounded-xl text-xs font-black transition flex items-center gap-2 shadow-lg ${
-              isGlobalReleased
-                ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/25'
-                : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/25'
-            }`}
-          >
-            {isGlobalReleased ? <Lock size={14} /> : <Unlock size={14} />}
-            <span>{isGlobalReleased ? 'Revoke / Withhold All Scores' : 'Approve & Release All Results'}</span>
-          </button>
-        </div>
-      </div>
-
       {/* Filters and Controls */}
       <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 flex flex-col md:flex-row items-center justify-between gap-3">
         <div className="relative w-full md:w-80">
@@ -566,32 +498,6 @@ export default function CandidateResultsTable() {
         <StudentResultReviewModal
           candidate={reviewCandidate}
           onClose={() => setReviewCandidate(null)}
-        />
-      )}
-
-      {/* Bulk Result Email Dispatcher Modal */}
-      {isBulkEmailOpen && (
-        <BulkResultEmailModal
-          candidates={candidates}
-          isGlobalReleased={isGlobalReleased}
-          onClose={() => setIsBulkEmailOpen(false)}
-          onOpenSettings={() => {
-            setIsBulkEmailOpen(false);
-            setIsEmailSettingsOpen(true);
-          }}
-          onCandidateUpdated={(candId) => {
-            updateCandidate(candId, { resultsReleased: true });
-            loadData();
-          }}
-        />
-      )}
-
-      {/* Email Delivery Settings Modal */}
-      {isEmailSettingsOpen && (
-        <EmailSettingsModal
-          isOpen={isEmailSettingsOpen}
-          onClose={() => setIsEmailSettingsOpen(false)}
-          onSaved={() => showToast('Email backend settings updated!')}
         />
       )}
 
