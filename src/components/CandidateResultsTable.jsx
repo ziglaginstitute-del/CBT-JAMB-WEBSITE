@@ -11,7 +11,6 @@ import {
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
 import { releaseExamResultsViaRpc } from '../services/supabaseService';
-import SendResultEmailModal from './SendResultEmailModal';
 import StudentResultReviewModal from './StudentResultReviewModal';
 import BulkResultEmailModal from './BulkResultEmailModal';
 import EmailSettingsModal from './EmailSettingsModal';
@@ -23,7 +22,6 @@ export default function CandidateResultsTable() {
   const [examTypeFilter, setExamTypeFilter] = useState('All');
   const [sortBy, setSortBy] = useState('score-desc');
   const [selectedCandidateDetail, setSelectedCandidateDetail] = useState(null);
-  const [candidateToSendEmail, setCandidateToSendEmail] = useState(null);
   const [reviewCandidate, setReviewCandidate] = useState(null);
   const [isBulkEmailOpen, setIsBulkEmailOpen] = useState(false);
   const [isEmailSettingsOpen, setIsEmailSettingsOpen] = useState(false);
@@ -526,16 +524,6 @@ export default function CandidateResultsTable() {
                       {/* Actions */}
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Send Result Email if completed */}
-                          {isCompleted && (
-                            <button
-                              onClick={() => setCandidateToSendEmail(cand)}
-                              className="p-1.5 rounded bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 text-[11px] font-semibold transition"
-                              title="Send Official Scores & Question Breakdown to Candidate Email"
-                            >
-                              <Mail size={13} />
-                            </button>
-                          )}
                           {/* View Full Breakdown & Missed Questions */}
                           {isCompleted && (
                             <button
@@ -571,19 +559,6 @@ export default function CandidateResultsTable() {
           <Sparkles size={16} />
           <span>{toastMsg}</span>
         </div>
-      )}
-
-      {/* Official Score & Breakdown Dispatch Modal */}
-      {candidateToSendEmail && (
-        <SendResultEmailModal
-          candidate={candidateToSendEmail}
-          onClose={() => setCandidateToSendEmail(null)}
-          onSentSuccess={(candId, email) => {
-            updateCandidate(candId, { email, resultsReleased: true });
-            loadData();
-            showToast(`Result email dispatched to ${email}!`);
-          }}
-        />
       )}
 
       {/* Detailed Result Review Modal (All Questions, Missed Items & Explanations) */}

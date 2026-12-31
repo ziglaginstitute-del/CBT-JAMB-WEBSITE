@@ -29,7 +29,6 @@ import {
 } from '../services/supabaseService';
 import CandidateExamSlipModal from './CandidateExamSlipModal';
 import DeleteCandidateModal from './DeleteCandidateModal';
-import SendResultEmailModal from './SendResultEmailModal';
 import StudentResultReviewModal from './StudentResultReviewModal';
 import SchoolEnrolmentPanel from './SchoolEnrolmentPanel';
 import MathText from './MathText';
@@ -137,9 +136,8 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
   const [regSeatNumber, setRegSeatNumber] = useState('');
   const [formError, setFormError] = useState('');
 
-  // Deletion, Email & Release Modal States
+  // Deletion & Release Modal States
   const [candidateToDelete, setCandidateToDelete] = useState(null);
-  const [candidateToSendEmail, setCandidateToSendEmail] = useState(null);
   const [isGlobalReleased, setIsGlobalReleased] = useState(() => getGlobalResultsReleased());
 
   // Bulk Generator State
@@ -1180,17 +1178,6 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                           {/* Action Buttons */}
                           <td className="py-3.5 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              {/* Send Result Email if completed */}
-                              {isCompleted && (
-                                <button
-                                  onClick={() => setCandidateToSendEmail(cand)}
-                                  className="p-1.5 text-sky-400 hover:text-sky-200 hover:bg-sky-500/20 rounded-lg transition"
-                                  title="Send Official Scores & Question Breakdown to Candidate Email"
-                                >
-                                  <Mail size={15} />
-                                </button>
-                              )}
-
                               {/* View Result Breakdown if completed */}
                               {isCompleted && cand.examResult && (
                                 <button
@@ -1523,22 +1510,6 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
                     {bulkCount}
                   </span>
                 </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
-                  Candidate Stream / Subject Combination
-                </label>
-                <select
-                  value={bulkCategory}
-                  onChange={(e) => setBulkCategory(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-sky-500"
-                >
-                  <option value="Science">Science (English, Mathematics, Physics, Chemistry)</option>
-                  <option value="Biological & Medical">Medical (English, Biology, Chemistry, Physics)</option>
-                  <option value="Arts / Humanities">Arts (English, Literature, Government, Economics)</option>
-                  <option value="Commercial">Commercial (English, Mathematics, Economics, Commerce)</option>
-                </select>
               </div>
 
               <div>
@@ -1981,19 +1952,6 @@ Emmanuel Okafor,JAMB UTME,english;mathematics;economics;commerce,JAMB/2026/803,P
           candidate={candidateToDelete}
           onConfirm={handleConfirmDelete}
           onCancel={() => setCandidateToDelete(null)}
-        />
-      )}
-
-      {/* Official Score & Breakdown Dispatch Modal */}
-      {candidateToSendEmail && (
-        <SendResultEmailModal
-          candidate={candidateToSendEmail}
-          onClose={() => setCandidateToSendEmail(null)}
-          onSentSuccess={(candId, email) => {
-            updateCandidate(candId, { email, resultsReleased: true });
-            loadData();
-            showToast(`Result email dispatched to ${email}!`);
-          }}
         />
       )}
 

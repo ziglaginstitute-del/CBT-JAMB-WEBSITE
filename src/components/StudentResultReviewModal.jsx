@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Award, CheckCircle2, XCircle, BookOpen, Printer, Mail, 
+  Award, CheckCircle2, XCircle, BookOpen, Printer, 
   Clock, Check, X, ChevronRight, AlertCircle, ArrowLeft,
   Sparkles, ShieldCheck, Filter
 } from 'lucide-react';
 import { getAllSubjects, getStudentScheduledRank } from '../utils/storage';
-import { openMailClientForResult, sendResultEmail } from '../services/emailService';
 import { fetchScheduledExamReviewViaRpc } from '../services/supabaseService';
 import MathText from './MathText';
 
@@ -79,25 +78,6 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
     window.print();
   };
 
-  const [emailStatus, setEmailStatus] = useState(null); // 'sending' | 'success' | null
-
-  const handleEmailResult = async () => {
-    if (!candidate.email || !candidate.email.includes('@')) {
-      alert('No valid email address registered for this candidate.');
-      return;
-    }
-    try {
-      setEmailStatus('sending');
-      await sendResultEmail(candidate);
-      setEmailStatus('success');
-      setTimeout(() => setEmailStatus(null), 4000);
-    } catch (err) {
-      // Fallback to local mail client
-      openMailClientForResult(candidate);
-      setEmailStatus(null);
-    }
-  };
-
   const getSubjectMeta = (subId) => {
     return allSubjectsList.find(s => s.id === subId) || { name: subId.toUpperCase(), color: '#38bdf8' };
   };
@@ -164,16 +144,6 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
             <span className="text-sm">Official Approved CBT Result & Detailed Performance Transcript</span>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleEmailResult}
-              disabled={emailStatus === 'sending'}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold transition shadow-sm disabled:opacity-60"
-              title="Send performance transcript and breakdown to your email"
-            >
-              <Mail size={14} />
-              <span>{emailStatus === 'sending' ? 'Sending...' : emailStatus === 'success' ? 'Email Sent!' : 'Email Transcript'}</span>
-            </button>
             <button
               type="button"
               onClick={handlePrint}
@@ -539,14 +509,6 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
             Registered Email: <span className="text-white font-mono">{candidate.email || 'None on file'}</span>
           </div>
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
-            <button
-              type="button"
-              onClick={handleEmailResult}
-              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl font-bold text-xs transition shadow-md"
-            >
-              <Mail size={14} />
-              <span>Email Full Report</span>
-            </button>
             <button
               type="button"
               onClick={onClose}
