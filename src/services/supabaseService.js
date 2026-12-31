@@ -856,6 +856,8 @@ export const createQuestion = async (q) => {
       passage: q.passage || null,
       options: packOptionsWithMeta(q),
       correct_option: String(q.questionFormat || '').toLowerCase() === 'theory' ? (q.correctOption ?? '') : q.correctOption,
+      question_format: String(q.questionFormat || 'objective').toLowerCase() === 'theory' ? 'theory' : 'objective',
+      exam_standard: q.examStandard || 'ALL',
       hint: q.hint || null,
       explanation: q.explanation || null,
       year: q.year || 2026
@@ -908,6 +910,8 @@ export const bulkCreateQuestions = async (questions, { chunkSize = 100 } = {}) =
       passage: q.passage || null,
       options: packOptionsWithMeta(q),
       correct_option: String(q.questionFormat || '').toLowerCase() === 'theory' ? (q.correctOption ?? '') : q.correctOption,
+      question_format: String(q.questionFormat || 'objective').toLowerCase() === 'theory' ? 'theory' : 'objective',
+      exam_standard: q.examStandard || 'ALL',
       hint: q.hint || null,
       explanation: q.explanation || null,
       year: q.year || 2026
@@ -978,6 +982,12 @@ export const updateQuestionRecord = async (id, fields) => {
     if (fields.passage !== undefined) updates.passage = fields.passage;
     if (fields.options !== undefined || fields.diagramUrl !== undefined || fields.solutionImageUrl !== undefined || fields.examStandard !== undefined || fields.questionFormat !== undefined || fields.marks !== undefined) {
       updates.options = packOptionsWithMeta(fields);
+    }
+    if (fields.questionFormat !== undefined) {
+      updates.question_format = String(fields.questionFormat || 'objective').toLowerCase() === 'theory' ? 'theory' : 'objective';
+    }
+    if (fields.examStandard !== undefined) {
+      updates.exam_standard = fields.examStandard || 'ALL';
     }
     if (fields.correctOption !== undefined) updates.correct_option = fields.correctOption;
     if (fields.hint !== undefined) updates.hint = fields.hint;

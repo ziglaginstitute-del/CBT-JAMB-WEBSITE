@@ -354,12 +354,16 @@ export default function StudentDashboard({
   const bestSubject = subjectMastery.length > 0 ? subjectMastery[0] : null;
   const weakestSubject = subjectMastery.length > 1 ? subjectMastery[subjectMastery.length - 1] : null;
 
-  // Dynamic proportional exam time based on number of selected subjects
+  // Dynamic proportional exam time based on number of selected subjects & paper format
   const calculateProportionalDuration = (type, subjectList, format = 'objective') => {
     const count = Math.max(1, subjectList.length);
     if (type === 'JAMB UTME') return count * 30; // 1 subj=30m, 2=60m, 3=90m, 4=120m
-    if (type === 'WASSCE') return format === 'theory' ? count * 45 : count * 35;
-    return count * 20;
+    if (type === 'WASSCE') {
+      if (format === 'both') return count * 60;
+      return format === 'theory' ? count * 45 : count * 35;
+    }
+    if (format === 'both') return count * 45;
+    return format === 'theory' ? count * 35 : count * 20;
   };
   const computedDuration = calculateProportionalDuration(selectedExamType, selectedSubjects, wassceFormat);
 
@@ -374,10 +378,16 @@ export default function StudentDashboard({
     isLaunchingPracticeRef.current = true;
     setIsStartingPractice(true);
     setLaunchError('');
+    const supportsFormatChoice = selectedExamType === 'WASSCE' || selectedExamType === 'Topic Practice';
+    const resolvedFormat = supportsFormatChoice ? wassceFormat : 'objective';
+    const formatLabel = resolvedFormat === 'theory'
+      ? 'Theory'
+      : (resolvedFormat === 'both' ? 'Objective + Theory' : 'Objective');
     const resolvedExamType = selectedExamType === 'Topic Practice'
-      ? 'Random Practice'
-      : (selectedExamType === 'WASSCE' ? `WASSCE (${wassceFormat === 'theory' ? 'Theory' : 'Objective'})` : selectedExamType);
-    const resolvedFormat = selectedExamType === 'WASSCE' && wassceFormat === 'theory' ? 'theory' : 'objective';
+      ? (resolvedFormat === 'theory'
+          ? 'Theory Practice'
+          : (resolvedFormat === 'both' ? 'Mixed Practice (Obj + Theory)' : 'Random Practice'))
+      : (selectedExamType === 'WASSCE' ? `WASSCE (${formatLabel})` : selectedExamType);
     const resolvedStandard = selectedExamType === 'WASSCE' ? 'WASSCE' : (selectedExamType === 'JAMB UTME' ? 'JAMB' : null);
 
     try {
@@ -438,6 +448,7 @@ export default function StudentDashboard({
         isUntimed,
         isScheduled: false,
         scheduledExamId: null,
+        questionFormat: resolvedFormat,
         questionsBySubject: rpcRes.questionsBySubject
       });
     } catch {
@@ -1488,11 +1499,11 @@ export default function StudentDashboard({
                   <div>
                     <h3 className="text-[16px] font-semibold text-[#172B4D] dark:text-white">WASSCE / WAEC Mock</h3>
                     <p className="text-[13px] text-[#64748B] dark:text-slate-400 leading-relaxed mt-1">
-                      Practice Objective (MCQ) or Theory / Essay questions for your selected subjects.
+                      Practice Objective (MCQ), Theory / Essay, or Both papers together for your selected subjects.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 text-[12px] text-[#16A34A] font-medium">
-                    <span>Objective or Theory</span>
+                    <span>Obj, Theory or Both</span>
                     <span>•</span>
                     <span>Timed / Untimed</span>
                   </div>
@@ -1529,11 +1540,11 @@ export default function StudentDashboard({
                   <div>
                     <h3 className="text-[16px] font-semibold text-[#172B4D] dark:text-white">Free Random Practice</h3>
                     <p className="text-[13px] text-[#64748B] dark:text-slate-400 leading-relaxed mt-1">
-                      Practice randomly sampled questions at your own pace with optional topic filtering.
+                      Practice Objective (MCQ), Theory / Essay, or mixed questions with optional topic filtering.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 text-[12px] text-[#D97706] font-medium">
-                    <span>Random Questions</span>
+                    <span>Objective or Theory</span>
                     <span>•</span>
                     <span>Untimed by Default</span>
                   </div>
@@ -1683,14 +1694,14 @@ export default function StudentDashboard({
                 </div>
               )}
 
-              {/* WASSCE Format Selector (Objective vs Theory) + Timing Mode Selector */}
+              {/* Question Paper Format Selector (Objective / Theory / Both) + Timing Mode Selector */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
-                {selectedExamType === 'WASSCE' && (
-                  <div className="space-y-2">
+                {(selectedExamType === 'WASSCE' || selectedExamType === 'Topic Practice') && (
+                  <div className="space-y-2 md:col-span-2">
                     <label className="text-xs font-bold uppercase tracking-wider text-emerald-400 block">
-                      WASSCE Question Paper Type
+                      {selectedExamType === 'WASSCE' ? 'WASSCE Question Paper Type' : 'Practice Question Format'}
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <button
                         type="button"
                         onClick={() => { setWassceFormat('objective'); setLaunchError(''); }}
@@ -1713,13 +1724,25 @@ export default function StudentDashboard({
                         }`}
                       >
                         <div className="font-bold text-xs">Theory / Essay</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">Written answers &amp; guides</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">Written answer booklet</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setWassceFormat('both'); setLaunchError(''); }}
+                        className={`p-3 rounded-xl border text-left transition ${
+                          wassceFormat === 'both'
+                            ? 'bg-sky-500/20 border-sky-500 text-white'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        <div className="font-bold text-xs">Both (Obj + Theory)</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">Objective &amp; written sections</div>
                       </button>
                     </div>
                   </div>
                 )}
 
-                <div className={`space-y-2 ${selectedExamType !== 'WASSCE' ? 'md:col-span-2' : ''}`}>
+                <div className="space-y-2 md:col-span-2">
                   <label className="text-xs font-bold uppercase tracking-wider text-sky-400 block">
                     Exam Timing Mode
                   </label>
@@ -1764,7 +1787,7 @@ export default function StudentDashboard({
               {/* Start Button */}
               <div className="pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-t border-[#E2E8F0] dark:border-slate-700">
                 <div className="text-[13px] text-[#64748B] dark:text-slate-400">
-                  Selected: <strong className="text-[#172B4D] dark:text-white">{selectedExamType}{selectedExamType === 'WASSCE' ? ` (${wassceFormat === 'theory' ? 'Theory' : 'Objective'})` : ''}</strong> •{' '}
+                  Selected: <strong className="text-[#172B4D] dark:text-white">{selectedExamType}{(selectedExamType === 'WASSCE' || selectedExamType === 'Topic Practice') ? ` (${wassceFormat === 'theory' ? 'Theory' : wassceFormat === 'both' ? 'Obj + Theory' : 'Objective'})` : ''}</strong> •{' '}
                   <strong className="text-[#159A9C]">{selectedSubjects.length} Subject{selectedSubjects.length > 1 ? 's' : ''}</strong> ({isUntimed ? 'Untimed' : `${computedDuration} Mins`})
                 </div>
 

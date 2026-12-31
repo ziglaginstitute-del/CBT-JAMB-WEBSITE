@@ -1333,6 +1333,35 @@ test('44. bulkAddQuestions & bulkCreateQuestions allow theory questions without 
   assert.match(svcSrc, /correct_option:\s*String\(q\.questionFormat\s*\|\|\s*''\)\.toLowerCase\(\)\s*===\s*'theory'\s*\?\s*\(q\.correctOption\s*\?\?\s*''\)\s*:\s*q\.correctOption/);
 });
 
+test('45. Theory & Mixed (Obj + Theory) practice/WASSCE flow connects Question Bank, distinct Theory UI & ExamScheduler', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const svcSrc = readSrc('src/services/supabaseService.js');
+  const sqlSrc = readSrc('supabase_theory_practice_and_both_mode.sql');
+  const dashSrc = readSrc('src/views/StudentDashboard.jsx');
+  const examSrc = readSrc('src/components/ExamInterface.jsx');
+  const schedSrc = readSrc('src/components/ExamScheduler.jsx');
+
+  // Top-level question_format persisted for Supabase practice RPC queries
+  assert.match(svcSrc, /question_format:\s*String\(q\.questionFormat\s*\|\|\s*'objective'\)\.toLowerCase\(\)\s*===\s*'theory'\s*\?\s*'theory'\s*:\s*'objective'/);
+  assert.match(sqlSrc, /update public\.questions q[\s\S]*?set question_format = 'theory'/i);
+  assert.match(sqlSrc, /v_fmt in \('both', 'all', 'mixed'\)/i);
+
+  // StudentDashboard supports Objective / Theory / Both for WASSCE and Free Random Practice
+  assert.match(dashSrc, /supportsFormatChoice\s*=\s*selectedExamType\s*===\s*'WASSCE'\s*\|\|\s*selectedExamType\s*===\s*'Topic Practice'/);
+  assert.match(dashSrc, /setWassceFormat\('both'\)/);
+  assert.match(dashSrc, /questionFormat:\s*resolvedFormat/);
+
+  // ExamInterface renders distinct Written Theory Booklet & Mixed badges
+  assert.match(examSrc, /Written Theory Booklet/);
+  assert.match(examSrc, /Answer Booklet/);
+  assert.match(examSrc, /isMixedPaperSession/);
+
+  // ExamScheduler supports WASSCE Objective / Theory / Both paper format
+  assert.match(schedSrc, /wasscePaperFormat/);
+  assert.match(schedSrc, /WASSCE Paper Type/);
+  assert.match(schedSrc, /Both \(Objective \+ Theory\)/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

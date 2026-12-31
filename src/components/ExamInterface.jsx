@@ -435,6 +435,23 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     return Object.values(examQuestionsBySubject).flat();
   }, [examQuestionsBySubject]);
 
+  const theoryQuestionsCount = useMemo(
+    () => allQuestions.filter((q) => String(q?.questionFormat || '').toLowerCase() === 'theory').length,
+    [allQuestions]
+  );
+  const objectiveQuestionsCount = allQuestions.length - theoryQuestionsCount;
+  const isTheoryOnlySession =
+    (String(examConfig.questionFormat || '').toLowerCase() === 'theory' || (theoryQuestionsCount > 0 && objectiveQuestionsCount === 0)) &&
+    allQuestions.length > 0;
+  const isMixedPaperSession = theoryQuestionsCount > 0 && objectiveQuestionsCount > 0;
+  const totalTheoryMarks = useMemo(
+    () => allQuestions.reduce(
+      (sum, q) => sum + (String(q?.questionFormat || '').toLowerCase() === 'theory' ? Number(q.marks || 10) : 0),
+      0
+    ),
+    [allQuestions]
+  );
+
   const totalAnswered = useMemo(() => {
     return allQuestions.filter(q => !!answers[q.id]).length;
   }, [allQuestions, answers]);
@@ -455,12 +472,22 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
         </div>
       )}
 
-      {/* Official CBT Top Bar (sticky on mobile/tablet so timer & submit stay reachable) */}
-      <header className="sticky top-0 z-30 bg-white dark:bg-slate-900 border-b border-[#E2E8F0] dark:border-slate-800 px-3 sm:px-4 py-2.5 sm:py-3">
+      {/* Official CBT / Written Theory Top Bar (sticky on mobile/tablet so timer & submit stay reachable) */}
+      <header
+        className={`sticky top-0 z-30 border-b px-3 sm:px-4 py-2.5 sm:py-3 ${
+          isTheoryOnlySession
+            ? 'bg-amber-50/95 dark:bg-slate-900 border-amber-300/80 dark:border-amber-500/40'
+            : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-800'
+        }`}
+      >
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           {/* PrepCBT Brand + Candidate Bio Info */}
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-[#102A43] dark:bg-[#159A9C] flex items-center justify-center text-white shrink-0">
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center text-white shrink-0 ${
+                isTheoryOnlySession ? 'bg-amber-600' : 'bg-[#102A43] dark:bg-[#159A9C]'
+              }`}
+            >
               <GraduationCap size={18} />
             </div>
             <div className="min-w-0">
@@ -475,9 +502,24 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                 <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[#102A43]/8 text-[#102A43] dark:bg-teal-950/60 dark:text-teal-300 border border-[#102A43]/15 dark:border-teal-700/40">
                   {candidateReg}
                 </span>
+                {isTheoryOnlySession && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40">
+                    Written Theory Booklet
+                  </span>
+                )}
+                {isMixedPaperSession && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/40">
+                    Mixed: {objectiveQuestionsCount} Obj • {theoryQuestionsCount} Theory
+                  </span>
+                )}
               </div>
               <div className="text-[12px] text-[#64748B] dark:text-slate-400 truncate">
-                {examConfig.scheduledExamTitle || examType} • Computer-Based Examination
+                {examConfig.scheduledExamTitle || examType} •{' '}
+                {isTheoryOnlySession
+                  ? `Theory & Written Response Script (${totalTheoryMarks} Total Marks)`
+                  : isMixedPaperSession
+                    ? 'Objective (MCQ) + Theory Written Paper'
+                    : 'Computer-Based Examination'}
               </div>
             </div>
           </div>
@@ -686,12 +728,36 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
       {/* Main Examination Body */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
-        {/* Left Column: Question Area */}
+        {/* Left Column: Question Area (Objective CBT Card OR Distinct Theory Answer Booklet) */}
         <div
-          className={`lg:col-span-3 min-w-0 flex flex-col justify-between bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 sm:p-8 shadow-sm ${
+          className={`lg:col-span-3 min-w-0 flex flex-col justify-between rounded-xl p-5 sm:p-8 shadow-sm border ${
+            String(currentQuestion?.questionFormat || '').toLowerCase() === 'theory'
+              ? 'bg-amber-50/30 dark:bg-slate-900 border-amber-300/70 dark:border-amber-500/35'
+              : 'bg-white dark:bg-slate-900 border-[#E2E8F0] dark:border-slate-800'
+          } ${
             fontScale === 'xlarge' ? 'text-[18px] leading-relaxed' : fontScale === 'large' ? 'text-[16px] leading-relaxed' : ''
           }`}
         >
+          {currentQuestion && (isMixedPaperSession || String(currentQuestion?.questionFormat || '').toLowerCase() === 'theory') && (
+            <div
+              className={`mb-5 px-4 py-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                String(currentQuestion?.questionFormat || '').toLowerCase() === 'theory'
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+                  : 'bg-teal-500/10 border-teal-500/30 text-teal-800 dark:text-teal-300'
+              }`}
+            >
+              <span className="font-bold uppercase tracking-wider">
+                {String(currentQuestion?.questionFormat || '').toLowerCase() === 'theory'
+                  ? `${isMixedPaperSession ? 'Section B • ' : ''}Written Theory Answer Booklet (${currentQuestion.marks || 10} Marks)`
+                  : 'Section A • Objective Multiple Choice (A–D)'}
+              </span>
+              <span className="text-[11px] opacity-90">
+                {String(currentQuestion?.questionFormat || '').toLowerCase() === 'theory'
+                  ? 'Type your step-by-step response below • Insert symbols • Attach handwritten workings if needed'
+                  : 'Select one option A, B, C, or D'}
+              </span>
+            </div>
+          )}
           {currentQuestion ? (
             <Question
               question={currentQuestion}
@@ -737,23 +803,70 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
 
         {/* Right Column: Palette Grid & Candidate Summary */}
         <div className="space-y-5 min-w-0 lg:sticky lg:top-4 lg:self-start">
-          {/* Palette Grid Container (Desktop; mobile uses collapsible top navigator) */}
+          {/* Palette Grid / Answer Booklet Outline Container (Desktop; mobile uses collapsible top navigator) */}
           <div className="hidden lg:block bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-[#E2E8F0] dark:border-slate-800">
               <h3 className="font-semibold text-[#172B4D] dark:text-white text-sm">
-                Question Navigator
+                {isTheoryOnlySession ? 'Answer Booklet' : 'Question Navigator'}
               </h3>
               <span className="text-xs text-[#159A9C] font-medium">
                 {SUBJECTS.find(s => s.id === activeSubject)?.name}
               </span>
             </div>
 
-            {/* Grid of numbers */}
+            {isTheoryOnlySession ? (
+              /* Dedicated Theory Booklet Outline */
+              <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                {currentSubjectQuestions.map((q, idx) => {
+                  const isCurrent = currentQIndex === idx;
+                  const isAnswered = !!answers[q.id];
+                  const isFlagged = !!flagged[q.id];
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => {
+                        setSubjectQuestionIndices(prev => ({
+                          ...prev,
+                          [activeSubject]: idx
+                        }));
+                      }}
+                      className={`w-full px-3 py-2.5 rounded-xl border text-left transition flex items-center justify-between gap-2 text-xs ${
+                        isCurrent
+                          ? 'bg-amber-500/15 border-amber-500 text-amber-900 dark:text-amber-200 ring-1 ring-amber-500/50'
+                          : isAnswered
+                            ? 'bg-teal-500/10 border-teal-500/40 text-[#172B4D] dark:text-slate-100'
+                            : 'bg-[#F8FAFC] border-[#E2E8F0] text-[#64748B] hover:border-[#CBD5E1] dark:bg-slate-800/70 dark:border-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <span>Question {idx + 1}</span>
+                          {isFlagged && <span className="w-2 h-2 rounded-full bg-[#F28C28]" title="Flagged" />}
+                        </div>
+                        <div className="text-[10px] opacity-75 truncate">
+                          {q.topic || 'General Theory'} • {q.marks || 10} Marks
+                        </div>
+                      </div>
+                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                        isAnswered
+                          ? 'bg-teal-600 text-white'
+                          : 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                      }`}>
+                        {isAnswered ? 'Written' : 'Blank'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+            /* Grid of numbers (with THY badge for Mixed papers) */
             <div className="grid grid-cols-5 gap-2 max-h-64 overflow-y-auto p-1">
               {currentSubjectQuestions.map((q, idx) => {
                 const isCurrent = currentQIndex === idx;
                 const isAnswered = !!answers[q.id];
                 const isFlagged = !!flagged[q.id];
+                const isTheoryQ = String(q?.questionFormat || '').toLowerCase() === 'theory';
 
                 let colorClass =
                   'bg-[#F8FAFC] text-[#64748B] border-[#E2E8F0] hover:border-[#CBD5E1] dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700';
@@ -778,12 +891,18 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                         [activeSubject]: idx
                       }));
                     }}
-                    aria-label={`Question ${idx + 1}${isAnswered && isFlagged ? ' (Answered and Flagged)' : isFlagged ? ' (Flagged)' : isAnswered ? ' (Answered)' : ' (Unanswered)'}`}
+                    aria-label={`Question ${idx + 1}${isTheoryQ ? ' (Theory)' : ''}${isAnswered && isFlagged ? ' (Answered and Flagged)' : isFlagged ? ' (Flagged)' : isAnswered ? ' (Answered)' : ' (Unanswered)'}`}
                     className={`h-9 rounded-lg font-mono text-xs font-semibold border transition relative ${colorClass} ${
                       isCurrent ? 'ring-2 ring-[#102A43] dark:ring-white ring-offset-2 ring-offset-white dark:ring-offset-slate-900' : ''
-                    }`}
+                    } ${isTheoryQ && isMixedPaperSession ? 'border-b-2 border-b-amber-500' : ''}`}
+                    title={isTheoryQ ? 'Theory / Written question' : 'Objective (MCQ) question'}
                   >
                     {idx + 1}
+                    {isTheoryQ && isMixedPaperSession && (
+                      <span className="absolute -bottom-1 -right-1 px-0.5 text-[8px] font-sans font-bold bg-amber-500 text-white rounded leading-none">
+                        T
+                      </span>
+                    )}
                     {isFlagged && (
                       <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-[#F28C28] rounded-full border border-white dark:border-slate-900" />
                     )}
@@ -791,6 +910,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
                 );
               })}
             </div>
+            )}
 
             {/* Legend */}
             <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 grid grid-cols-2 gap-1.5 text-[11px] text-[#64748B] dark:text-slate-400">
@@ -817,7 +937,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
           <div className="bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-5 shadow-sm space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="font-semibold text-[12px] uppercase tracking-wider text-[#64748B] dark:text-slate-400">
-                Examination Progress
+                {isTheoryOnlySession ? 'Written Script Progress' : 'Examination Progress'}
               </h4>
               <span className="text-[12px] font-mono font-semibold text-[#102A43] dark:text-slate-300">
                 {allQuestions.length} Total

@@ -49,6 +49,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
   const [pickerVisibilityFilter, setPickerVisibilityFilter] = useState('all'); // 'all' | 'mockOnly' | 'general'
   const [autoReleaseQuestionsAfterEnd, setAutoReleaseQuestionsAfterEnd] = useState(false);
   const [markingMode, setMarkingMode] = useState('per_question'); // 'per_question' | 'scaled_100'
+  const [wasscePaperFormat, setWasscePaperFormat] = useState('both'); // 'objective' | 'theory' | 'both'
   const [requireVenueCheckin, setRequireVenueCheckin] = useState(true);
   const [requireHallPin, setRequireHallPin] = useState(true);
   const [formError, setFormError] = useState('');
@@ -196,6 +197,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
     setEditingExamId(exam.id);
     setTitle(exam.title || '');
     setExamType(exam.examType || 'jamb');
+    setWasscePaperFormat(exam.questionFormat || 'both');
     setAccessCode(exam.accessCode || '');
     setDurationMinutes(exam.durationMinutes || 120);
     setStartsAt(exam.startsAt ? new Date(exam.startsAt).toISOString().slice(0, 16) : '');
@@ -357,13 +359,29 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
         const available = bank[subId] || [];
         let pool = [...available];
 
+        // Filter WASSCE mock pool by chosen paper format (objective / theory / both)
+        if (examType === 'wassce') {
+          if (wasscePaperFormat === 'objective') {
+            pool = pool.filter(q => String(q.questionFormat || 'objective').toLowerCase() !== 'theory');
+          } else if (wasscePaperFormat === 'theory') {
+            pool = pool.filter(q => String(q.questionFormat || 'objective').toLowerCase() === 'theory');
+          } else {
+            // Order Objective (Section A) before Theory (Section B)
+            pool.sort((a, b) => {
+              const aTheory = String(a.questionFormat || 'objective').toLowerCase() === 'theory' ? 1 : 0;
+              const bTheory = String(b.questionFormat || 'objective').toLowerCase() === 'theory' ? 1 : 0;
+              return aTheory - bTheory;
+            });
+          }
+        }
+
         // If topic filter mode is selected and topics were checked
         const topicsForSub = selectedTopics[subId];
         if (questionSelectionMode === 'topic_filter' && topicsForSub && topicsForSub.length > 0) {
           pool = pool.filter(q => q.topic && topicsForSub.includes(q.topic));
         }
 
-        // If 'all' mode is selected, load entire subject bank
+        // If 'all' mode is selected, load entire filtered subject bank
         if (questionSelectionMode === 'all') {
           questionsBySubject[subId] = pool;
           return;
@@ -373,8 +391,8 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
         const targetCount = Number(subjectQuestionCounts[subId]) || (subId === 'english' ? 60 : (subjectQuestionCounts.defaultOther || 40));
 
         let selectedList = pool.slice(0, targetCount);
-        // Fallback if topic filtering resulted in 0 questions
-        if (selectedList.length === 0 && available.length > 0) {
+        // Fallback if topic filtering resulted in 0 questions (keep format filter intact for WASSCE)
+        if (selectedList.length === 0 && available.length > 0 && examType !== 'wassce') {
           selectedList = available.slice(0, targetCount);
         }
 
@@ -418,6 +436,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       title: title.trim(),
       accessCode: finalPin,
       examType,
+      questionFormat: examType === 'wassce' ? wasscePaperFormat : (examType === 'jamb' ? 'objective' : 'both'),
       subjectIds: selectedSubjects,
       durationMinutes: Number(durationMinutes),
       startsAt: new Date(startsAt).toISOString(),
@@ -1212,18 +1231,36 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                     <option value="custom">Custom / Subject-Based Exam (1+ Subjects)</option>
                   </select>
                   {examType !== 'jamb' && (
-                    <div className="mt-2">
-                      <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
-                        Scoring Mode
-                      </label>
-                      <select
-                        value={markingMode}
-                        onChange={(e) => setMarkingMode(e.target.value)}
-                        className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-medium"
-                      >
-                        <option value="per_question">Per Question (1 Mark Each)</option>
-                        <option value="scaled_100">Scaled Total (100 Marks)</option>
-                      </select>
+                    <div className="mt-2 space-y-2">
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                          Scoring Mode
+                        </label>
+                        <select
+                          value={markingMode}
+                          onChange={(e) => setMarkingMode(e.target.value)}
+                          className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-medium"
+                        >
+                          <option value="per_question">Per Question (1 Mark Each)</option>
+                          <option value="scaled_100">Scaled Total (100 Marks)</option>
+                        </select>
+                      </div>
+                      {examType === 'wassce' && (
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-1">
+                            WASSCE Paper Type
+                          </label>
+                          <select
+                            value={wasscePaperFormat}
+                            onChange={(e) => setWasscePaperFormat(e.target.value)}
+                            className="w-full bg-slate-800 border border-amber-500/40 rounded-xl px-3 py-1.5 text-xs text-amber-200 font-medium"
+                          >
+                            <option value="objective">Objective Only (MCQ)</option>
+                            <option value="theory">Theory / Essay Only (Written)</option>
+                            <option value="both">Both (Objective + Theory)</option>
+                          </select>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
