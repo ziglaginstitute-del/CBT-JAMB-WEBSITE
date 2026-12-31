@@ -760,13 +760,14 @@ export const deleteCandidateRecord = async (id) => {
 
 const packOptionsWithMeta = (q) => {
   const cleanOptions = Array.isArray(q.options) ? q.options.filter(o => !o?.__meta) : [];
-  const hasMeta = Boolean(q.diagramUrl || q.imageUrl || q.examStandard || q.questionFormat || q.marks);
+  const hasMeta = Boolean(q.diagramUrl || q.imageUrl || q.solutionImageUrl || q.examStandard || q.questionFormat || q.marks);
   if (!hasMeta) return cleanOptions;
   return [
     ...cleanOptions,
     {
       __meta: true,
       diagramUrl: q.diagramUrl || q.imageUrl || '',
+      solutionImageUrl: q.solutionImageUrl || '',
       examStandard: q.examStandard || 'ALL',
       questionFormat: q.questionFormat || 'objective',
       marks: q.marks || 1
@@ -823,6 +824,7 @@ export const fetchQuestions = async () => {
         explanation: row.explanation,
         year: row.year,
         diagramUrl: row.diagram_url || metaEntry?.diagramUrl || '',
+        solutionImageUrl: row.solution_image_url || metaEntry?.solutionImageUrl || '',
         examStandard: row.exam_standard || metaEntry?.examStandard || 'ALL',
         questionFormat: row.question_format || metaEntry?.questionFormat || 'objective',
         marks: row.marks || metaEntry?.marks || 1
@@ -974,7 +976,7 @@ export const updateQuestionRecord = async (id, fields) => {
     if (fields.difficulty !== undefined) updates.difficulty = fields.difficulty;
     if (fields.question !== undefined) updates.question_text = fields.question;
     if (fields.passage !== undefined) updates.passage = fields.passage;
-    if (fields.options !== undefined || fields.diagramUrl !== undefined || fields.examStandard !== undefined || fields.questionFormat !== undefined || fields.marks !== undefined) {
+    if (fields.options !== undefined || fields.diagramUrl !== undefined || fields.solutionImageUrl !== undefined || fields.examStandard !== undefined || fields.questionFormat !== undefined || fields.marks !== undefined) {
       updates.options = packOptionsWithMeta(fields);
     }
     if (fields.correctOption !== undefined) updates.correct_option = fields.correctOption;

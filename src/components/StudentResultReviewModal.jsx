@@ -482,14 +482,23 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
                       </div>
 
                       {/* Detailed Explanation */}
-                      {q.explanation && (
-                        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-1 print:bg-slate-100 print:text-black">
-                          <span className="text-[10px] uppercase font-bold text-sky-400 tracking-wider">
+                      {(q.explanation || q.solutionImageUrl) && (
+                        <div className="p-3.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-2 print:bg-slate-100 print:text-black">
+                          <span className="text-[10px] uppercase font-bold text-sky-400 tracking-wider block">
                             Detailed Explanation:
                           </span>
-                          <p className="text-slate-300 print:text-slate-700 leading-relaxed">
-                            <MathText text={q.explanation} />
-                          </p>
+                          {q.explanation && (
+                            <p className="text-slate-300 print:text-slate-700 leading-relaxed">
+                              <MathText text={q.explanation} />
+                            </p>
+                          )}
+                          {q.solutionImageUrl && (
+                            <img
+                              src={q.solutionImageUrl}
+                              alt="Solution illustration"
+                              className="max-h-64 rounded-lg bg-white p-1 border border-slate-700 object-contain"
+                            />
+                          )}
                         </div>
                       )}
 

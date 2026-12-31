@@ -405,6 +405,7 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
           topic: topic,
           passage: currentPassage,
           diagramUrl: '',
+          solutionImageUrl: '',
           question: questionStem.replace(/\s+/g, ' '),
           options: targetFormat === 'theory' ? [] : options,
           correctOption: targetFormat === 'theory' ? null : correctOption,
@@ -998,6 +999,28 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                         />
                       </label>
 
+                      <label
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-bold text-emerald-300 cursor-pointer inline-flex items-center gap-1 transition"
+                        title="Upload an image for the solution / explanation section"
+                      >
+                        <ImageIcon size={12} />
+                        <span>{q.solutionImageUrl ? 'Sol. Image ✓' : 'Add Solution Image'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            if (!f) return;
+                            try {
+                              const dataUrl = await readDiagramFileAsDataUrl(f);
+                              handleUpdateQuestion(idx, 'solutionImageUrl', dataUrl);
+                            } catch {}
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+
                       <button
                         onClick={() => setEditingIndex(isEditing ? null : idx)}
                         className="p-1 text-slate-400 hover:text-white rounded"
@@ -1027,6 +1050,23 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                           className="text-[11px] text-rose-400 hover:text-rose-300 font-semibold"
                         >
                           Remove Diagram
+                        </button>
+                      </div>
+                    )}
+                    {q.solutionImageUrl && (
+                      <div className="flex items-start gap-3 p-2.5 rounded-xl bg-emerald-950/30 border border-emerald-500/30">
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
+                            Solution Image
+                          </span>
+                          <img src={q.solutionImageUrl} alt="Solution diagram" className="max-h-32 rounded bg-white p-1 object-contain" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQuestion(idx, 'solutionImageUrl', '')}
+                          className="text-[11px] text-rose-400 hover:text-rose-300 font-semibold ml-auto"
+                        >
+                          Remove Solution Image
                         </button>
                       </div>
                     )}

@@ -475,7 +475,7 @@ export default function Question({
       )}
 
       {/* 6. Step-by-Step Solution & Official Explanation (LaTeX Supported) */}
-      {((mode === 'practice' && isAnswerChecked) || (mode === 'review') || showExplanationByDefault) && question.explanation && (
+      {((mode === 'practice' && isAnswerChecked) || (mode === 'review') || showExplanationByDefault) && (question.explanation || question.solutionImageUrl) && (
         <div className="p-4 sm:p-5 rounded-xl bg-slate-900/90 border border-sky-500/30 space-y-2 animate-in fade-in duration-200">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-400">
@@ -488,9 +488,20 @@ export default function Question({
               </span>
             )}
           </div>
-          <div className="text-xs sm:text-sm text-slate-200 leading-relaxed pt-1">
-            <MathText text={question.explanation} />
-          </div>
+          {question.explanation && (
+            <div className="text-xs sm:text-sm text-slate-200 leading-relaxed pt-1">
+              <MathText text={question.explanation} />
+            </div>
+          )}
+          {question.solutionImageUrl && (
+            <div className="pt-2">
+              <img
+                src={question.solutionImageUrl}
+                alt="Official solution illustration"
+                className="max-h-72 rounded-lg bg-white p-1.5 border border-slate-700 object-contain"
+              />
+            </div>
+          )}
         </div>
       )}
 

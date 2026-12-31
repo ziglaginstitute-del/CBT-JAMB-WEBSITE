@@ -112,6 +112,7 @@ export default function QuestionBankManager() {
   const [formQuestionFormat, setFormQuestionFormat] = useState('objective'); // 'objective' | 'theory'
   const [formMarks, setFormMarks] = useState(10);
   const [formDiagramUrl, setFormDiagramUrl] = useState('');
+  const [formSolutionImageUrl, setFormSolutionImageUrl] = useState('');
   const [formMockOnly, setFormMockOnly] = useState(false);
   const [formError, setFormError] = useState('');
 
@@ -154,6 +155,7 @@ export default function QuestionBankManager() {
     setFormQuestionFormat('objective');
     setFormMarks(10);
     setFormDiagramUrl('');
+    setFormSolutionImageUrl('');
     setFormMockOnly(selectedVisibilityFilter === 'mockOnly');
     setFormError('');
     setIsCreatorOpen(true);
@@ -179,6 +181,7 @@ export default function QuestionBankManager() {
     setFormQuestionFormat(q.questionFormat || 'objective');
     setFormMarks(q.marks || 10);
     setFormDiagramUrl(q.diagramUrl || q.imageUrl || '');
+    setFormSolutionImageUrl(q.solutionImageUrl || '');
     setFormMockOnly(Boolean(q.mockOnly));
     setFormError('');
     setIsCreatorOpen(true);
@@ -192,6 +195,19 @@ export default function QuestionBankManager() {
       setFormDiagramUrl(dataUrl);
     } catch (err) {
       setFormError('Could not load diagram image: ' + err.message);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSolutionImageUpload = async (e) => {
+    const imgFile = e.target.files?.[0];
+    if (!imgFile) return;
+    try {
+      const dataUrl = await readDiagramFileAsDataUrl(imgFile);
+      setFormSolutionImageUrl(dataUrl);
+    } catch (err) {
+      setFormError('Could not load solution image: ' + err.message);
     } finally {
       e.target.value = '';
     }
@@ -219,6 +235,7 @@ export default function QuestionBankManager() {
       subtopic: formSubtopic.trim(),
       passage: formPassage.trim(),
       diagramUrl: formDiagramUrl || '',
+      solutionImageUrl: formSolutionImageUrl || '',
       question: formQuestion.trim(),
       options: formQuestionFormat === 'theory'
         ? []
@@ -1280,6 +1297,36 @@ export default function QuestionBankManager() {
                   placeholder="Explain why the answer is correct and why other options are distractors..."
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-white"
                 />
+                <div className="mt-2 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-emerald-300 cursor-pointer transition">
+                      <ImageIcon size={14} />
+                      <span>{formSolutionImageUrl ? 'Replace Solution Image' : 'Upload Solution Image (PNG/JPG/SVG)'}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleSolutionImageUpload}
+                      />
+                    </label>
+                    {formSolutionImageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setFormSolutionImageUrl('')}
+                        className="text-xs text-rose-400 hover:text-rose-300 font-semibold"
+                      >
+                        Remove Solution Image
+                      </button>
+                    )}
+                  </div>
+                  {formSolutionImageUrl && (
+                    <img
+                      src={formSolutionImageUrl}
+                      alt="Solution diagram preview"
+                      className="max-h-36 rounded-lg bg-white p-1.5 border border-slate-700 object-contain"
+                    />
+                  )}
+                </div>
               </div>
 
               {formError && (

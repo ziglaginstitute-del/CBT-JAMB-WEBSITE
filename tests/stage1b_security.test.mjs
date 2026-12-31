@@ -1258,6 +1258,21 @@ test('40. Option 1 PWA & Offline Submission Outbox: service worker excludes Supa
   assert.match(mainJsx, /navigator\.serviceWorker\.register\('\.\/sw\.js'\)/);
 });
 
+test('41. Solution image upload supported in .tex/PDF uploader, QuestionBankManager, Supabase metadata & Question/Review rendering', async () => {
+  const svcJs = fs.readFileSync(path.join(rootDir, 'src/services/supabaseService.js'), 'utf8');
+  const uploaderJsx = fs.readFileSync(path.join(rootDir, 'src/components/PDFQuestionUploader.jsx'), 'utf8');
+  const qbmJsx = fs.readFileSync(path.join(rootDir, 'src/components/QuestionBankManager.jsx'), 'utf8');
+  const qJsx = fs.readFileSync(path.join(rootDir, 'src/components/Question.jsx'), 'utf8');
+  const revJsx = fs.readFileSync(path.join(rootDir, 'src/components/StudentResultReviewModal.jsx'), 'utf8');
+
+  assert.match(svcJs, /solutionImageUrl:\s*q\.solutionImageUrl \|\| ''/);
+  assert.match(uploaderJsx, /Add Solution Image/);
+  assert.match(uploaderJsx, /handleUpdateQuestion\(idx, 'solutionImageUrl', dataUrl\)/);
+  assert.match(qbmJsx, /Upload Solution Image/);
+  assert.match(qJsx, /question\.solutionImageUrl/);
+  assert.match(revJsx, /q\.solutionImageUrl/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
