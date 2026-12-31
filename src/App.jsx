@@ -39,6 +39,7 @@ import { computeExamScoring } from './utils/scoring';
 import { ADMIN_SESSION_STORAGE_KEY } from './data/defaultSettings';
 import { logAdminAction } from './utils/auditLog';
 import { savePracticeSessionResult } from './utils/learningIntelligence';
+import { enqueueOfflineSubmission, flushOfflineOutbox, isLikelyNetworkError } from './utils/offlineOutbox';
 import { Lock, ShieldCheck } from 'lucide-react';
 
 // Views that strictly require Master Administrator authentication
@@ -72,6 +73,18 @@ export default function App() {
 
   // Active student candidate session
   const [activeStudent, setActiveStudent] = useState(() => getActiveStudentSession());
+
+  useEffect(() => {
+    if (!activeStudent?.id) return;
+    const handleOnline = () => {
+      flushOfflineOutbox({ candidateId: activeStudent.id }).catch(() => {});
+    };
+    window.addEventListener('online', handleOnline);
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      handleOnline();
+    }
+    return () => window.removeEventListener('online', handleOnline);
+  }, [activeStudent?.id]);
 
   const validateRestoredExamConfig = (rawConfig, student) => {
     if (!rawConfig || typeof rawConfig !== 'object') return { valid: false, config: null };
@@ -363,6 +376,28 @@ export default function App() {
       });
 
       if (!rpcRes?.success || !rpcRes.data) {
+        if (isLikelyNetworkError(rpcRes?.error)) {
+          enqueueOfflineSubmission({
+            attemptId,
+            candidateId: effectiveCandidateId,
+            scheduledExamId: examConfig.scheduledExamId || null,
+            examType: examConfig.examType || 'JAMB UTME',
+            maxScore: expectedMaxScore,
+            timeSpentSeconds,
+            responses: answers || {},
+            questionIdsBySubject,
+            metadata: examConfig?.isLiePractice
+              ? { isLiePractice: true, lieTopic: examConfig.lieTopic || 'General' }
+              : {},
+            scheduledExamTitle: examConfig.scheduledExamTitle || null
+          });
+          setExamConfig(null);
+          try {
+            localStorage.removeItem('prepcbt_active_exam_config');
+          } catch {}
+          setCurrentView('student-dashboard');
+          return;
+        }
         const rawErrMsg = String(rpcRes?.error?.message || '');
         const errCode = rpcRes?.error?.code ? String(rpcRes.error.code) : null;
         console.warn('Server submission RPC failed:', {

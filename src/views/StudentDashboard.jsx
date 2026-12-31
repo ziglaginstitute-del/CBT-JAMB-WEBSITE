@@ -7,6 +7,7 @@ import {
   AlertCircle, Plus, Eye, Check, ChevronDown, ChevronUp, Lock, Brain, Building2
 } from 'lucide-react';
 import { computeCandidateLearningProfile } from '../utils/learningIntelligence';
+import { getOfflineOutbox, flushOfflineOutbox } from '../utils/offlineOutbox';
 import LearningInsightsPanel from '../components/LearningInsightsPanel';
 import {
   getEnrolmentsForCandidate,
@@ -94,6 +95,44 @@ export default function StudentDashboard({
   const [hallPinPromptExam, setHallPinPromptExam] = useState(null);
   const [hallPinInput, setHallPinInput] = useState('');
   const [hallPinError, setHallPinError] = useState('');
+  const [isOnline, setIsOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine));
+  const [pendingOutbox, setPendingOutbox] = useState(() => getOfflineOutbox(student?.id));
+  const [isSyncingOutbox, setIsSyncingOutbox] = useState(false);
+
+  const handleSyncOutbox = async () => {
+    if (!student?.id || isSyncingOutbox) return;
+    setIsSyncingOutbox(true);
+    try {
+      const res = await flushOfflineOutbox({ candidateId: student.id });
+      setPendingOutbox(getOfflineOutbox(student.id));
+      if (res.syncedCount > 0) {
+        const rows = await fetchExamHistory(student.id).catch(() => null);
+        if (Array.isArray(rows)) setServerExamHistory(rows);
+      }
+    } finally {
+      setIsSyncingOutbox(false);
+    }
+  };
+
+  useEffect(() => {
+    setPendingOutbox(getOfflineOutbox(student?.id));
+    const onOnline = () => {
+      setIsOnline(true);
+      handleSyncOutbox();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      if (getOfflineOutbox(student?.id).length > 0) {
+        handleSyncOutbox();
+      }
+    }
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [student?.id]);
   const [isStartingPractice, setIsStartingPractice] = useState(false);
   const isLaunchingPracticeRef = React.useRef(false);
   const [liveStudent, setLiveStudent] = useState(student);
@@ -801,6 +840,39 @@ export default function StudentDashboard({
           </div>
         )}
         
+        {/* Offline / Pending Cloud Sync Banner */}
+        {(!isOnline || pendingOutbox.length > 0) && (
+          <div className={`mb-5 p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            !isOnline
+              ? 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300'
+              : 'bg-sky-500/10 border-sky-500/30 text-sky-900 dark:text-sky-200'
+          }`}>
+            <div className="text-xs space-y-0.5">
+              <div className="font-bold">
+                {!isOnline
+                  ? 'Offline Mode Active — Saved drafts and queued submissions are safe on this device'
+                  : `${pendingOutbox.length} queued exam submission(s) waiting to sync`}
+              </div>
+              {pendingOutbox.some((it) => it.terminalError) && (
+                <div className="text-[11px] text-rose-600 dark:text-rose-400 font-semibold">
+                  {pendingOutbox.find((it) => it.terminalError)?.terminalError}
+                </div>
+              )}
+            </div>
+            {pendingOutbox.length > 0 && isOnline && (
+              <Button
+                type="button"
+                variant="teal"
+                size="sm"
+                loading={isSyncingOutbox}
+                onClick={handleSyncOutbox}
+              >
+                {isSyncingOutbox ? 'Syncing...' : 'Sync Pending Submissions'}
+              </Button>
+            )}
+          </div>
+        )}
+
         {/* ========================================================================= */}
         {/* TAB 1: OVERVIEW & PERFORMANCE TRACKER                                     */}
         {/* ========================================================================= */}

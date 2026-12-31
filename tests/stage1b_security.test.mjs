@@ -1239,6 +1239,25 @@ test('39. Mock-only questions do not auto-release to General Bank and require ex
   assert.match(schedJsx, /handleReleaseExamQuestions\(exam\)/);
 });
 
+test('40. Option 1 PWA & Offline Submission Outbox: service worker excludes Supabase APIs & App queues network failures', async () => {
+  const manifestJson = fs.readFileSync(path.join(rootDir, 'public/manifest.webmanifest'), 'utf8');
+  const swJs = fs.readFileSync(path.join(rootDir, 'public/sw.js'), 'utf8');
+  const outboxJs = fs.readFileSync(path.join(rootDir, 'src/utils/offlineOutbox.js'), 'utf8');
+  const appJsx = fs.readFileSync(path.join(rootDir, 'src/App.jsx'), 'utf8');
+  const dashJsx = fs.readFileSync(path.join(rootDir, 'src/views/StudentDashboard.jsx'), 'utf8');
+  const mainJsx = fs.readFileSync(path.join(rootDir, 'src/main.jsx'), 'utf8');
+
+  assert.match(manifestJson, /"short_name":\s*"PrepCBT"/);
+  assert.match(swJs, /isSupabaseOrApiRequest/);
+  assert.match(swJs, /\/rest\/v1\//);
+  assert.match(outboxJs, /export const enqueueOfflineSubmission =/);
+  assert.match(outboxJs, /export const flushOfflineOutbox =/);
+  assert.match(appJsx, /isLikelyNetworkError\(rpcRes\?\.error\)/);
+  assert.match(appJsx, /enqueueOfflineSubmission\(/);
+  assert.match(dashJsx, /Sync Pending Submissions/);
+  assert.match(mainJsx, /navigator\.serviceWorker\.register\('\.\/sw\.js'\)/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

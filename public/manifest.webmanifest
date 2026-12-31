@@ -1,0 +1,18 @@
+{
+  "name": "PrepCBT — Examination & Mock Testing Portal",
+  "short_name": "PrepCBT",
+  "description": "Computer-Based Testing platform for JAMB UTME and WASSCE mock examinations.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23102A43'/><path d='M32 14L10 25l22 11 22-11-22-11zM10 39l22 11 22-11M10 32l22 11 22-11' stroke='%23159A9C' stroke-width='4' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>",
+      "sizes": "64x64",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
