@@ -387,8 +387,13 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
           return;
         }
 
-        // Determine target question count for this subject (default 60 for English, 40 for others)
-        const targetCount = Number(subjectQuestionCounts[subId]) || (subId === 'english' ? 60 : (subjectQuestionCounts.defaultOther || 40));
+        // Determine target question count for this subject:
+        // WASSCE Objective = 50 questions across ALL subjects (including English).
+        // JAMB UTME = 60 for English, 40 for other subjects.
+        const defaultCount = examType === 'wassce'
+          ? 50
+          : (subId === 'english' ? 60 : (subjectQuestionCounts.defaultOther || 40));
+        const targetCount = Number(subjectQuestionCounts[subId]) || defaultCount;
 
         let selectedList = pool.slice(0, targetCount);
         // Fallback if topic filtering resulted in 0 questions (keep format filter intact for WASSCE)
@@ -1223,7 +1228,15 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                   </label>
                   <select
                     value={examType}
-                    onChange={(e) => setExamType(e.target.value)}
+                    onChange={(e) => {
+                      const nextType = e.target.value;
+                      setExamType(nextType);
+                      if (nextType === 'wassce') {
+                        setSubjectQuestionCounts({ english: 50, defaultOther: 50 });
+                      } else if (nextType === 'jamb') {
+                        setSubjectQuestionCounts({ english: 60, defaultOther: 40 });
+                      }
+                    }}
                     className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
                   >
                     <option value="jamb">JAMB UTME (4 Subjects, 400 Marks)</option>

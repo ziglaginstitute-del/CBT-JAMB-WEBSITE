@@ -1360,6 +1360,9 @@ test('45. Theory & Mixed (Obj + Theory) practice/WASSCE flow connects Question B
   assert.match(schedSrc, /wasscePaperFormat/);
   assert.match(schedSrc, /WASSCE Paper Type/);
   assert.match(schedSrc, /Both \(Objective \+ Theory\)/);
+  assert.match(sqlSrc, /when v_is_wassce then 50/);
+  assert.match(sqlSrc, /options\._meta|elem->'_meta'->>'questionFormat'/);
+  assert.match(schedSrc, /setSubjectQuestionCounts\(\{ english: 50, defaultOther: 50 \}\)/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

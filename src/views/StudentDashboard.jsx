@@ -1711,8 +1711,10 @@ export default function StudentDashboard({
                             : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
                         }`}
                       >
-                        <div className="font-bold text-xs">Objective (MCQ)</div>
-                        <div className="text-[10px] text-slate-400 mt-0.5">Multiple choice A–D</div>
+                    <div className="font-bold text-xs">Objective (MCQ)</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">
+                      {selectedExamType === 'WASSCE' ? '50 questions per subject' : 'Multiple choice A–D'}
+                    </div>
                       </button>
                       <button
                         type="button"

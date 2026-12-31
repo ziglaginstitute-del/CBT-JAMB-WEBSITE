@@ -1,4 +1,5 @@
--- PrepCBT: Connect uploaded Theory questions to Question Bank practice & support "both" (Objective + Theory) mode
+-- PrepCBT: Connect uploaded Theory questions to Question Bank practice,
+-- support "both" (Objective + Theory) mode, and configure WASSCE Objective = 50 questions across ALL subjects (including English).
 -- Run in Supabase SQL Editor. Idempotent and safe to re-run.
 
 begin;
@@ -11,7 +12,7 @@ alter table public.questions
 -- 2. Backfill existing theory questions where questionFormat was saved inside options._meta
 update public.questions q
 set question_format = 'theory'
-where coalesce(q.question_format, 'objective') <> 'theory'
+where coalesce(lower(trim(q.question_format)), 'objective') <> 'theory'
   and exists (
     select 1
     from pg_catalog.jsonb_array_elements(
@@ -41,7 +42,11 @@ where q.id = meta.id
   and (q.exam_standard is null or upper(q.exam_standard) = 'ALL')
   and meta.std in ('UTME', 'JAMB', 'WASSCE', 'ALL');
 
--- 3. Update start_practice_attempt() to support 'objective', 'theory', and 'both' (mixed Objective + Theory)
+-- 3. Update start_practice_attempt() to:
+--    - Support 'objective', 'theory', and 'both' (mixed Objective + Theory)
+--    - Match theory questions across ALL topics when no topic filter is selected
+--    - Match theory questions stored via either question_format='theory' OR options._meta.questionFormat='theory'
+--    - Configure WASSCE Objective to 50 questions across ALL subjects (including English)
 create or replace function public.start_practice_attempt(
   p_candidate_id text default null,
   p_exam_type text default 'JAMB UTME',
@@ -73,15 +78,19 @@ declare
   v_sub_qids jsonb;
   v_sub_questions jsonb;
   v_topics text[];
-  v_limit integer;
+  v_obj_limit integer;
+  v_theory_limit integer;
   v_total_selected integer := 0;
   v_fmt text := lower(trim(coalesce(p_question_format, 'objective')));
   v_std text := nullif(upper(trim(coalesce(p_exam_standard, ''))), '');
+  v_is_wassce boolean := false;
   v_diff text := nullif(lower(trim(coalesce(p_difficulty, ''))), '');
 begin
   if v_uid is null then
     raise exception 'Authentication required to start a practice examination.';
   end if;
+
+  v_is_wassce := coalesce(v_std = 'WASSCE', false) or (upper(coalesce(p_exam_type, '')) like '%WASSCE%');
 
   if nullif(trim(coalesce(p_candidate_id, '')), '') is not null then
     select * into v_cand
@@ -137,11 +146,17 @@ begin
     select trim(both '"' from elem::text)
     from pg_catalog.jsonb_array_elements(v_subjects) as elem
   loop
-    v_limit := case
+    -- WASSCE Objective = 50 questions across ALL subjects (including English).
+    -- JAMB UTME Objective = 60 for English, 40 for other subjects.
+    v_obj_limit := case
       when coalesce(p_is_lie_practice, false) then 20
-      when v_fmt = 'theory' then 15
+      when v_is_wassce then 50
       when lower(v_sub_id) = 'english' then 60
       else 40
+    end;
+    v_theory_limit := case
+      when coalesce(p_is_lie_practice, false) then 10
+      else 20
     end;
 
     v_topics := null;
@@ -157,17 +172,26 @@ begin
         and trim(both '"' from t::text) <> '';
     end if;
 
-    with eligible as (
-      select q.*
+    with eligible_raw as (
+      select
+        q.*,
+        case
+          when lower(trim(coalesce(q.question_format, 'objective'))) = 'theory' then 'theory'
+          when exists (
+            select 1
+            from pg_catalog.jsonb_array_elements(
+              case when pg_catalog.jsonb_typeof(q.options) = 'array' then q.options else '[]'::jsonb end
+            ) as elem
+            where pg_catalog.jsonb_typeof(elem) = 'object'
+              and elem ? '_meta'
+              and lower(coalesce(elem->'_meta'->>'questionFormat', '')) = 'theory'
+          ) then 'theory'
+          else 'objective'
+        end as resolved_format
       from public.questions q
       where q.status = 'active'
         and q.mock_only = false
-        and q.subject = v_sub_id
-        and (
-          (v_fmt = 'theory' and q.question_format = 'theory')
-          or (v_fmt in ('both', 'all', 'mixed'))
-          or (v_fmt not in ('theory', 'both', 'all', 'mixed') and coalesce(q.question_format, 'objective') = 'objective')
-        )
+        and lower(trim(q.subject)) = lower(trim(v_sub_id))
         and (
           (q.owner_type = 'platform' and q.visibility = 'platform_shared')
           or (
@@ -178,13 +202,24 @@ begin
           )
         )
     ),
+    eligible as (
+      select er.*
+      from eligible_raw er
+      where (
+        (v_fmt = 'theory' and er.resolved_format = 'theory')
+        or (v_fmt in ('both', 'all', 'mixed'))
+        or (v_fmt not in ('theory', 'both', 'all', 'mixed') and er.resolved_format = 'objective')
+      )
+    ),
     targeted as (
       select e.*
       from eligible e
       where (
         v_topics is null
         or array_length(v_topics, 1) is null
-        or trim(coalesce(e.topic, '')) = any(v_topics)
+        or lower(trim(coalesce(e.topic, ''))) = any(
+          select lower(trim(x)) from unnest(v_topics) as x
+        )
       )
       and (
         v_std is null
@@ -203,19 +238,29 @@ begin
       select e.* from eligible e
       where not exists (select 1 from targeted)
     ),
-    sampled as (
+    sampled_obj as (
       select *
       from pool
-      order by
-        case
-          when v_fmt in ('both', 'all', 'mixed') and coalesce(pool.question_format, 'objective') = 'theory' then 1
-          else 0
-        end,
-        pg_catalog.random()
-      limit v_limit
+      where resolved_format = 'objective'
+        and v_fmt <> 'theory'
+      order by pg_catalog.random()
+      limit v_obj_limit
+    ),
+    sampled_theory as (
+      select *
+      from pool
+      where resolved_format = 'theory'
+        and v_fmt in ('theory', 'both', 'all', 'mixed')
+      order by pg_catalog.random()
+      limit v_theory_limit
+    ),
+    sampled as (
+      select *, 0 as section_order from sampled_obj
+      union all
+      select *, 1 as section_order from sampled_theory
     )
     select
-      coalesce(jsonb_agg(s.id), '[]'::jsonb),
+      coalesce(jsonb_agg(s.id order by s.section_order), '[]'::jsonb),
       coalesce(jsonb_agg(
         jsonb_build_object(
           'id', s.id,
@@ -228,10 +273,11 @@ begin
           'options', s.options,
           'hint', s.hint,
           'year', s.year,
-          'questionFormat', coalesce(s.question_format, 'objective'),
+          'questionFormat', s.resolved_format,
           'examStandard', s.exam_standard,
           'visibility', s.visibility
         )
+        order by s.section_order
       ), '[]'::jsonb)
     into v_sub_qids, v_sub_questions
     from sampled s;
