@@ -164,7 +164,8 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
       const result = parseTexQuestions(texContent, {
         targetSubject,
         defaultDifficulty,
-        targetTopic
+        targetTopic,
+        questionFormat: targetFormat
       });
 
       if (result.questions.length === 0) {
@@ -236,7 +237,8 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
       const texResult = parseTexQuestions(text, {
         targetSubject,
         defaultDifficulty,
-        targetTopic
+        targetTopic,
+        questionFormat: targetFormat
       });
       if (texResult.questions.length > 0) {
         setParsedQuestions(texResult.questions);
@@ -280,14 +282,17 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
       });
     }
 
-    // Fallback strategy: If 0 or 1 match found, try splitting by double newlines with options A/B
+    // Fallback strategy: If 0 or 1 match found, try splitting by double newlines
     if (matches.length <= 1) {
       const blocks = cleanText.split(/\n\s*\n+/);
       if (blocks.length > 1) {
         const altMatches = [];
         let runningIndex = 0;
         blocks.forEach((b, bIdx) => {
-          if (b.search(/(?:^|\s)(?:\([A-D]\)|\[[A-D]\]|[A-D][.)])\s+/i) !== -1) {
+          const isCandidateBlock = targetFormat === 'theory'
+            ? b.trim().length > 10 && !/^(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)\s*:/i.test(b.trim())
+            : b.search(/(?:^|\s)(?:\([A-D]\)|\[[A-D]\]|[A-D][.)])\s+/i) !== -1;
+          if (isCandidateBlock) {
             altMatches.push({
               index: cleanText.indexOf(b, runningIndex),
               matchLen: 0,
@@ -337,8 +342,12 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
       const hintMatch = chunk.match(/(?:Hint)[:\s]+([^\n\r]+)/i);
       const hint = hintMatch ? hintMatch[1].trim() : '';
 
-      // Extract Explanation
-      const expMatch = chunk.match(/(?:Explanation|Solution)[:\s]+([\s\S]*?)(?=(?:\n\s*\n|$))/i);
+      // Extract Marks for Theory (e.g. [10 marks], (8 marks), Marks: 15)
+      const marksMatch = chunk.match(/(?:\[(\d{1,3})\s*marks?\]|\((\d{1,3})\s*marks?\)|Marks?\s*[:\-]\s*(\d{1,3}))/i);
+      const extractedMarks = marksMatch ? parseInt(marksMatch[1] || marksMatch[2] || marksMatch[3], 10) : 10;
+
+      // Extract Explanation / Marking Scheme / Model Answer
+      const expMatch = chunk.match(/(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)[:\s]+([\s\S]*?)(?=(?:\n\s*\n|$))/i);
       const explanation = expMatch ? expMatch[1].trim() : 'Official step-by-step solution provided by PrepCBT.';
 
       // Strip answer, hint, and explanation annotations to isolate question stem + options
@@ -346,20 +355,22 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
         .replace(/(?:Ans(?:wer)?|Key|Correct)[:\s\-=]+[A-D]\b[^\n]*/gi, '')
         .replace(/(?:Hint)[:\s]+[^\n]*/gi, '')
         .replace(/(?:Topic|Unit|Chapter|Section)[:\s]+[^\n]*/gi, '')
-        .replace(/(?:Explanation|Solution)[:\s]+[\s\S]*/gi, '')
+        .replace(/(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)[:\s]+[\s\S]*/gi, '')
         .trim();
 
       if (passageMatch) {
         body = body.replace(/(?:Passage|Comprehension)[:\s]+[\s\S]*?$/i, '').trim();
       }
 
-      // Extract Options A, B, C, D (handles A., (A), [A], A), etc.)
+      // Extract Options A, B, C, D ONLY for objective questions (keep (a), (b), (c) intact for WASSCE Theory!)
       const optRegex = /(?:^|\s|\n)(?:\(([A-D])\)|\[([A-D])\]|([A-D])[.)])\s+/gi;
       const optMatches = [];
-      let om;
-      while ((om = optRegex.exec(body)) !== null) {
-        const letter = (om[1] || om[2] || om[3]).toUpperCase();
-        optMatches.push({ index: om.index, len: om[0].length, letter });
+      if (targetFormat !== 'theory') {
+        let om;
+        while ((om = optRegex.exec(body)) !== null) {
+          const letter = (om[1] || om[2] || om[3]).toUpperCase();
+          optMatches.push({ index: om.index, len: om[0].length, letter });
+        }
       }
 
       let questionStem = body;
@@ -401,12 +412,14 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
           examStandard: targetStandard,
           questionFormat: targetFormat,
           mockOnly: targetMockOnly,
-          marks: targetFormat === 'theory' ? 10 : 1,
+          marks: targetFormat === 'theory' ? (Number.isFinite(extractedMarks) && extractedMarks > 0 ? extractedMarks : 10) : 1,
           topic: topic,
           passage: currentPassage,
           diagramUrl: '',
           solutionImageUrl: '',
-          question: questionStem.replace(/\s+/g, ' '),
+          question: targetFormat === 'theory'
+            ? questionStem.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim()
+            : questionStem.replace(/\s+/g, ' '),
           options: targetFormat === 'theory' ? [] : options,
           correctOption: targetFormat === 'theory' ? null : correctOption,
           hint,
@@ -786,14 +799,25 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
             </div>
 
             <div className="bg-slate-950/70 border border-slate-800 rounded-xl p-4 text-xs text-slate-300 space-y-2">
-              <p className="font-bold text-emerald-400">Example supported .tex format:</p>
-              <pre className="text-[11px] font-mono text-slate-400 whitespace-pre-wrap leading-relaxed">{`\\textbf{5.} Solve for $x$: $9^{2x-1} = 27^{x+1}$.
+              <p className="font-bold text-emerald-400">
+                {targetFormat === 'theory'
+                  ? 'Example Nigerian WASSCE Theory .tex format (supports (a), (b), (i), (ii), [marks], and Marking Scheme):'
+                  : 'Example supported Objective .tex format:'}
+              </p>
+              <pre className="text-[11px] font-mono text-slate-400 whitespace-pre-wrap leading-relaxed">
+                {targetFormat === 'theory'
+                  ? `\\textbf{1.} (a) State Hooke's law of elasticity. [2 marks]
+(b) A spiral spring extends by $4\\,\\text{cm}$ when a load of $20\\,\\text{N}$ hangs on it. Calculate the elastic constant of the spring. [4 marks]
+(c) Find the work done in stretching the spring by $6\\,\\text{cm}$. [4 marks]
+\\textbf{Marking Scheme:} (a) Provided the elastic limit is not exceeded, extension is directly proportional to load (2 marks). (b) $k = F/e = 20 / 0.04 = 500\\,\\text{N/m}$ (4 marks). (c) $W = \\frac{1}{2}ke^2 = \\frac{1}{2}(500)(0.06)^2 = 0.9\\,\\text{J}$ (4 marks).`
+                  : `\\textbf{5.} Solve for $x$: $9^{2x-1} = 27^{x+1}$.
 \\textbf{A.} $2$
 \\textbf{B.} $3$
 \\textbf{C.} $4$
 \\textbf{D.} $5$
 \\textbf{Answer:} D
-\\textbf{Explanation:} Rewriting with base $3$ gives $(3^2)^{2x-1} = (3^3)^{x+1}$, which simplifies to $3^{4x-2} = 3^{3x+3}$. Equating exponents: $4x - 2 = 3x + 3$, so $x = 5$.`}</pre>
+\\textbf{Explanation:} Rewriting with base $3$ gives $(3^2)^{2x-1} = (3^3)^{x+1}$, which simplifies to $3^{4x-2} = 3^{3x+3}$. Equating exponents: $4x - 2 = 3x + 3$, so $x = 5$.`}
+              </pre>
             </div>
           </div>
         )}

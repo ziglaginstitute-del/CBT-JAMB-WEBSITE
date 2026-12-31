@@ -109,7 +109,7 @@ function unwrapTextCommandsOutsideMath(input) {
         // Bold -> **...** (except bare structural prefixes like 5., A., Answer:)
         s = replaceBraceCommand(s, '\\textbf', (inner) => {
           const t = inner.trim();
-          if (/^(?:\d+[.)\]:]|[A-D][.)]|(?:Ans(?:wer)?|Key|Correct|Hint|Explanation|Solution|Topic)\s*:?)$/i.test(t)) {
+          if (/^(?:\d+[.)\]:]|[A-D][.)]|(?:Ans(?:wer)?|Key|Correct|Hint|Explanation|Solution|Marking\s*Scheme|Model\s*Answer|Marks?|Topic)\s*:?)$/i.test(t)) {
             return inner;
           }
           return `**${inner}**`;
@@ -168,7 +168,8 @@ export function parseTexQuestions(rawTex, defaults = {}) {
   const {
     targetSubject = 'mathematics',
     defaultDifficulty = 'Intermediate',
-    targetTopic = ''
+    targetTopic = '',
+    questionFormat = 'objective'
   } = defaults;
 
   if (!rawTex || !rawTex.trim()) {
@@ -195,16 +196,16 @@ export function parseTexQuestions(rawTex, defaults = {}) {
       return '';
     });
 
-  // 4. Try structured LaTeX `exam` class (\question / \choice / \CorrectChoice)
+  // 4. Try structured LaTeX `exam` class (\question / \choice / \CorrectChoice / \parts)
   if (/\\question\b/i.test(content)) {
-    const examQuestions = parseExamClassFormat(content, { targetSubject, defaultDifficulty, targetTopic });
+    const examQuestions = parseExamClassFormat(content, { targetSubject, defaultDifficulty, targetTopic, questionFormat });
     if (examQuestions.length > 0) {
       return { questions: examQuestions, format: 'LaTeX exam class' };
     }
   }
 
-  // 5. Try structured LaTeX `enumerate` environment with nested options
-  const enumQuestions = parseEnumerateFormat(content, { targetSubject, defaultDifficulty, targetTopic });
+  // 5. Try structured LaTeX `enumerate` environment with nested options or theory sub-parts
+  const enumQuestions = parseEnumerateFormat(content, { targetSubject, defaultDifficulty, targetTopic, questionFormat });
   if (enumQuestions.length > 0) {
     return { questions: enumQuestions, format: 'LaTeX enumerate' };
   }
@@ -212,10 +213,10 @@ export function parseTexQuestions(rawTex, defaults = {}) {
   // 6. General numbered LaTeX format (e.g. \textbf{5.} Solve for $x$: ...)
   const normalized = unwrapTextCommandsOutsideMath(content)
     // Remove leftover \begin{...} / \end{...} wrapper lines (but keep math envs like matrix/cases/align)
-    .replace(/\\(?:begin|end)\{(?:document|enumerate|itemize|tasks|multicols|minipage|flushleft|quote|center|questions)\}(?:\[[^\]]*\])?(?:\{[^}]*\})?/gi, '\n')
-    .replace(/\\item(?:\[[^\]]*\])?\s*/g, '\n');
+    .replace(/\\(?:begin|end)\{(?:document|enumerate|itemize|tasks|multicols|minipage|flushleft|quote|center|questions|parts)\}(?:\[[^\]]*\])?(?:\{[^}]*\})?/gi, '\n')
+    .replace(/\\(?:item|part)(?:\[[^\]]*\])?\s*/g, '\n');
 
-  const numberedQuestions = parseNumberedTextWithMath(normalized, { targetSubject, defaultDifficulty, targetTopic });
+  const numberedQuestions = parseNumberedTextWithMath(normalized, { targetSubject, defaultDifficulty, targetTopic, questionFormat });
   if (numberedQuestions.length > 0) {
     return { questions: numberedQuestions, format: 'LaTeX formatted' };
   }
@@ -226,11 +227,26 @@ export function parseTexQuestions(rawTex, defaults = {}) {
   };
 }
 
+function extractTheoryMarks(text, fallback = 10) {
+  const m = String(text || '').match(/(?:\[(\d{1,3})\s*marks?\]|\((\d{1,3})\s*marks?\)|Marks?\s*[:\-]\s*(\d{1,3}))/i);
+  if (!m) return fallback;
+  const n = parseInt(m[1] || m[2] || m[3], 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function formatTheoryParts(raw) {
+  return String(raw || '')
+    .replace(/\\begin\{parts\}|\\end\{parts\}/gi, '\n')
+    .replace(/\\part(?:\[[^\]]*\])?\s*/gi, '\n• ')
+    .replace(/\\begin\{subparts\}|\\end\{subparts\}/gi, '\n')
+    .replace(/\\subpart(?:\[[^\]]*\])?\s*/gi, '\n  - ');
+}
+
 /**
  * Parse LaTeX `exam` document class format
  */
 function parseExamClassFormat(content, defaults) {
-  const { targetSubject, defaultDifficulty, targetTopic } = defaults;
+  const { targetSubject, defaultDifficulty, targetTopic, questionFormat = 'objective' } = defaults;
   const parts = content.split(/\\question(?:\[[^\]]*\])?\s*/i).slice(1);
   const questions = [];
 
@@ -244,6 +260,28 @@ function parseExamClassFormat(content, defaults) {
     if (solMatch) {
       explanation = cleanInlineText(unwrapTextCommandsOutsideMath(solMatch[1]));
       chunk = chunk.replace(solMatch[0], '');
+    }
+
+    if (questionFormat === 'theory') {
+      const marks = extractTheoryMarks(chunk, 10);
+      const questionText = cleanInlineText(unwrapTextCommandsOutsideMath(formatTheoryParts(chunk)));
+      if (questionText) {
+        questions.push({
+          id: `tex-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          subject: targetSubject,
+          difficulty: defaultDifficulty,
+          questionFormat: 'theory',
+          marks,
+          topic: targetTopic.trim(),
+          passage: '',
+          question: questionText,
+          options: [],
+          correctOption: null,
+          hint: '',
+          explanation
+        });
+      }
+      return;
     }
 
     // Extract choices block
@@ -359,10 +397,42 @@ function parseEnumerateFormat(content, defaults) {
     const hintMatch = itemUnwrappedForMeta.match(/(?:Hint)\s*[:]\s*([^\n]+)/i);
     const hint = hintMatch ? cleanInlineText(hintMatch[1]) : '';
 
-    const expMatch = itemUnwrappedForMeta.match(/(?:Explanation|Solution)\s*[:]\s*([\s\S]*?)(?=(?:\n\s*\n|$))/i);
+    const expMatch = itemUnwrappedForMeta.match(/(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)\s*[:]\s*([\s\S]*?)(?=(?:\n\s*\n|$))/i);
     const explanation = expMatch
       ? cleanInlineText(expMatch[1])
       : 'Official step-by-step solution provided by PrepCBT.';
+
+    if (defaults.questionFormat === 'theory') {
+      const marks = extractTheoryMarks(itemUnwrappedForMeta, 10);
+      const cleanTheory = unwrapTextCommandsOutsideMath(
+        item
+          .replace(/\\begin\{(?:enumerate|itemize)\}(?:\[[^\]]*\])?/gi, '\n')
+          .replace(/\\end\{(?:enumerate|itemize)\}/gi, '\n')
+          .replace(/\\item(?:\[([^\]]*)\])?\s*/gi, (_, lbl) => (lbl ? `\n(${lbl}) ` : '\n• '))
+      )
+        .replace(/(?:Hint)\s*[:][^\n]*/gi, '')
+        .replace(/(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)\s*[:][\s\S]*/gi, '')
+        .trim();
+
+      const questionText = cleanInlineText(cleanTheory);
+      if (questionText) {
+        questions.push({
+          id: `tex-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          subject: targetSubject,
+          difficulty: defaultDifficulty,
+          questionFormat: 'theory',
+          marks,
+          topic: targetTopic.trim(),
+          passage: '',
+          question: questionText,
+          options: [],
+          correctOption: null,
+          hint,
+          explanation
+        });
+      }
+      return;
+    }
 
     // Check for nested options environment: enumerate / itemize / tasks
     const nestedMatch = item.match(/\\begin\{(enumerate|itemize|tasks)\}(?:\[[^\]]*\])?(?:\(\d+\))?([\s\S]*?)\\end\{\1\}/i);
@@ -448,7 +518,7 @@ function extractStemAndOptions(body) {
  * Parse numbered questions from unwrapped LaTeX text while keeping math intact
  */
 function parseNumberedTextWithMath(text, defaults) {
-  const { targetSubject, defaultDifficulty, targetTopic } = defaults;
+  const { targetSubject, defaultDifficulty, targetTopic, questionFormat = 'objective' } = defaults;
 
   // Match question numbers at start of line (e.g. "1. ", "5. ", "Q2: ", "Question 3.")
   const qRegex = /(?:^|\n)\s*(?:Q(?:uestion)?\.?\s*)?(\d{1,3})[.)\]:]\s+(?=[A-Za-z0-9"'\[(\$\_\-\\])/g;
@@ -474,7 +544,7 @@ function parseNumberedTextWithMath(text, defaults) {
     const hintMatch = chunk.match(/(?:^|\n)\s*(?:Hint)\s*[:]\s*([^\n]+)/i);
     const hint = hintMatch ? cleanInlineText(hintMatch[1]) : '';
 
-    const expMatch = chunk.match(/(?:^|\n)\s*(?:Explanation|Solution)\s*[:]\s*([\s\S]*?)(?=(?:\n\s*\n\s*\n|$))/i);
+    const expMatch = chunk.match(/(?:^|\n)\s*(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)\s*[:]\s*([\s\S]*?)(?=(?:\n\s*\n\s*\n|$))/i);
     const explanation = expMatch
       ? cleanInlineText(expMatch[1])
       : 'Official step-by-step solution provided by PrepCBT.';
@@ -483,8 +553,30 @@ function parseNumberedTextWithMath(text, defaults) {
       .replace(/(?:^|\n)\s*(?:Ans(?:wer)?|Key|Correct)\s*[:\-=]\s*[A-D]\b[^\n]*/gi, '')
       .replace(/(?:^|\n)\s*(?:Hint)\s*[:][^\n]*/gi, '')
       .replace(/(?:^|\n)\s*(?:Topic|Unit|Chapter|Section)\s*[:][^\n]*/gi, '')
-      .replace(/(?:^|\n)\s*(?:Explanation|Solution)\s*[:][\s\S]*/gi, '')
+      .replace(/(?:^|\n)\s*(?:Explanation|Solution|Marking\s*Scheme|Model\s*Answer)\s*[:][\s\S]*/gi, '')
       .trim();
+
+    if (questionFormat === 'theory') {
+      const marks = extractTheoryMarks(chunk, 10);
+      const stem = body.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (stem) {
+        questions.push({
+          id: `tex-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
+          subject: targetSubject,
+          difficulty: defaultDifficulty,
+          questionFormat: 'theory',
+          marks,
+          topic,
+          passage: '',
+          question: stem,
+          options: [],
+          correctOption: null,
+          hint,
+          explanation
+        });
+      }
+      continue;
+    }
 
     const { stem, options } = extractStemAndOptions(body);
     if (stem && (options[0].text || options[1].text)) {

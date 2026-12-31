@@ -1273,6 +1273,30 @@ test('41. Solution image upload supported in .tex/PDF uploader, QuestionBankMana
   assert.match(revJsx, /q\.solutionImageUrl/);
 });
 
+test('42. Nigerian WASSCE theory .tex & PDF parser preserves (a)/(b)/(i)/(ii) sub-parts, marks & Marking Scheme', async () => {
+  const { parseTexQuestions } = await import('../src/utils/texParser.js');
+  const wassceTex = `
+\\textbf{1.} (a) State Ohm's law. [2 marks]
+(b) Calculate the current flowing through a $10\\,\\Omega$ resistor connected across a $24\\,\\text{V}$ battery. [4 marks]
+\\textbf{Marking Scheme:} (a) Current is directly proportional to potential difference at constant temperature. (b) $I = V/R = 24/10 = 2.4\\,\\text{A}$.
+
+\\textbf{2.} Define latent heat of fusion. [4 marks]
+\\textbf{Solution:} Heat required to change unit mass from solid to liquid at constant temperature.
+`;
+  const res = parseTexQuestions(wassceTex, {
+    targetSubject: 'physics',
+    questionFormat: 'theory'
+  });
+  assert.equal(res.questions.length, 2);
+  assert.equal(res.questions[0].questionFormat, 'theory');
+  assert.equal(res.questions[0].correctOption, null);
+  assert.deepEqual(res.questions[0].options, []);
+  assert.match(res.questions[0].question, /\(a\) State Ohm's law/);
+  assert.match(res.questions[0].question, /\(b\) Calculate the current/);
+  assert.match(res.questions[0].explanation, /2\.4/);
+  assert.equal(res.questions[1].marks, 4);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
