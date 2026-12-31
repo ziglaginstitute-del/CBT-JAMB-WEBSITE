@@ -1297,6 +1297,32 @@ test('42. Nigerian WASSCE theory .tex & PDF parser preserves (a)/(b)/(i)/(ii) su
   assert.equal(res.questions[1].marks, 4);
 });
 
+test('43. Admin subject topic configuration is wired across storage, SubjectManager, PDFQuestionUploader & QuestionBankManager', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const storageSrc = readSrc('src/utils/storage.js');
+  const subjectMgrSrc = readSrc('src/components/SubjectManager.jsx');
+  const uploaderSrc = readSrc('src/components/PDFQuestionUploader.jsx');
+  const bankMgrSrc = readSrc('src/components/QuestionBankManager.jsx');
+
+  assert.match(storageSrc, /SUBJECT_TOPICS_KEY\s*=\s*['"]prepcbt_subject_topics['"]/);
+  assert.match(storageSrc, /export const getSubjectTopics\s*=/);
+  assert.match(storageSrc, /export const addSubjectTopic\s*=/);
+  assert.match(storageSrc, /export const deleteSubjectTopic\s*=/);
+
+  assert.match(subjectMgrSrc, /getSubjectTopics,\s*addSubjectTopic,\s*deleteSubjectTopic/);
+  assert.match(subjectMgrSrc, /Curriculum Topics/);
+  assert.match(subjectMgrSrc, /openTopicModal\(sub\)/);
+
+  assert.match(uploaderSrc, /getSubjectTopics,\s*addSubjectTopic/);
+  assert.match(uploaderSrc, /getSubjectTopics\(targetSubject\)/);
+  assert.match(uploaderSrc, /getSubjectTopics\(q\.subject\)/);
+  assert.match(uploaderSrc, /Assign curriculum topic to this question/);
+
+  assert.match(bankMgrSrc, /getSubjectTopics,\s*addSubjectTopic/);
+  assert.match(bankMgrSrc, /getSubjectTopics\(formSubject\)/);
+  assert.match(bankMgrSrc, /bulk-classify-topic-options/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

@@ -12,7 +12,7 @@ import {
   deleteQuestion, bulkDeleteQuestions, bulkSetQuestionsMockOnly, bulkClassifyQuestions,
   saveQuestionBank, syncFromSupabase,
   exportQuestionBankUSB, importQuestionBankUSB, toggleExamKioskMode, isElectronApp,
-  getAllSubjects, getCandidates
+  getAllSubjects, getCandidates, getSubjectTopics, addSubjectTopic
 } from '../utils/storage';
 import { computeQuestionBankAnalytics } from '../utils/questionAnalytics';
 import { autoFormatLatexString } from '../utils/latexHelper';
@@ -797,11 +797,20 @@ export default function QuestionBankManager() {
               <label className="block text-[11px] font-bold uppercase text-slate-300 mb-1">Topic</label>
               <input
                 type="text"
+                list="bulk-classify-topic-options"
                 value={bulkTopicInput}
                 onChange={(e) => setBulkTopicInput(e.target.value)}
                 placeholder="e.g. Calculus"
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white"
               />
+              <datalist id="bulk-classify-topic-options">
+                {(selectedSubjectFilter !== 'all'
+                  ? getSubjectTopics(selectedSubjectFilter)
+                  : Array.from(new Set(allSubjects.flatMap(s => getSubjectTopics(s.id))))
+                ).map(t => (
+                  <option key={t} value={t} />
+                ))}
+              </datalist>
             </div>
             <div className="flex-1 w-full">
               <label className="block text-[11px] font-bold uppercase text-slate-300 mb-1">Subtopic</label>
@@ -999,13 +1008,47 @@ export default function QuestionBankManager() {
                   <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1">
                     Topic / Category (Optional)
                   </label>
-                  <input
-                    type="text"
-                    value={formTopic}
-                    onChange={(e) => setFormTopic(e.target.value)}
-                    placeholder="e.g. Calculus, Kinematics, Poetry"
-                    className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
-                  />
+                  {(() => {
+                    const modalTopics = getSubjectTopics(formSubject);
+                    return (
+                      <div className="space-y-1.5">
+                        {modalTopics.length > 0 && (
+                          <select
+                            value={modalTopics.includes(formTopic) ? formTopic : ''}
+                            onChange={(e) => setFormTopic(e.target.value)}
+                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sky-300 font-medium text-xs"
+                          >
+                            <option value="">-- Select configured topic --</option>
+                            {modalTopics.map(t => (
+                              <option key={t} value={t}>{t}</option>
+                            ))}
+                          </select>
+                        )}
+                        <div className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={formTopic}
+                            onChange={(e) => setFormTopic(e.target.value)}
+                            placeholder="e.g. Calculus, Kinematics, Poetry"
+                            className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium"
+                          />
+                          {formTopic.trim() && !modalTopics.some(t => t.toLowerCase() === formTopic.trim().toLowerCase()) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                addSubjectTopic(formSubject, formTopic.trim());
+                                showToast(`Saved "${formTopic.trim()}" to subject topics.`);
+                              }}
+                              className="px-2.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-xs font-bold whitespace-nowrap"
+                              title="Save topic to this subject's list"
+                            >
+                              + Save
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

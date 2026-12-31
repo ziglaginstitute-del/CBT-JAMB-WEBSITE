@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { 
   getAllSubjects, getCustomSubjects, addCustomSubject, 
-  deleteCustomSubject, getQuestionBank 
+  deleteCustomSubject, getQuestionBank,
+  getSubjectTopics, addSubjectTopic, deleteSubjectTopic
 } from '../utils/storage';
 
 const POPULAR_SUGGESTED_SUBJECTS = [
@@ -32,6 +33,10 @@ export default function SubjectManager({ onSubjectsUpdated }) {
   const [newSubjectId, setNewSubjectId] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [toastMsg, setToastMsg] = useState(null);
+  const [topicModalSubject, setTopicModalSubject] = useState(null);
+  const [newTopicInput, setNewTopicInput] = useState('');
+  const [configuredTopics, setConfiguredTopics] = useState([]);
+  const [bankDetectedTopics, setBankDetectedTopics] = useState([]);
 
   useEffect(() => {
     loadSubjects();
@@ -113,6 +118,50 @@ export default function SubjectManager({ onSubjectsUpdated }) {
       showToast(`Subject "${name}" removed from active subjects.`);
       if (onSubjectsUpdated) onSubjectsUpdated();
     }
+  };
+
+  const openTopicModal = (subject) => {
+    setTopicModalSubject(subject);
+    setNewTopicInput('');
+    const configured = getSubjectTopics(subject.id, { includeQuestionBankTopics: false });
+    const allWithBank = getSubjectTopics(subject.id, { includeQuestionBankTopics: true });
+    const configuredLower = new Set(configured.map(t => t.toLowerCase()));
+    setConfiguredTopics(configured);
+    setBankDetectedTopics(allWithBank.filter(t => !configuredLower.has(t.toLowerCase())));
+  };
+
+  const refreshTopicModalState = (subjectId) => {
+    const configured = getSubjectTopics(subjectId, { includeQuestionBankTopics: false });
+    const allWithBank = getSubjectTopics(subjectId, { includeQuestionBankTopics: true });
+    const configuredLower = new Set(configured.map(t => t.toLowerCase()));
+    setConfiguredTopics(configured);
+    setBankDetectedTopics(allWithBank.filter(t => !configuredLower.has(t.toLowerCase())));
+  };
+
+  const handleAddTopics = (e) => {
+    e.preventDefault();
+    if (!topicModalSubject || !newTopicInput.trim()) return;
+    addSubjectTopic(topicModalSubject.id, newTopicInput);
+    setNewTopicInput('');
+    refreshTopicModalState(topicModalSubject.id);
+    loadSubjects();
+    showToast(`✅ Updated curriculum topics for ${topicModalSubject.name}`);
+  };
+
+  const handleDeleteTopic = (topic) => {
+    if (!topicModalSubject) return;
+    deleteSubjectTopic(topicModalSubject.id, topic);
+    refreshTopicModalState(topicModalSubject.id);
+    loadSubjects();
+    showToast(`Removed topic "${topic}" from ${topicModalSubject.name}.`);
+  };
+
+  const handlePinBankTopic = (topic) => {
+    if (!topicModalSubject) return;
+    addSubjectTopic(topicModalSubject.id, topic);
+    refreshTopicModalState(topicModalSubject.id);
+    loadSubjects();
+    showToast(`✅ Added "${topic}" to ${topicModalSubject.name} topics`);
   };
 
   return (
@@ -201,15 +250,15 @@ export default function SubjectManager({ onSubjectsUpdated }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {allSubjects.map(sub => {
             const count = questionBank[sub.id]?.length || 0;
-            const isDefault = !sub.isCustom;
+            const topicCount = getSubjectTopics(sub.id, { includeQuestionBankTopics: false }).length;
 
             return (
               <div 
                 key={sub.id}
                 className="p-4 bg-slate-900 border border-slate-800 rounded-2xl flex items-center justify-between gap-3 shadow-sm hover:border-slate-700 transition"
               >
-                <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm ${
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm shrink-0 ${
                     sub.mandatory 
                       ? 'bg-amber-500/10 border border-amber-500/30 text-amber-400'
                       : sub.isCustom
@@ -218,8 +267,8 @@ export default function SubjectManager({ onSubjectsUpdated }) {
                   }`}>
                     <BookOpen size={18} />
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="font-extrabold text-white text-sm">{sub.name}</h4>
                       {sub.mandatory && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/30">
@@ -232,33 +281,165 @@ export default function SubjectManager({ onSubjectsUpdated }) {
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5 font-mono">
+                    <div className="flex items-center gap-2 text-xs text-slate-400 mt-0.5 font-mono flex-wrap">
                       <span>ID: {sub.id}</span>
                       <span>•</span>
-                      <span className="text-slate-300 font-bold">{count} Questions in Bank</span>
+                      <span className="text-slate-300 font-bold">{count} Qs</span>
+                      <span>•</span>
+                      <span className="text-sky-300 font-bold">{topicCount} Topics</span>
                     </div>
                   </div>
                 </div>
 
-                {sub.isCustom ? (
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() => handleDeleteSubject(sub.id, sub.name)}
-                    className="p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-xl transition"
-                    title="Delete custom subject"
+                    onClick={() => openTopicModal(sub)}
+                    className="px-2.5 py-1.5 rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border border-sky-500/30 text-[11px] font-bold flex items-center gap-1 transition"
+                    title={`Configure topics for ${sub.name}`}
                   >
-                    <Trash2 size={16} />
+                    <Tag size={12} />
+                    <span>Topics</span>
                   </button>
-                ) : (
-                  <span className="text-[10px] uppercase font-bold text-slate-500 px-2 py-1 bg-slate-950 rounded-lg border border-slate-800">
-                    Standard
-                  </span>
-                )}
+
+                  {sub.isCustom ? (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSubject(sub.id, sub.name)}
+                      className="p-2 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-xl transition"
+                      title="Delete custom subject"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  ) : (
+                    <span className="text-[10px] uppercase font-bold text-slate-500 px-2 py-1 bg-slate-950 rounded-lg border border-slate-800">
+                      Standard
+                    </span>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
       </div>
+
+      {/* Manage Subject Topics Modal */}
+      {topicModalSubject && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-lg w-full p-6 shadow-2xl space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400 flex items-center justify-center">
+                  <Tag size={18} />
+                </div>
+                <div>
+                  <h3 className="font-extrabold text-white text-base">
+                    {topicModalSubject.name} — Curriculum Topics
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Topics added here appear in Question Uploader (Objective &amp; Theory) and Question Bank.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTopicModalSubject(null)}
+                className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleAddTopics} className="space-y-3 text-xs">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5">
+                  Add Topic(s) (comma or new-line separated)
+                </label>
+                <textarea
+                  rows={3}
+                  value={newTopicInput}
+                  onChange={(e) => setNewTopicInput(e.target.value)}
+                  placeholder="e.g. Indices & Logarithms, Quadratic Equations, Differentiation, Integration"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-white text-xs focus:outline-none focus:border-sky-500 font-medium placeholder-slate-500"
+                />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={!newTopicInput.trim()}
+                  className="px-4 py-2 bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Plus size={14} />
+                  <span>Add Topic(s)</span>
+                </button>
+              </div>
+            </form>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold uppercase tracking-wider text-slate-300">
+                  Configured Topics ({configuredTopics.length})
+                </span>
+              </div>
+              {configuredTopics.length === 0 ? (
+                <p className="text-xs text-slate-500 italic bg-slate-950/60 border border-slate-800 rounded-xl p-3">
+                  No topics configured for {topicModalSubject.name} yet. Add topics above to list them during question upload and formatting.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-3 bg-slate-950/60 border border-slate-800 rounded-xl">
+                  {configuredTopics.map(topic => (
+                    <span
+                      key={topic}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-200 border border-sky-500/30 text-xs font-semibold"
+                    >
+                      <span>{topic}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTopic(topic)}
+                        className="text-sky-300/70 hover:text-rose-400 transition"
+                        title={`Remove "${topic}"`}
+                      >
+                        <X size={13} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {bankDetectedTopics.length > 0 && (
+              <div className="space-y-2 pt-1 border-t border-slate-800">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300 block">
+                  Found in Existing Questions (click to pin):
+                </span>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {bankDetectedTopics.map(topic => (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => handlePinBankTopic(topic)}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-amber-500/20 text-slate-300 hover:text-amber-200 border border-slate-700 text-[11px] font-medium transition"
+                    >
+                      <Plus size={11} />
+                      <span>{topic}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setTopicModalSubject(null)}
+                className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold transition"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Custom Subject Modal */}
       {isCreatorOpen && (

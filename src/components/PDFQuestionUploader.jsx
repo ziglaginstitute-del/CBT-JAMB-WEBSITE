@@ -4,7 +4,7 @@ import {
   Sparkles, RefreshCw, Edit3, ArrowRight, Check, X, Layers, Filter, Eye, Image as ImageIcon
 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
-import { getAllSubjects, bulkAddQuestions } from '../utils/storage';
+import { getAllSubjects, bulkAddQuestions, getSubjectTopics, addSubjectTopic } from '../utils/storage';
 import { autoFormatLatexString, autoFormatQuestionToLatex } from '../utils/latexHelper';
 import { readDiagramFileAsDataUrl } from '../utils/imageHelper';
 import { parseTexQuestions } from '../utils/texParser';
@@ -76,8 +76,14 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
   const [successMsg, setSuccessMsg] = useState('');
   const [isImporting, setIsImporting] = useState(false);
   const [failedImportRecords, setFailedImportRecords] = useState([]);
+  const [topicRefreshTick, setTopicRefreshTick] = useState(0);
+  const [useCustomBatchTopic, setUseCustomBatchTopic] = useState(false);
 
   const allSubjects = getAllSubjects();
+  const batchSubjectTopics = React.useMemo(
+    () => getSubjectTopics(targetSubject),
+    [targetSubject, topicRefreshTick]
+  );
 
   const handleAutoFormatAllLatex = () => {
     if (parsedQuestions.length === 0) return;
@@ -613,16 +619,85 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
-              Batch Topic Tag (Optional)
-            </label>
-            <input
-              type="text"
-              value={targetTopic}
-              onChange={(e) => setTargetTopic(e.target.value)}
-              placeholder="e.g. Algebra, Kinetics, Macroeconomics"
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 font-medium placeholder-slate-500"
-            />
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                Batch Topic Tag (Optional)
+              </label>
+              {parsedQuestions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setParsedQuestions(prev => prev.map(q => ({ ...q, topic: targetTopic.trim() })));
+                    setSuccessMsg(
+                      targetTopic.trim()
+                        ? `Tagged all ${parsedQuestions.length} questions with topic "${targetTopic.trim()}".`
+                        : `Cleared topic tag on all ${parsedQuestions.length} questions.`
+                    );
+                  }}
+                  className="text-[11px] text-sky-400 hover:underline font-semibold"
+                >
+                  Apply to all ({parsedQuestions.length})
+                </button>
+              )}
+            </div>
+            {!useCustomBatchTopic && batchSubjectTopics.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <select
+                  value={batchSubjectTopics.includes(targetTopic) ? targetTopic : (targetTopic ? '__custom__' : '')}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '__custom__') {
+                      setUseCustomBatchTopic(true);
+                      setTargetTopic('');
+                    } else {
+                      setTargetTopic(val);
+                    }
+                  }}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 font-medium"
+                >
+                  <option value="">-- Select {allSubjects.find(s => s.id === targetSubject)?.name || 'Subject'} Topic --</option>
+                  {batchSubjectTopics.map(topic => (
+                    <option key={topic} value={topic}>{topic}</option>
+                  ))}
+                  <option value="__custom__">+ Type Custom Topic...</option>
+                </select>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={targetTopic}
+                  onChange={(e) => setTargetTopic(e.target.value)}
+                  placeholder="e.g. Algebra, Kinetics, Macroeconomics"
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-sky-500 font-medium placeholder-slate-500"
+                />
+                {targetTopic.trim() && !batchSubjectTopics.some(t => t.toLowerCase() === targetTopic.trim().toLowerCase()) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      addSubjectTopic(targetSubject, targetTopic.trim());
+                      setTopicRefreshTick(t => t + 1);
+                      setUseCustomBatchTopic(false);
+                      setSuccessMsg(`Saved "${targetTopic.trim()}" to ${allSubjects.find(s => s.id === targetSubject)?.name || targetSubject} topics.`);
+                    }}
+                    className="px-2.5 py-2 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-xs font-bold whitespace-nowrap"
+                    title="Save this topic to the subject's topic list"
+                  >
+                    + Save
+                  </button>
+                )}
+                {batchSubjectTopics.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUseCustomBatchTopic(false)}
+                    className="px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-semibold whitespace-nowrap"
+                    title="Choose from configured subject topics"
+                  >
+                    List
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -978,7 +1053,7 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
                       {/* Subject selector */}
                       <select
                         value={q.subject}
@@ -989,6 +1064,28 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                           <option key={s.id} value={s.id}>{s.name}</option>
                         ))}
                       </select>
+
+                      {/* Topic selector (works for both Objective and Theory questions) */}
+                      {(() => {
+                        const qTopics = getSubjectTopics(q.subject);
+                        const hasCustomTopic = Boolean(q.topic && !qTopics.some(t => t.toLowerCase() === q.topic.toLowerCase()));
+                        return (
+                          <select
+                            value={q.topic || ''}
+                            onChange={(e) => handleUpdateQuestion(idx, 'topic', e.target.value)}
+                            className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs text-sky-300 font-medium max-w-[170px]"
+                            title="Assign curriculum topic to this question"
+                          >
+                            <option value="">-- Topic --</option>
+                            {qTopics.map(t => (
+                              <option key={t} value={t}>{t}</option>
+                            ))}
+                            {hasCustomTopic && (
+                              <option value={q.topic}>{q.topic}</option>
+                            )}
+                          </select>
+                        );
+                      })()}
 
                       {/* Difficulty selector */}
                       <select
@@ -1111,13 +1208,48 @@ export default function PDFQuestionUploader({ onImportComplete, onCancel }) {
                           </div>
                           <div>
                             <label className="text-[11px] font-bold uppercase text-slate-400">Topic / Curriculum Area</label>
-                            <input
-                              type="text"
-                              value={q.topic || ''}
-                              onChange={(e) => handleUpdateQuestion(idx, 'topic', e.target.value)}
-                              placeholder="e.g. Differentiation, Redox Reactions"
-                              className="w-full mt-1 bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white placeholder-slate-500"
-                            />
+                            {(() => {
+                              const qTopics = getSubjectTopics(q.subject);
+                              return (
+                                <div className="mt-1 space-y-1.5">
+                                  {qTopics.length > 0 && (
+                                    <select
+                                      value={qTopics.includes(q.topic) ? q.topic : ''}
+                                      onChange={(e) => handleUpdateQuestion(idx, 'topic', e.target.value)}
+                                      className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-sky-300 font-medium"
+                                    >
+                                      <option value="">-- Choose from {allSubjects.find(s => s.id === q.subject)?.name || q.subject} topics --</option>
+                                      {qTopics.map(t => (
+                                        <option key={t} value={t}>{t}</option>
+                                      ))}
+                                    </select>
+                                  )}
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      value={q.topic || ''}
+                                      onChange={(e) => handleUpdateQuestion(idx, 'topic', e.target.value)}
+                                      placeholder="Or type a custom topic (e.g. Differentiation)"
+                                      className="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-xs text-white placeholder-slate-500"
+                                    />
+                                    {q.topic?.trim() && !qTopics.some(t => t.toLowerCase() === q.topic.trim().toLowerCase()) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          addSubjectTopic(q.subject, q.topic.trim());
+                                          setTopicRefreshTick(t => t + 1);
+                                          setSuccessMsg(`Saved "${q.topic.trim()}" to ${allSubjects.find(s => s.id === q.subject)?.name || q.subject} topics.`);
+                                        }}
+                                        className="px-2 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-500/40 text-sky-300 text-[11px] font-bold whitespace-nowrap"
+                                        title="Save to subject topic list"
+                                      >
+                                        + Save
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                         </div>
 

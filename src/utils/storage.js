@@ -25,6 +25,7 @@ const SCHEDULED_EXAMS_KEY = 'prepcbt_scheduled_exams';
 const CANDIDATES_KEY = 'prepcbt_registered_candidates';
 const RESULTS_RELEASED_KEY = 'prepcbt_results_released';
 const CUSTOM_SUBJECTS_KEY = 'prepcbt_custom_subjects';
+const SUBJECT_TOPICS_KEY = 'prepcbt_subject_topics';
 const EMAIL_SETTINGS_KEY = 'prepcbt_email_settings';
 
 export const DEFAULT_EMAIL_SETTINGS = {
@@ -120,6 +121,126 @@ export const deleteCustomSubject = (id) => {
 };
 
 // ============================================================================
+// SUBJECT CURRICULUM TOPICS ENGINE (ADMIN-CONFIGURED PER-SUBJECT TOPICS)
+// ============================================================================
+
+const normalizeTopicLabel = (topic) =>
+  String(topic || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+export const getAllSubjectTopics = () => {
+  try {
+    const raw = localStorage.getItem(SUBJECT_TOPICS_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+};
+
+export const saveAllSubjectTopics = (topicsMap) => {
+  try {
+    const safeMap = topicsMap && typeof topicsMap === 'object' && !Array.isArray(topicsMap) ? topicsMap : {};
+    localStorage.setItem(SUBJECT_TOPICS_KEY, JSON.stringify(safeMap));
+    syncToElectronDisk();
+  } catch (e) {
+    console.error('Failed to save subject topics', e);
+  }
+};
+
+export const getSubjectTopics = (subjectId, { includeQuestionBankTopics = true } = {}) => {
+  const key = String(subjectId || '').trim().toLowerCase();
+  if (!key) return [];
+
+  const allMap = getAllSubjectTopics();
+  const configured = Array.isArray(allMap[key]) ? allMap[key] : [];
+  const seen = new Set();
+  const result = [];
+
+  for (const item of configured) {
+    const clean = normalizeTopicLabel(item);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      result.push(clean);
+    }
+  }
+
+  if (includeQuestionBankTopics) {
+    try {
+      const bank = getQuestionBank();
+      const subjectQuestions = Array.isArray(bank[key]) ? bank[key] : [];
+      for (const q of subjectQuestions) {
+        const clean = normalizeTopicLabel(q?.topic);
+        if (!clean) continue;
+        const lower = clean.toLowerCase();
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          result.push(clean);
+        }
+      }
+    } catch {
+      // ignore question bank read errors
+    }
+  }
+
+  return result;
+};
+
+export const addSubjectTopic = (subjectId, topicOrList) => {
+  const key = String(subjectId || '').trim().toLowerCase();
+  if (!key) return [];
+
+  const incoming = Array.isArray(topicOrList)
+    ? topicOrList
+    : String(topicOrList || '').split(/[\n,;]+/);
+
+  const allMap = getAllSubjectTopics();
+  const existing = Array.isArray(allMap[key]) ? allMap[key] : [];
+  const seen = new Set();
+  const next = [];
+
+  for (const item of existing) {
+    const clean = normalizeTopicLabel(item);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      next.push(clean);
+    }
+  }
+
+  for (const raw of incoming) {
+    const clean = normalizeTopicLabel(raw);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    if (!seen.has(lower)) {
+      seen.add(lower);
+      next.push(clean);
+    }
+  }
+
+  allMap[key] = next;
+  saveAllSubjectTopics(allMap);
+  return next;
+};
+
+export const deleteSubjectTopic = (subjectId, topic) => {
+  const key = String(subjectId || '').trim().toLowerCase();
+  const targetLower = normalizeTopicLabel(topic).toLowerCase();
+  if (!key || !targetLower) return getSubjectTopics(key, { includeQuestionBankTopics: false });
+
+  const allMap = getAllSubjectTopics();
+  const existing = Array.isArray(allMap[key]) ? allMap[key] : [];
+  const filtered = existing.filter(t => normalizeTopicLabel(t).toLowerCase() !== targetLower);
+  allMap[key] = filtered;
+  saveAllSubjectTopics(allMap);
+  return filtered;
+};
+
+// ============================================================================
 // ELECTRON OFFLINE DATABASE PERSISTENCE & HARDWARE BRIDGE
 // ============================================================================
 
@@ -140,6 +261,7 @@ export const syncToElectronDisk = () => {
         scheduledExams: getScheduledExams(),
         resultsReleased: getGlobalResultsReleased(),
         customSubjects: getCustomSubjects(),
+        subjectTopics: getAllSubjectTopics(),
         emailSettings: getEmailSettings(),
         lastSaved: new Date().toISOString()
       };
