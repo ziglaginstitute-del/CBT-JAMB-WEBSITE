@@ -1323,6 +1323,16 @@ test('43. Admin subject topic configuration is wired across storage, SubjectMana
   assert.match(bankMgrSrc, /bulk-classify-topic-options/);
 });
 
+test('44. bulkAddQuestions & bulkCreateQuestions allow theory questions without options or correctOption', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const storageSrc = readSrc('src/utils/storage.js');
+  const svcSrc = readSrc('src/services/supabaseService.js');
+
+  assert.match(storageSrc, /isTheory\s*=\s*String\(q\.questionFormat\s*\|\|\s*''\)\.toLowerCase\(\)\s*===\s*'theory'/);
+  assert.match(storageSrc, /if\s*\(isTheory\)\s*return\s*false;/);
+  assert.match(svcSrc, /correct_option:\s*String\(q\.questionFormat\s*\|\|\s*''\)\.toLowerCase\(\)\s*===\s*'theory'\s*\?\s*\(q\.correctOption\s*\?\?\s*''\)\s*:\s*q\.correctOption/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

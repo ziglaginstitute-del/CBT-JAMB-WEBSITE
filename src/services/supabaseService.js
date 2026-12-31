@@ -855,7 +855,7 @@ export const createQuestion = async (q) => {
       question_text: q.question,
       passage: q.passage || null,
       options: packOptionsWithMeta(q),
-      correct_option: q.correctOption,
+      correct_option: String(q.questionFormat || '').toLowerCase() === 'theory' ? (q.correctOption ?? '') : q.correctOption,
       hint: q.hint || null,
       explanation: q.explanation || null,
       year: q.year || 2026
@@ -907,7 +907,7 @@ export const bulkCreateQuestions = async (questions, { chunkSize = 100 } = {}) =
       question_text: q.question,
       passage: q.passage || null,
       options: packOptionsWithMeta(q),
-      correct_option: q.correctOption,
+      correct_option: String(q.questionFormat || '').toLowerCase() === 'theory' ? (q.correctOption ?? '') : q.correctOption,
       hint: q.hint || null,
       explanation: q.explanation || null,
       year: q.year || 2026

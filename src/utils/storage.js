@@ -982,16 +982,19 @@ export const autoReleaseExpiredMockQuestions = () => 0;
 
 export const bulkAddQuestions = async (newQuestions) => {
   const list = Array.isArray(newQuestions) ? newQuestions : [];
-  const invalid = list.filter(
-    (q) => !q || !q.subject || !String(q.question || '').trim() || !Array.isArray(q.options) || q.options.length === 0 || !q.correctOption
-  );
+  const invalid = list.filter((q) => {
+    if (!q || !q.subject || !String(q.question || '').trim()) return true;
+    const isTheory = String(q.questionFormat || '').toLowerCase() === 'theory';
+    if (isTheory) return false;
+    return !Array.isArray(q.options) || q.options.length === 0 || !q.correctOption;
+  });
   if (invalid.length > 0) {
     return {
       success: false,
       importedCount: 0,
       confirmedIds: [],
       failedRecords: list,
-      error: new Error(`${invalid.length} question(s) are missing required fields (subject, question, options, or correctOption).`)
+      error: new Error(`${invalid.length} question(s) are missing required fields (subject, question, and for objective questions: options & correctOption).`)
     };
   }
 
