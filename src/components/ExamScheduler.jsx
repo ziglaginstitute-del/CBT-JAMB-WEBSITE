@@ -426,7 +426,7 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
       questionCounts: subjectQuestionCounts,
       selectedTopics,
       selectionStrategy: questionSelectionMode,
-      autoReleaseQuestionsAfterEnd,
+      autoReleaseQuestionsAfterEnd: false,
       questionsBySubject: questionRefsBySubject
     };
 
@@ -1472,24 +1472,6 @@ export default function ExamScheduler({ onDirectLaunchExam }) {
                     <div className="text-[11px] text-slate-400 mt-0.5">Load full repository without limit</div>
                   </button>
                 </div>
-
-                {/* Auto-release mock-only questions after closing */}
-                <label className="mt-3 flex items-start gap-2.5 p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/30 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={autoReleaseQuestionsAfterEnd}
-                    onChange={(e) => setAutoReleaseQuestionsAfterEnd(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded border-indigo-500/50 text-indigo-500 focus:ring-indigo-500 bg-slate-900"
-                  />
-                  <div>
-                    <span className="text-xs font-bold text-indigo-300 block">
-                      Auto-release Mock-Only questions to General Bank after closing time
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      Once this scheduled mock closes, any secluded Mock-Only questions used in it will automatically join the General Question Bank for student practice.
-                    </span>
-                  </div>
-                </label>
               </div>
 
               {/* Specific Topics Selector (When Topic Filter is Active) */}

@@ -855,20 +855,8 @@ export const releaseExamMockQuestionsToGeneralBank = (exam) => {
   return bulkSetQuestionsMockOnly(mockOnlyIds, false);
 };
 
-export const autoReleaseExpiredMockQuestions = () => {
-  const exams = getScheduledExams();
-  const now = Date.now();
-  let totalReleased = 0;
-  exams.forEach(exam => {
-    if (exam.autoReleaseQuestionsAfterEnd && exam.endsAt) {
-      const endMs = new Date(exam.endsAt).getTime();
-      if (!Number.isNaN(endMs) && now > endMs) {
-        totalReleased += releaseExamMockQuestionsToGeneralBank(exam);
-      }
-    }
-  });
-  return totalReleased;
-};
+// Mock-only questions remain secluded until explicitly approved by an admin via releaseExamMockQuestionsToGeneralBank().
+export const autoReleaseExpiredMockQuestions = () => 0;
 
 export const bulkAddQuestions = async (newQuestions) => {
   const list = Array.isArray(newQuestions) ? newQuestions : [];

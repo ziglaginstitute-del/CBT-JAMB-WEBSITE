@@ -1229,6 +1229,16 @@ test('38. ExamScheduler resolves candidateName and username from candidates for 
   assert.match(schedJsx, /sub\.candidateName \|\| sub\.fullName \|\| sub\.candidateId/);
 });
 
+test('39. Mock-only questions do not auto-release to General Bank and require explicit admin approval', async () => {
+  const storageJs = fs.readFileSync(path.join(rootDir, 'src/utils/storage.js'), 'utf8');
+  const schedJsx = fs.readFileSync(path.join(rootDir, 'src/components/ExamScheduler.jsx'), 'utf8');
+
+  assert.match(storageJs, /export const autoReleaseExpiredMockQuestions = \(\) => 0;/);
+  assert.doesNotMatch(schedJsx, /Auto-release Mock-Only questions to General Bank after closing time/);
+  assert.match(schedJsx, /autoReleaseQuestionsAfterEnd:\s*false/);
+  assert.match(schedJsx, /handleReleaseExamQuestions\(exam\)/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;
