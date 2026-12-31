@@ -930,49 +930,6 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
       {/* TAB 1: CANDIDATE ROSTER & GRADEBOOK */}
       {activeTab === 'roster' && (
         <div className="space-y-4">
-          {/* Master Anti-Malpractice & Results Approval Bar */}
-          <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                isGlobalReleased 
-                  ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400' 
-                  : 'bg-amber-500/10 border border-amber-500/30 text-amber-400'
-              }`}>
-                {isGlobalReleased ? <Unlock size={20} /> : <Lock size={20} />}
-              </div>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-extrabold text-white text-sm">Official CBT Score Release Control</span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                    isGlobalReleased 
-                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
-                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
-                  }`}>
-                    {isGlobalReleased ? 'ALL RESULTS APPROVED & RELEASED' : 'SCORES WITHHELD (AUDIT IN PROGRESS)'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  {isGlobalReleased 
-                    ? 'Students can log in to view scores and full question breakdowns, and emails can be dispatched.'
-                    : 'Scores and answers are withheld at candidate terminals until approved by the administrator.'}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleToggleGlobalRelease}
-              className={`px-4 py-2.5 rounded-xl text-xs font-black transition flex items-center gap-2 shadow-lg shrink-0 ${
-                isGlobalReleased
-                  ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-amber-600/25'
-                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-emerald-600/25'
-              }`}
-            >
-              {isGlobalReleased ? <Lock size={14} /> : <Unlock size={14} />}
-              <span>{isGlobalReleased ? 'Revoke / Withhold All Scores' : 'Approve & Release All Results'}</span>
-            </button>
-          </div>
-
           {/* Filters Bar */}
           <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 bg-slate-800/60 p-4 rounded-xl border border-slate-700/60">
             {/* Search */}
