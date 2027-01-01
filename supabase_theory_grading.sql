@@ -377,7 +377,7 @@ begin
     select coalesce(jsonb_object_agg(r.question_id, r.response_text), '{}'::jsonb)
     into v_persisted_responses
     from public.attempt_responses r
-    where r.attempt_id = v_attempt_id
+    where r.attempt_id = trim(p_attempt_id)
       and r.user_id = v_uid
       and r.candidate_id = v_cand.id
       and (
