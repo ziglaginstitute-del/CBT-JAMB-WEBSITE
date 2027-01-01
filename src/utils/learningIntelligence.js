@@ -93,7 +93,18 @@ const classifyPerformanceBand = (attempts, performance) => {
 
 export const analyzeSingleAttemptInsights = (resultData, questionBank = {}) => {
   if (!resultData) return null;
-  const { answers = {}, examQuestionsBySubject = {} } = resultData;
+  const rawAnswers = resultData.answers || resultData.responses || resultData.examConfig?.responses || {};
+  const rawQuestionsBySubj =
+    (resultData.examQuestionsBySubject && Object.keys(resultData.examQuestionsBySubject).length > 0
+      ? resultData.examQuestionsBySubject
+      : null) ||
+    (resultData.examConfig?.questionSnapshots && typeof resultData.examConfig.questionSnapshots === 'object'
+      ? resultData.examConfig.questionSnapshots
+      : null) ||
+    {};
+
+  const answers = rawAnswers;
+  const examQuestionsBySubject = rawQuestionsBySubj;
 
   const topicMap = new Map();
   const subtopicMap = new Map();
@@ -103,6 +114,29 @@ export const analyzeSingleAttemptInsights = (resultData, questionBank = {}) => {
   let totalCorrect = 0;
   let totalUnanswered = 0;
   let pendingTheoryCount = 0;
+
+  // Fallback: if Supabase exam_history row lacks per-question snapshots (e.g. practice objective rows),
+  // derive subject-level accuracy from authoritative subjectScores so Learning Insights still populates.
+  if (Object.keys(examQuestionsBySubject).length === 0 && resultData.subjectScores && typeof resultData.subjectScores === 'object') {
+    Object.entries(resultData.subjectScores).forEach(([subId, sc]) => {
+      if (!sc || typeof sc !== 'object') return;
+      const attempted = Number(sc.attempted ?? sc.total ?? 0);
+      const correct = Number(sc.correct ?? 0);
+      const total = Number(sc.total ?? attempted);
+      const theoryCnt = Number(sc.theoryCount ?? 0);
+      if (theoryCnt > 0 && sc.pendingTheoryReview !== false) {
+        pendingTheoryCount += theoryCnt;
+      }
+      if (total <= 0) return;
+      const validAttempts = Math.max(0, attempted);
+      const unanswered = Math.max(0, total - validAttempts);
+      subjectMap.set(subId, { subjectId: subId, attempts: validAttempts, correct, unanswered });
+      topicMap.set(`${subId}::General`, { subjectId: subId, topic: 'General', attempts: validAttempts, correct, unanswered });
+      totalAttempts += validAttempts;
+      totalCorrect += correct;
+      totalUnanswered += unanswered;
+    });
+  }
 
   Object.entries(examQuestionsBySubject || {}).forEach(([subId, qList]) => {
     if (!subjectMap.has(subId)) {
