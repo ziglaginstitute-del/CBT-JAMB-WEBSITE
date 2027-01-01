@@ -8,7 +8,12 @@ import { getQuestionBank } from '../utils/storage';
 import JambCalculator from './JambCalculator';
 import MathText from './MathText';
 import Question from './Question';
+import TheoryExamView from './TheoryExamView';
 import { logExamEvent, summarizeAttemptAudit } from '../utils/auditLog';
+import {
+  saveAttemptResponseViaRpc,
+  getAttemptResponsesViaRpc
+} from '../services/supabaseService';
 
 export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) {
   const { examType, candidateName, candidateReg, subjects, durationMinutes } = examConfig;
@@ -263,7 +268,9 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     latestAutoSubmitRef.current = handleAutoSubmit;
   }, [handleAutoSubmit]);
 
-  // Persist active exam draft to localStorage so refreshes do not lose answers or timer
+  const [answerSavedAt, setAnswerSavedAt] = useState(() => savedDraft?.answerSavedAt || {});
+
+  // Persist active exam draft to localStorage so refreshes do not lose answers, timestamps, or timer
   useEffect(() => {
     if (isSubmittedRef.current) return;
     try {
@@ -272,6 +279,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
         JSON.stringify({
           attemptId: examConfig.attemptId || null,
           answers,
+          answerSavedAt,
           flagged,
           activeSubject,
           subjectQuestionIndices,
@@ -282,7 +290,7 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     } catch {
       // Ignore storage quota errors
     }
-  }, [draftKey, answers, flagged, activeSubject, subjectQuestionIndices, elapsedSeconds]);
+  }, [draftKey, answers, answerSavedAt, flagged, activeSubject, subjectQuestionIndices, elapsedSeconds]);
 
   // Countdown timer effect (or elapsed time counter when untimed)
   useEffect(() => {
@@ -327,13 +335,68 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
     };
   }, [isUntimed]);
 
+  const serverSaveTimersRef = useRef({});
+
+  // Restore durable server-saved responses when resuming an authenticated attempt
+  useEffect(() => {
+    const serverAttemptId = examConfig.attemptId;
+    if (!serverAttemptId || !examConfig.isCandidateSession) return;
+    let active = true;
+    (async () => {
+      const res = await getAttemptResponsesViaRpc(serverAttemptId);
+      if (!active || !res.success) return;
+      if (res.responses && Object.keys(res.responses).length > 0) {
+        setAnswers((prev) => ({ ...res.responses, ...prev }));
+      }
+      if (res.savedAtByQuestion && Object.keys(res.savedAtByQuestion).length > 0) {
+        setAnswerSavedAt((prev) => ({ ...res.savedAtByQuestion, ...prev }));
+      }
+    })();
+    return () => { active = false; };
+  }, [examConfig.attemptId, examConfig.isCandidateSession]);
+
+  // Clear pending server-save timers on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(serverSaveTimersRef.current || {}).forEach((id) => clearTimeout(id));
+    };
+  }, []);
+
   const handleSelectOption = useCallback((optionLabel) => {
     if (!currentQuestion || isLocked) return;
+    const qid = currentQuestion.id;
+    const isTheoryQ = String(currentQuestion.questionFormat || '').toLowerCase() === 'theory';
     setAnswers(prev => ({
       ...prev,
-      [currentQuestion.id]: optionLabel
+      [qid]: optionLabel
     }));
-  }, [currentQuestion, isLocked]);
+    setAnswerSavedAt(prev => ({
+      ...prev,
+      [qid]: new Date().toISOString()
+    }));
+
+    // Debounced durable server save for authenticated candidate attempts (localStorage remains fallback)
+    if (examConfig.attemptId && examConfig.isCandidateSession) {
+      if (serverSaveTimersRef.current[qid]) {
+        clearTimeout(serverSaveTimersRef.current[qid]);
+      }
+      const delay = isTheoryQ ? 750 : 250;
+      serverSaveTimersRef.current[qid] = setTimeout(async () => {
+        const res = await saveAttemptResponseViaRpc({
+          attemptId: examConfig.attemptId,
+          questionId: qid,
+          responseText: String(optionLabel ?? ''),
+          responseMeta: {
+            questionFormat: isTheoryQ ? 'theory' : 'objective',
+            ...(examConfig.scheduledExamId ? { scheduledExamId: examConfig.scheduledExamId } : {})
+          }
+        });
+        if (res.success && res.data?.savedAt) {
+          setAnswerSavedAt(prev => ({ ...prev, [qid]: res.data.savedAt }));
+        }
+      }, delay);
+    }
+  }, [currentQuestion, isLocked, examConfig.attemptId, examConfig.isCandidateSession]);
 
   const handleToggleFlag = useCallback(() => {
     if (!currentQuestion || isLocked) return;
@@ -759,18 +822,35 @@ export default function ExamInterface({ examConfig, onFinishExam, onExitExam }) 
             </div>
           )}
           {currentQuestion ? (
-            <Question
-              question={currentQuestion}
-              questionNumber={currentQIndex + 1}
-              totalQuestions={currentSubjectQuestions.length}
-              selectedOption={answers[currentQuestion.id]}
-              onSelectOption={handleSelectOption}
-              mode="exam"
-              disabled={isLocked}
-              isFlagged={!!flagged[currentQuestion.id]}
-              onToggleFlag={handleToggleFlag}
-              subjectName={SUBJECTS.find(s => s.id === activeSubject)?.name}
-            />
+            String(currentQuestion?.questionFormat || '').toLowerCase() === 'theory' ? (
+              <TheoryExamView
+                question={currentQuestion}
+                questionNumber={currentQIndex + 1}
+                totalQuestions={currentSubjectQuestions.length}
+                value={answers[currentQuestion.id]}
+                onChange={handleSelectOption}
+                disabled={isLocked}
+                isFlagged={!!flagged[currentQuestion.id]}
+                onToggleFlag={handleToggleFlag}
+                subjectName={SUBJECTS.find(s => s.id === activeSubject)?.name}
+                lastSavedAt={answerSavedAt[currentQuestion.id] || null}
+                isSectionB={isMixedPaperSession}
+                attemptId={examConfig.attemptId || null}
+              />
+            ) : (
+              <Question
+                question={currentQuestion}
+                questionNumber={currentQIndex + 1}
+                totalQuestions={currentSubjectQuestions.length}
+                selectedOption={answers[currentQuestion.id]}
+                onSelectOption={handleSelectOption}
+                mode="exam"
+                disabled={isLocked}
+                isFlagged={!!flagged[currentQuestion.id]}
+                onToggleFlag={handleToggleFlag}
+                subjectName={SUBJECTS.find(s => s.id === activeSubject)?.name}
+              />
+            )
           ) : (
             <div className="text-center py-12 text-[#64748B] dark:text-slate-400">
               No questions found for this subject.

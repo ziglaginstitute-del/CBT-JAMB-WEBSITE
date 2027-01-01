@@ -89,7 +89,8 @@ export default function StudentDashboard({
       : ['english', 'mathematics', 'physics', 'chemistry']
   );
   const [selectedTopics, setSelectedTopics] = useState({}); // { [subjectId]: string[] }
-  const [wassceFormat, setWassceFormat] = useState('objective'); // 'objective' | 'theory'
+  const [wassceFormat, setWassceFormat] = useState('objective'); // 'objective' | 'theory' | 'both'
+  const [practiceDifficulty, setPracticeDifficulty] = useState('all'); // 'all' | 'beginner' | 'intermediate' | 'advanced'
   const [isUntimed, setIsUntimed] = useState(false);
   const [launchError, setLaunchError] = useState('');
   const [hallPinPromptExam, setHallPinPromptExam] = useState(null);
@@ -407,7 +408,8 @@ export default function StudentDashboard({
         institutionId: liveStudent.candidateType === 'institutional'
           ? (activeWorkspace !== 'independent' ? activeWorkspace : liveStudent.institutionId || null)
           : null,
-        isLiePractice: false
+        isLiePractice: false,
+        difficulty: selectedExamType === 'Topic Practice' && practiceDifficulty !== 'all' ? practiceDifficulty : null
       });
 
       if (!rpcRes.success || !rpcRes.attemptId) {
@@ -1175,7 +1177,49 @@ export default function StudentDashboard({
                 </button>
               </div>
 
-              {examHistory.length === 0 ? (
+              {/* Format & Theory Marking Summary Strip (unmarked theory attempts excluded from objective average) */}
+            {examHistory.length > 0 && (() => {
+              const releasedObj = examHistory.filter(
+                (h) => h.resultsReleased !== false && !String(h.examType || '').toLowerCase().includes('theory')
+              );
+              const objAvg = releasedObj.length > 0
+                ? Math.round(releasedObj.reduce((s, h) => s + Number(h.percentage || 0), 0) / releasedObj.length)
+                : null;
+              const pendingTheory = examHistory.filter((h) => {
+                const subScores = Object.values(h.subjectScores || {});
+                const hasTheory = subScores.some((sc) => Number(sc?.theoryCount || 0) > 0) ||
+                  String(h.examType || '').toLowerCase().includes('theory');
+                return hasTheory && (h.theoryMarkingStatus === 'pending' || h.resultsReleased === false);
+              });
+              const gradedTheory = examHistory.filter((h) => {
+                const subScores = Object.values(h.subjectScores || {});
+                const hasTheory = subScores.some((sc) => Number(sc?.theoryCount || 0) > 0) ||
+                  String(h.examType || '').toLowerCase().includes('theory');
+                return hasTheory && h.resultsReleased !== false && h.theoryMarkingStatus !== 'pending';
+              });
+              return (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                    <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Objective Avg</div>
+                    <div className="text-xl font-bold text-[#102A43] dark:text-white mt-0.5">{objAvg !== null ? `${objAvg}%` : '—'}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                    <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Graded Theory</div>
+                    <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{gradedTheory.length}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30">
+                    <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 uppercase tracking-wider">Pending Theory Marking</div>
+                    <div className="text-xl font-bold text-amber-700 dark:text-amber-300 mt-0.5">{pendingTheory.length}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                    <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Total Attempts</div>
+                    <div className="text-xl font-bold text-[#159A9C] mt-0.5">{examHistory.length}</div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {examHistory.length === 0 ? (
                 <EmptyState
                   icon={Clock}
                   title="No examinations completed yet"
@@ -1632,7 +1676,15 @@ export default function StudentDashboard({
                       <div className="min-w-0">
                         <div className="font-semibold text-[13px] truncate">{sub.name}</div>
                         <div className="text-[11px] text-[#64748B] dark:text-slate-400">
-                          {sub.id === 'english' ? '60 Questions' : '40 Questions'}
+                          {selectedExamType === 'WASSCE'
+                            ? (wassceFormat === 'theory'
+                                ? 'Up to 20 Theory'
+                                : wassceFormat === 'both'
+                                  ? '50 Obj + Theory'
+                                  : '50 Questions')
+                            : (selectedExamType === 'Topic Practice' && wassceFormat === 'theory'
+                                ? 'Up to 20 Theory'
+                                : sub.id === 'english' ? '60 Questions' : '40 Questions')}
                         </div>
                       </div>
                       {isSelected && (
@@ -1690,6 +1742,30 @@ export default function StudentDashboard({
                         </div>
                       );
                     })}
+                  </div>
+                  <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-slate-300">Difficulty Level:</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { id: 'all', label: 'All Levels' },
+                        { id: 'beginner', label: 'Beginner' },
+                        { id: 'intermediate', label: 'Intermediate' },
+                        { id: 'advanced', label: 'Advanced' }
+                      ].map(opt => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setPracticeDifficulty(opt.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                            practiceDifficulty === opt.id
+                              ? 'bg-sky-600 text-white border-sky-500'
+                              : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -1837,6 +1913,48 @@ export default function StudentDashboard({
                 <span>Take Another Exam</span>
               </Button>
             </div>
+
+            {/* Format & Theory Marking Summary Strip (unmarked theory attempts excluded from objective average) */}
+            {examHistory.length > 0 && (() => {
+              const releasedObj = examHistory.filter(
+                (h) => h.resultsReleased !== false && !String(h.examType || '').toLowerCase().includes('theory')
+              );
+              const objAvg = releasedObj.length > 0
+                ? Math.round(releasedObj.reduce((s, h) => s + Number(h.percentage || 0), 0) / releasedObj.length)
+                : null;
+              const pendingTheory = examHistory.filter((h) => {
+                const subScores = Object.values(h.subjectScores || {});
+                const hasTheory = subScores.some((sc) => Number(sc?.theoryCount || 0) > 0) ||
+                  String(h.examType || '').toLowerCase().includes('theory');
+                return hasTheory && (h.theoryMarkingStatus === 'pending' || h.resultsReleased === false);
+              });
+              const gradedTheory = examHistory.filter((h) => {
+                const subScores = Object.values(h.subjectScores || {});
+                const hasTheory = subScores.some((sc) => Number(sc?.theoryCount || 0) > 0) ||
+                  String(h.examType || '').toLowerCase().includes('theory');
+                return hasTheory && h.resultsReleased !== false && h.theoryMarkingStatus !== 'pending';
+              });
+              return (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                    <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Objective Avg</div>
+                    <div className="text-xl font-bold text-[#102A43] dark:text-white mt-0.5">{objAvg !== null ? `${objAvg}%` : '—'}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                    <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Graded Theory</div>
+                    <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">{gradedTheory.length}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-500/30">
+                    <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 uppercase tracking-wider">Pending Theory Marking</div>
+                    <div className="text-xl font-bold text-amber-700 dark:text-amber-300 mt-0.5">{pendingTheory.length}</div>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800">
+                    <div className="text-[11px] font-semibold text-[#64748B] dark:text-slate-400 uppercase tracking-wider">Total Attempts</div>
+                    <div className="text-xl font-bold text-[#159A9C] mt-0.5">{examHistory.length}</div>
+                  </div>
+                </div>
+              );
+            })()}
 
             {examHistory.length === 0 ? (
               <EmptyState

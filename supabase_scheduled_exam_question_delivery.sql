@@ -206,7 +206,9 @@ begin
           'options', q.options,
           'hint', q.hint,
           'year', q.year,
-          'questionFormat', coalesce(q.question_format, 'objective'),
+          'questionFormat', public.resolve_question_format(q.question_format, q.options),
+          'marks', public.resolve_question_marks(q.question_format, q.options),
+          'marksIsFallback', public.resolve_question_marks_is_fallback(q.options),
           'examStandard', q.exam_standard,
           'visibility', q.visibility
         )

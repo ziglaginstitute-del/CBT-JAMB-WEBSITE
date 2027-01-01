@@ -34,7 +34,7 @@ export const savePracticeSessionResult = ({
   let unanswered = 0;
 
   (questions || []).forEach((q) => {
-    if (!q || !q.id || q.questionFormat === 'theory') return;
+    if (!q || !q.id || String(q.questionFormat || 'objective').toLowerCase() === 'theory') return;
     const ans = answers[q.id];
     if (ans && ['A', 'B', 'C', 'D'].includes(ans)) {
       attempts += 1;
@@ -102,6 +102,7 @@ export const analyzeSingleAttemptInsights = (resultData, questionBank = {}) => {
   let totalAttempts = 0;
   let totalCorrect = 0;
   let totalUnanswered = 0;
+  let pendingTheoryCount = 0;
 
   Object.entries(examQuestionsBySubject || {}).forEach(([subId, qList]) => {
     if (!subjectMap.has(subId)) {
@@ -110,7 +111,11 @@ export const analyzeSingleAttemptInsights = (resultData, questionBank = {}) => {
     const subEntry = subjectMap.get(subId);
 
     (qList || []).forEach((q) => {
-      if (!q || !q.id || q.questionFormat === 'theory') return;
+      if (!q || !q.id) return;
+      if (String(q.questionFormat || 'objective').toLowerCase() === 'theory') {
+        pendingTheoryCount += 1;
+        return;
+      }
       const topic = (q.topic || '').trim() || 'General';
       const subtopic = (q.subtopic || '').trim();
       const ans = answers[q.id];
@@ -184,6 +189,7 @@ export const analyzeSingleAttemptInsights = (resultData, questionBank = {}) => {
       totalAttempts,
       totalCorrect,
       totalUnanswered,
+      pendingTheoryCount,
       overallPerformance: totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : null
     },
     subjects,

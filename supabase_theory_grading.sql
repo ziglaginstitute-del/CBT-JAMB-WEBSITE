@@ -368,6 +368,32 @@ begin
     end if;
   end if;
 
+  -- Recover durable server-saved responses (baseline) and merge non-empty submitted answers (precedence).
+  -- Precedence rule: non-empty final submission answers override persisted draft answers for the exact same attempt.
+  declare
+    v_persisted_responses jsonb := '{}'::jsonb;
+    v_submitted_nonempty jsonb := '{}'::jsonb;
+  begin
+    select coalesce(jsonb_object_agg(r.question_id, r.response_text), '{}'::jsonb)
+    into v_persisted_responses
+    from public.attempt_responses r
+    where r.attempt_id = v_attempt_id
+      and r.user_id = v_uid
+      and r.candidate_id = v_cand.id
+      and (
+        (v_is_scheduled and r.scheduled_exam_id = trim(p_scheduled_exam_id))
+        or (not v_is_scheduled and r.scheduled_exam_id is null)
+      )
+      and nullif(trim(coalesce(r.response_text, '')), '') is not null;
+
+    select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb)
+    into v_submitted_nonempty
+    from pg_catalog.jsonb_each_text(coalesce(v_responses, '{}'::jsonb)) as e(key, value)
+    where nullif(trim(coalesce(e.value, '')), '') is not null;
+
+    v_responses := v_persisted_responses || v_submitted_nonempty;
+  end;
+
   select r.qid into v_bad_qid
   from pg_catalog.jsonb_each_text(v_responses) as r(qid, val)
   where nullif(trim(coalesce(r.val, '')), '') is not null
@@ -386,12 +412,12 @@ begin
     raise exception 'Invalid or unauthorised question ID in submission: %', v_bad_qid;
   end if;
 
-  -- Skip option-key validation for theory questions (they accept free-form workings/JSON)
+  -- Skip option-key validation for theory questions (unified classification via resolve_question_format)
   select r.val into v_bad_opt
   from pg_catalog.jsonb_each_text(v_responses) as r(qid, val)
   join public.questions q on q.id = r.qid
   where nullif(trim(coalesce(r.val, '')), '') is not null
-    and coalesce(q.question_format, 'objective') <> 'theory'
+    and public.resolve_question_format(q.question_format, q.options) <> 'theory'
     and not exists (
       select 1
       from pg_catalog.jsonb_array_elements(case when pg_catalog.jsonb_typeof(q.options) = 'array' then q.options else '[]'::jsonb end) as opt
@@ -406,7 +432,7 @@ begin
   select
     count(*),
     count(*) filter (
-      where coalesce(q.question_format, 'objective') <> 'theory'
+      where public.resolve_question_format(q.question_format, q.options) <> 'theory'
         and upper(trim(r.val)) = upper(trim(q.correct_option))
     )
   into v_attempted_count, v_correct_count
@@ -415,7 +441,7 @@ begin
   where nullif(trim(coalesce(r.val, '')), '') is not null;
 
   if v_is_scheduled then
-    select count(*) filter (where coalesce(q.question_format, 'objective') <> 'theory')
+    select count(*) filter (where public.resolve_question_format(q.question_format, q.options) <> 'theory')
     into v_objective_questions
     from public.questions q
     where q.id = any(v_allowed_qids);
@@ -426,8 +452,10 @@ begin
         'correct', corr_cnt,
         'attempted', att_cnt,
         'total', obj_cnt,
-        'score', case when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100) else 0 end,
-        'percentage', case when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100, 2) else 0 end
+        'objMarksAwarded', obj_marks_awarded,
+        'objMarksMax', obj_marks_max,
+        'score', case when obj_marks_max > 0 then round((obj_marks_awarded::numeric / obj_marks_max) * 100) when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100) else 0 end,
+        'percentage', case when obj_marks_max > 0 then round((obj_marks_awarded::numeric / obj_marks_max) * 100, 2) when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100, 2) else 0 end
       ) || case
         when theory_cnt > 0 then jsonb_build_object(
           'theoryCount', theory_cnt,
@@ -441,18 +469,25 @@ begin
     from (
       select
         q.subject as subj,
-        count(*) filter (where coalesce(q.question_format, 'objective') <> 'theory') as obj_cnt,
+        count(*) filter (where public.resolve_question_format(q.question_format, q.options) <> 'theory') as obj_cnt,
+        coalesce(sum(public.resolve_question_marks(q.question_format, q.options)) filter (
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
+        ), 0) as obj_marks_max,
         count(*) filter (
-          where coalesce(q.question_format, 'objective') <> 'theory'
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
             and nullif(trim(coalesce(v_responses->>q.id, '')), '') is not null
         ) as att_cnt,
         count(*) filter (
-          where coalesce(q.question_format, 'objective') <> 'theory'
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
             and upper(trim(coalesce(v_responses->>q.id, ''))) = upper(trim(q.correct_option))
         ) as corr_cnt,
-        count(*) filter (where q.question_format = 'theory') as theory_cnt,
+        coalesce(sum(public.resolve_question_marks(q.question_format, q.options)) filter (
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
+            and upper(trim(coalesce(v_responses->>q.id, ''))) = upper(trim(q.correct_option))
+        ), 0) as obj_marks_awarded,
+        count(*) filter (where public.resolve_question_format(q.question_format, q.options) = 'theory') as theory_cnt,
         count(*) filter (
-          where q.question_format = 'theory'
+          where public.resolve_question_format(q.question_format, q.options) = 'theory'
             and nullif(trim(coalesce(v_responses->>q.id, '')), '') is not null
         ) as theory_att_cnt
       from public.questions q
@@ -487,7 +522,9 @@ begin
             'explanation', coalesce(q.explanation, ''),
             'hint', q.hint,
             'year', q.year,
-            'questionFormat', coalesce(q.question_format, 'objective')
+            'questionFormat', public.resolve_question_format(q.question_format, q.options),
+            'marks', public.resolve_question_marks(q.question_format, q.options),
+            'marksIsFallback', public.resolve_question_marks_is_fallback(q.options)
           )
         ) as q_arr
       from public.questions q
@@ -502,8 +539,10 @@ begin
           'correct', corr_cnt,
           'attempted', att_cnt,
           'total', obj_cnt,
-          'score', case when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100) else 0 end,
-          'percentage', case when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100, 2) else 0 end
+          'objMarksAwarded', obj_marks_awarded,
+          'objMarksMax', obj_marks_max,
+          'score', case when obj_marks_max > 0 then round((obj_marks_awarded::numeric / obj_marks_max) * 100) when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100) else 0 end,
+          'percentage', case when obj_marks_max > 0 then round((obj_marks_awarded::numeric / obj_marks_max) * 100, 2) when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100, 2) else 0 end
         ) || case
           when theory_cnt > 0 then jsonb_build_object(
             'theoryCount', theory_cnt,
@@ -514,23 +553,30 @@ begin
         end
       ), '{}'::jsonb),
       count(*),
-      coalesce(sum(case when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100) else 0 end)::integer, 0)
+      coalesce(sum(case when obj_marks_max > 0 then round((obj_marks_awarded::numeric / obj_marks_max) * 100) when obj_cnt > 0 then round((corr_cnt::numeric / obj_cnt) * 100) else 0 end)::integer, 0)
     into v_computed_subjects, v_subject_count, v_sum_subject_scores
     from (
       select
         trim(both '"' from subj_elem::text) as subj,
-        count(q.id) filter (where coalesce(q.question_format, 'objective') <> 'theory') as obj_cnt,
+        count(q.id) filter (where public.resolve_question_format(q.question_format, q.options) <> 'theory') as obj_cnt,
+        coalesce(sum(public.resolve_question_marks(q.question_format, q.options)) filter (
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
+        ), 0) as obj_marks_max,
         count(q.id) filter (
-          where coalesce(q.question_format, 'objective') <> 'theory'
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
             and nullif(trim(coalesce(v_responses->>q.id, '')), '') is not null
         ) as att_cnt,
         count(q.id) filter (
-          where coalesce(q.question_format, 'objective') <> 'theory'
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
             and upper(trim(coalesce(v_responses->>q.id, ''))) = upper(trim(q.correct_option))
         ) as corr_cnt,
-        count(q.id) filter (where q.question_format = 'theory') as theory_cnt,
+        coalesce(sum(public.resolve_question_marks(q.question_format, q.options)) filter (
+          where public.resolve_question_format(q.question_format, q.options) <> 'theory'
+            and upper(trim(coalesce(v_responses->>q.id, ''))) = upper(trim(q.correct_option))
+        ), 0) as obj_marks_awarded,
+        count(q.id) filter (where public.resolve_question_format(q.question_format, q.options) = 'theory') as theory_cnt,
         count(q.id) filter (
-          where q.question_format = 'theory'
+          where public.resolve_question_format(q.question_format, q.options) = 'theory'
             and nullif(trim(coalesce(v_responses->>q.id, '')), '') is not null
         ) as theory_att_cnt
       from pg_catalog.jsonb_array_elements(v_manifest.subjects) as subj_elem
@@ -548,7 +594,7 @@ begin
       group by trim(both '"' from subj_elem::text)
     ) s;
 
-    select count(*) filter (where coalesce(q.question_format, 'objective') <> 'theory')
+    select count(*) filter (where public.resolve_question_format(q.question_format, q.options) <> 'theory')
     into v_objective_questions
     from public.questions q
     where q.id = any(v_presented_qids);
@@ -569,6 +615,42 @@ begin
     from public.questions q
     where q.id = any(v_presented_qids);
 
+    -- Snapshot practice attempts containing theory questions so grade_theory_attempt() can mark them
+    if exists (
+      select 1 from public.questions q
+      where q.id = any(v_presented_qids)
+        and public.resolve_question_format(q.question_format, q.options) = 'theory'
+    ) then
+      select coalesce(jsonb_object_agg(subj, q_arr), '{}'::jsonb)
+      into v_question_snapshots
+      from (
+        select
+          q.subject as subj,
+          jsonb_agg(
+            jsonb_build_object(
+              'id', q.id,
+              'subject', q.subject,
+              'topic', q.topic,
+              'subtopic', q.subtopic,
+              'difficulty', q.difficulty,
+              'question', q.question_text,
+              'passage', q.passage,
+              'options', q.options,
+              'correctOption', q.correct_option,
+              'explanation', coalesce(q.explanation, ''),
+              'hint', q.hint,
+              'year', q.year,
+              'questionFormat', public.resolve_question_format(q.question_format, q.options),
+              'marks', public.resolve_question_marks(q.question_format, q.options),
+              'marksIsFallback', public.resolve_question_marks_is_fallback(q.options)
+            )
+          ) as q_arr
+        from public.questions q
+        where q.id = any(v_presented_qids)
+        group by q.subject
+      ) qs;
+    end if;
+
     update public.practice_attempt_manifests
     set consumed_at = now()
     where attempt_id = v_manifest.attempt_id;
@@ -578,8 +660,8 @@ begin
     'resultsReleased', v_released,
     'isLiePractice', coalesce((p_exam_result->>'isLiePractice')::boolean, (v_manifest.config->>'isLiePractice')::boolean, false),
     'lieTopic', coalesce(p_exam_result->>'lieTopic', v_manifest.config->>'lieTopic'),
-    'responses', case when v_is_scheduled then v_responses else '{}'::jsonb end,
-    'questionSnapshots', case when v_is_scheduled then coalesce(v_question_snapshots, '{}'::jsonb) else 'null'::jsonb end
+    'responses', case when v_is_scheduled or v_question_snapshots is not null then v_responses else '{}'::jsonb end,
+    'questionSnapshots', case when v_is_scheduled or v_question_snapshots is not null then coalesce(v_question_snapshots, '{}'::jsonb) else 'null'::jsonb end
   );
 
   v_official_result := jsonb_build_object(
@@ -632,6 +714,23 @@ begin
 end;
 $$;
 
+-- 1b. Attempt-bound metadata table for handwritten theory-workings uploads
+create table if not exists public.theory_working_uploads (
+  storage_path text primary key,
+  user_id uuid not null,
+  candidate_id text not null references public.candidates(id) on delete cascade,
+  attempt_id text not null,
+  question_id text not null,
+  scheduled_exam_id text null references public.scheduled_exams(id) on delete cascade,
+  institution_id uuid null references public.institutions(id) on delete set null,
+  mime_type text not null,
+  size_bytes integer not null check (size_bytes > 0 and size_bytes <= 5242880),
+  created_at timestamptz not null default now()
+);
+
+alter table public.theory_working_uploads enable row level security;
+revoke all on table public.theory_working_uploads from public, anon, authenticated;
+
 -- 3. Teacher/Admin Theory Grading RPC (supports manual & AI-assisted grades)
 create or replace function public.grade_theory_attempt(
   p_attempt_id text,
@@ -670,6 +769,16 @@ declare
   v_new_pct numeric(5,2) := 0;
   v_sanitized_grades jsonb := '{}'::jsonb;
   v_new_cfg jsonb;
+  v_total_theory_q integer := 0;
+  v_graded_theory_q integer := 0;
+  v_subj_theory_total_q integer := 0;
+  v_subj_theory_graded_q integer := 0;
+  v_is_draft boolean := coalesce((p_theory_grades->>'_isDraft')::boolean, false);
+  v_regrade_reason text := nullif(trim(coalesce(p_theory_grades->>'_regradeReason', '')), '');
+  v_marking_status text := 'pending';
+  v_existing_status text := '';
+  v_awarded_text text := '';
+  v_grading_history jsonb := '[]'::jsonb;
 begin
   if v_uid is null then
     raise exception 'Authentication required to grade theory responses.';
@@ -727,30 +836,84 @@ begin
   end if;
 
   v_snapshots := coalesce(v_eh.exam_config->'questionSnapshots', '{}'::jsonb);
+  v_existing_status := lower(coalesce(v_eh.exam_config->>'theoryMarkingStatus', ''));
+
+  -- Reject unknown question IDs and objective question IDs inside p_theory_grades (ignore control keys)
+  declare
+    v_invalid_grade_qid text;
+  begin
+    select g.key into v_invalid_grade_qid
+    from pg_catalog.jsonb_each(p_theory_grades) as g(key, val)
+    where g.key not in ('_isDraft', '_regradeReason')
+      and not exists (
+        select 1
+        from pg_catalog.jsonb_each(v_snapshots) as s(sk, arr)
+        cross join lateral pg_catalog.jsonb_array_elements(
+          case when pg_catalog.jsonb_typeof(s.arr) = 'array' then s.arr else '[]'::jsonb end
+        ) as qelem
+        where qelem->>'id' = g.key
+          and public.resolve_question_format(qelem->>'questionFormat', qelem->'options') = 'theory'
+      )
+    limit 1;
+
+    if v_invalid_grade_qid is not null then
+      raise exception 'Invalid theory grading payload: question "%" is unknown or not a theory question.', v_invalid_grade_qid;
+    end if;
+  end;
+
+  -- Preserve existing valid grades when additional questions are graded incrementally
+  v_sanitized_grades := case
+    when pg_catalog.jsonb_typeof(v_eh.exam_config->'theoryGrades') = 'object'
+    then v_eh.exam_config->'theoryGrades'
+    else '{}'::jsonb
+  end;
 
   -- Iterate subjects in snapshots (or existing subject_scores) to recalculate objective + theory totals
   for v_subj_key, v_subj_qs in select key, value from pg_catalog.jsonb_each(v_snapshots) loop
     v_existing_subj := coalesce(v_eh.subject_scores->v_subj_key, '{}'::jsonb);
-    v_subj_obj_correct := coalesce((v_existing_subj->>'correct')::numeric, 0);
-    v_subj_obj_total := coalesce((v_existing_subj->>'total')::numeric, 0);
+    -- Use actual allocated objective marks (fallback to raw counts only for legacy snapshots)
+    v_subj_obj_correct := coalesce((v_existing_subj->>'objMarksAwarded')::numeric, (v_existing_subj->>'correct')::numeric, 0);
+    v_subj_obj_total := coalesce((v_existing_subj->>'objMarksMax')::numeric, (v_existing_subj->>'total')::numeric, 0);
     v_subj_theory_awarded := 0;
     v_subj_theory_max := 0;
+    v_subj_theory_total_q := 0;
+    v_subj_theory_graded_q := 0;
 
     if pg_catalog.jsonb_typeof(v_subj_qs) = 'array' then
       for v_q in select elem from pg_catalog.jsonb_array_elements(v_subj_qs) as t(elem) loop
-        if coalesce(v_q->>'questionFormat', 'objective') = 'theory' then
+        if public.resolve_question_format(v_q->>'questionFormat', v_q->'options') = 'theory' then
           v_qid := v_q->>'id';
-          v_grade := p_theory_grades->v_qid;
-          v_qmax := coalesce(nullif((v_grade->>'maxMarks')::numeric, 0), nullif((v_q->>'marks')::numeric, 0), 10);
+          v_subj_theory_total_q := v_subj_theory_total_q + 1;
+          v_total_theory_q := v_total_theory_q + 1;
+          -- Prefer incoming grade; otherwise preserve previously saved valid grade for this question
+          v_grade := case
+            when p_theory_grades ? v_qid then p_theory_grades->v_qid
+            else v_sanitized_grades->v_qid
+          end;
+          v_qmax := coalesce(
+            nullif((v_q->>'marks')::numeric, 0),
+            nullif((v_grade->>'maxMarks')::numeric, 0),
+            public.resolve_question_marks(v_q->>'questionFormat', v_q->'options')
+          );
           if v_qmax <= 0 then
             raise exception 'Invalid maxMarks for theory question %.', v_qid;
           end if;
 
-          if v_grade is not null and pg_catalog.jsonb_typeof(v_grade) = 'object' then
-            v_awarded := coalesce((v_grade->>'awardedMarks')::numeric, 0);
+          if v_grade is not null and pg_catalog.jsonb_typeof(v_grade) = 'object' and (v_grade ? 'awardedMarks') then
+            -- Safe JSON numeric validation before casting (blocks strings, null, NaN, Infinity, negative)
+            if pg_catalog.jsonb_typeof(v_grade->'awardedMarks') <> 'number' then
+              raise exception 'Awarded marks for question % must be a finite JSON number.', v_qid;
+            end if;
+            v_awarded_text := trim(v_grade->>'awardedMarks');
+            if v_awarded_text !~ '^[0-9]+(\.[0-9]+)?$' then
+              raise exception 'Malformed numeric awardedMarks "%" for question %.', v_awarded_text, v_qid;
+            end if;
+            v_awarded := v_awarded_text::numeric;
             if v_awarded < 0 or v_awarded > v_qmax then
               raise exception 'Awarded marks (%) out of range [0, %] for question %.', v_awarded, v_qmax, v_qid;
             end if;
+            v_subj_theory_graded_q := v_subj_theory_graded_q + 1;
+            v_graded_theory_q := v_graded_theory_q + 1;
             v_sanitized_grades := v_sanitized_grades || jsonb_build_object(
               v_qid,
               jsonb_build_object(
@@ -786,12 +949,48 @@ begin
       v_existing_subj || jsonb_build_object(
         'theoryAwarded', v_subj_theory_awarded,
         'theoryMax', v_subj_theory_max,
-        'pendingTheoryReview', false,
+        'theoryCount', v_subj_theory_total_q,
+        'theoryGradedCount', v_subj_theory_graded_q,
+        'pendingTheoryReview', (v_subj_theory_graded_q < v_subj_theory_total_q) or v_is_draft,
         'score', round(v_subj_pct),
         'percentage', v_subj_pct
       )
     );
   end loop;
+
+  -- Reject attempts containing zero theory questions without mutating state or scores
+  if v_total_theory_q = 0 then
+    raise exception 'Attempt contains no theory questions and cannot be theory-graded.';
+  end if;
+
+  -- Prevent silent overwriting or downgrading of completed grades; require explicit audited regrade reason
+  if v_existing_status = 'graded' then
+    if v_graded_theory_q < v_total_theory_q then
+      raise exception 'Cannot overwrite a completed theory grade with an incomplete payload (% of % questions graded).', v_graded_theory_q, v_total_theory_q;
+    end if;
+    if v_regrade_reason is null then
+      raise exception 'Completed theory grade already exists. Supply a non-empty _regradeReason to perform an audited regrade.';
+    end if;
+    v_grading_history := coalesce(v_eh.exam_config->'theoryGradingHistory', '[]'::jsonb) || jsonb_build_array(
+      jsonb_build_object(
+        'previousGrades', coalesce(v_eh.exam_config->'theoryGrades', '{}'::jsonb),
+        'previousScore', v_eh.score,
+        'previousMaxScore', v_eh.max_score,
+        'previousPercentage', v_eh.percentage,
+        'reason', v_regrade_reason,
+        'regradedBy', v_uid,
+        'regradedAt', now()
+      )
+    );
+  end if;
+
+  if v_is_draft then
+    v_marking_status := 'draft';
+  elsif v_total_theory_q > 0 and v_graded_theory_q < v_total_theory_q then
+    v_marking_status := case when v_graded_theory_q = 0 then 'pending' else 'partial' end;
+  else
+    v_marking_status := 'graded';
+  end if;
 
   if v_total_raw_max > 0 then
     v_new_pct := round((v_total_raw_awarded / v_total_raw_max) * 100, 2);
@@ -810,20 +1009,36 @@ begin
 
   v_new_cfg := coalesce(v_eh.exam_config, '{}'::jsonb) || jsonb_build_object(
     'theoryGrades', v_sanitized_grades,
+    'theoryMarkingStatus', v_marking_status,
+    'totalTheoryCount', v_total_theory_q,
+    'gradedTheoryCount', v_graded_theory_q,
+    'pendingTheoryReview', (v_marking_status <> 'graded'),
     'theoryGradedAt', now(),
     'theoryGradedBy', v_uid
-  );
+  ) || case
+    when v_existing_status = 'graded' and v_regrade_reason is not null
+    then jsonb_build_object('theoryGradingHistory', v_grading_history)
+    else '{}'::jsonb
+  end;
 
-  update public.exam_history
-  set
-    score = v_new_total_score,
-    max_score = v_new_max_score,
-    percentage = v_new_pct,
-    subject_scores = v_new_subjects,
-    exam_config = v_new_cfg
-  where id = v_eh.id;
+  -- Draft & partial grading MUST NOT overwrite official examination scores/percentages/subject_scores
+  if v_marking_status = 'graded' then
+    update public.exam_history
+    set
+      score = v_new_total_score,
+      max_score = v_new_max_score,
+      percentage = v_new_pct,
+      subject_scores = v_new_subjects,
+      exam_config = v_new_cfg
+    where id = v_eh.id;
+  else
+    update public.exam_history
+    set
+      exam_config = v_new_cfg
+    where id = v_eh.id;
+  end if;
 
-  if coalesce(v_eh.results_released, false) then
+  if v_marking_status = 'graded' and coalesce(v_eh.results_released, false) then
     update public.candidates c
     set
       exam_result = coalesce(c.exam_result, '{}'::jsonb) || jsonb_build_object(

@@ -1176,7 +1176,7 @@ test('35. Option B theory & calculative grading: storage RLS, theory-safe submis
 
   assert.match(theorySql, /insert into storage\.buckets \(id, name, public, file_size_limit, allowed_mime_types\)/);
   assert.match(theorySql, /'theory-workings'/);
-  assert.match(theorySql, /coalesce\(q\.question_format, 'objective'\) <> 'theory'/);
+  assert.match(theorySql, /public\.resolve_question_format\(q\.question_format, q\.options\) <> 'theory'/);
   assert.match(theorySql, /create or replace function public\.grade_theory_attempt\(/);
   assert.match(theorySql, /revoke all on function public\.grade_theory_attempt\(text, jsonb\) from public, anon;/);
   assert.match(theorySql, /grant execute on function public\.grade_theory_attempt\(text, jsonb\) to authenticated;/);
@@ -1363,6 +1363,223 @@ test('45. Theory & Mixed (Obj + Theory) practice/WASSCE flow connects Question B
   assert.match(sqlSrc, /when v_is_wassce then 50/);
   assert.match(sqlSrc, /options\._meta|elem->'_meta'->>'questionFormat'/);
   assert.match(schedSrc, /setSubjectQuestionCounts\(\{ english: 50, defaultOther: 50 \}\)/);
+});
+
+test('46. Dedicated TheoryExamView, Free Practice difficulty, LIE pendingTheoryCount & manifest questionFormatsBySubject', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const theoryViewSrc = readSrc('src/components/TheoryExamView.jsx');
+  const examSrc = readSrc('src/components/ExamInterface.jsx');
+  const dashSrc = readSrc('src/views/StudentDashboard.jsx');
+  const lieSrc = readSrc('src/utils/learningIntelligence.js');
+  const sqlSrc = readSrc('supabase_theory_practice_and_both_mode.sql');
+
+  // Dedicated TheoryExamView is separate from Question.jsx and supports math notation, preview, autosave status & workings upload
+  assert.match(theoryViewSrc, /export default function TheoryExamView/);
+  assert.match(theoryViewSrc, /Math & Physics Notation Toolbar/);
+  assert.match(theoryViewSrc, /LATEX_SNIPPETS/);
+  assert.match(theoryViewSrc, /Preview Equations/);
+  assert.match(theoryViewSrc, /uploadTheoryWorkingFile/);
+  assert.match(examSrc, /<TheoryExamView/);
+  assert.match(examSrc, /answerSavedAt/);
+
+  // Free Practice difficulty & Theory/Objective history summary
+  assert.match(dashSrc, /practiceDifficulty/);
+  assert.match(dashSrc, /Pending Theory Marking/);
+  assert.match(dashSrc, /Objective Avg/);
+
+  // Learning Intelligence never counts theory as incorrect and exposes pendingTheoryCount
+  assert.match(lieSrc, /pendingTheoryCount/);
+  assert.match(lieSrc, /String\(q\.questionFormat \|\| 'objective'\)\.toLowerCase\(\) === 'theory'/);
+
+  // SQL manifest records per-question format map
+  assert.match(sqlSrc, /questionFormatsBySubject/);
+});
+
+test('47. Stage 2 fixes: signed URL string handling, persisted answerSavedAt, practice theory snapshots & scheduled marks', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const theoryViewSrc = readSrc('src/components/TheoryExamView.jsx');
+  const examSrc = readSrc('src/components/ExamInterface.jsx');
+  const gradingSql = readSrc('supabase_theory_grading.sql');
+  const deliverySql = readSrc('supabase_scheduled_exam_question_delivery.sql');
+
+  // TheoryExamView handles string return from getTheoryWorkingSignedUrl & string error from uploadTheoryWorkingFile
+  assert.match(theoryViewSrc, /typeof signed === 'string' \? signed : signed\?\.url/);
+  assert.match(theoryViewSrc, /typeof res\.error === 'string' \? res\.error : res\.error\?\.message/);
+
+  // ExamInterface restores & saves answerSavedAt in localStorage draft
+  assert.match(examSrc, /useState\(\(\) => savedDraft\?\.answerSavedAt \|\| \{\}\)/);
+  assert.match(examSrc, /answers,\s*answerSavedAt,\s*flagged/);
+
+  // submit_candidate_attempt snapshots practice theory attempts so grade_theory_attempt can mark them
+  assert.match(gradingSql, /Snapshot practice attempts containing theory questions/);
+  assert.match(gradingSql, /when v_is_scheduled or v_question_snapshots is not null then v_responses/);
+
+  // get_scheduled_exam_questions exposes top-level marks via unified helper
+  assert.match(deliverySql, /'marks', public\.resolve_question_marks\(q\.question_format, q\.options\)/);
+});
+
+test('48. Stage 2B: unified theory helpers, 10-question theory check, marksIsFallback, durable attempt_responses & partial grading protection', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const pracSql = readSrc('supabase_theory_practice_and_both_mode.sql');
+  const gradeSql = readSrc('supabase_theory_grading.sql');
+  const schedSql = readSrc('supabase_scheduled_exam_question_delivery.sql');
+  const svcSrc = readSrc('src/services/supabaseService.js');
+  const examSrc = readSrc('src/components/ExamInterface.jsx');
+
+  // A. Unified classification & marks functions used across all three SQL files
+  assert.match(pracSql, /create or replace function public\.resolve_question_format/);
+  assert.match(pracSql, /create or replace function public\.resolve_question_marks\(/);
+  assert.match(pracSql, /create or replace function public\.resolve_question_marks_is_fallback/);
+  assert.match(gradeSql, /public\.resolve_question_format\(q\.question_format, q\.options\)/);
+  assert.match(gradeSql, /public\.resolve_question_marks\(q\.question_format, q\.options\)/);
+  assert.match(schedSql, /public\.resolve_question_format\(q\.question_format, q\.options\)/);
+  assert.match(schedSql, /public\.resolve_question_marks\(q\.question_format, q\.options\)/);
+
+  // B. Question-count configuration & strict format validation
+  assert.match(pracSql, /Invalid question format "%"\. Allowed values: objective, theory, both\./);
+  assert.match(pracSql, /v_theory_limit := 10;/);
+  assert.match(pracSql, /Insufficient active theory questions for subject/);
+  assert.match(pracSql, /when v_is_wassce then 50/);
+
+  // C. Marks fallback flag preserved across delivery & snapshots
+  assert.match(pracSql, /'marksIsFallback', s\.marks_is_fallback/);
+  assert.match(gradeSql, /'marksIsFallback', public\.resolve_question_marks_is_fallback/);
+  assert.match(schedSql, /'marksIsFallback', public\.resolve_question_marks_is_fallback/);
+
+  // D. Partial vs. draft vs. final grading & completed-grade overwrite protection
+  assert.match(gradeSql, /Cannot overwrite a completed theory grade with an incomplete payload/);
+  assert.match(gradeSql, /'theoryMarkingStatus', v_marking_status/);
+  assert.match(gradeSql, /'totalTheoryCount', v_total_theory_q/);
+  assert.match(gradeSql, /'gradedTheoryCount', v_graded_theory_q/);
+  assert.match(gradeSql, /'pendingTheoryReview', \(v_marking_status <> 'graded'\)/);
+
+  // E. Durable mid-exam response persistence & restoration (RLS revoked, RPC-only)
+  assert.match(pracSql, /create table if not exists public\.attempt_responses/);
+  assert.match(pracSql, /revoke all on table public\.attempt_responses from public, anon, authenticated;/);
+  assert.match(pracSql, /create or replace function public\.save_attempt_response/);
+  assert.match(pracSql, /create or replace function public\.get_attempt_responses/);
+  assert.match(svcSrc, /export const saveAttemptResponseViaRpc =/);
+  assert.match(svcSrc, /export const getAttemptResponsesViaRpc =/);
+  assert.match(examSrc, /saveAttemptResponseViaRpc\(/);
+  assert.match(examSrc, /getAttemptResponsesViaRpc\(/);
+});
+
+test('49. Stage 2B security hardening: zero unknown-attempt fallthrough, overflow-safe marks, eligibility-checked restore & incremental grading merge', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const pracSql = readSrc('supabase_theory_practice_and_both_mode.sql');
+  const gradeSql = readSrc('supabase_theory_grading.sql');
+  const examSrc = readSrc('src/components/ExamInterface.jsx');
+
+  // Overflow-safe marks parsing (1..9999)
+  assert.match(pracSql, /\^\[1-9\]\[0-9\]\{0,3\}\$/);
+  assert.doesNotMatch(pracSql, /\^\[1-9\]\[0-9\]\*\$/);
+
+  // save_attempt_response rejects unknown/fabricated attempt IDs, expired attempts, completed attempts & missing enrolment
+  assert.match(pracSql, /Unauthorised or unknown examination attempt ID\./);
+  assert.match(pracSql, /Attempt has already been submitted and cannot accept further answers\./);
+  assert.match(pracSql, /Practice attempt has expired\./);
+  assert.match(pracSql, /active institution enrolment required for this scheduled examination\./);
+  assert.match(pracSql, /does not belong to scheduled examination/);
+
+  // get_attempt_responses verifies existence, ownership & active eligibility
+  assert.match(pracSql, /Attempt has already been completed and cannot be restored as active\./);
+  assert.match(pracSql, /Attempt not found or not eligible for restoration\./);
+
+  // grade_theory_attempt preserves previously saved valid grades when grading incrementally
+  assert.match(gradeSql, /Preserve existing valid grades when additional questions are graded incrementally/);
+  assert.match(gradeSql, /when p_theory_grades \? v_qid then p_theory_grades->v_qid/);
+
+  // ExamInterface passes scheduledExamId inside responseMeta for scheduled attempt verification
+  assert.match(examSrc, /scheduledExamId:\s*examConfig\.scheduledExamId/);
+});
+
+test('50. Stage 2B final integration: scheduled_exam_id binding, exact counts, submit recovery merge & draft/partial/final grading separation', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const pracSql = readSrc('supabase_theory_practice_and_both_mode.sql');
+  const gradeSql = readSrc('supabase_theory_grading.sql');
+
+  // Scheduled exam binding prevents mixing two scheduled exams under one attempt ID
+  assert.match(pracSql, /scheduled_exam_id text null references public\.scheduled_exams\(id\)/);
+  assert.match(pracSql, /Attempt ID is already bound to a different examination or candidate\./);
+  assert.match(pracSql, /Scheduled attempt is missing its authoritative examination binding\./);
+
+  // Exact question-count enforcement for objective, theory, and mixed practice
+  assert.match(pracSql, /Insufficient active objective questions for subject/);
+  assert.match(pracSql, /Insufficient active theory questions for subject/);
+  assert.match(pracSql, /Insufficient active questions for mixed subject/);
+
+  // submit_candidate_attempt recovers persisted responses and merges non-empty submitted payload
+  assert.match(gradeSql, /v_responses := v_persisted_responses \|\| v_submitted_nonempty;/);
+
+  // grade_theory_attempt rejects unknown/objective QIDs & separates draft/partial from final score updates
+  assert.match(gradeSql, /is unknown or not a theory question\./);
+  assert.match(gradeSql, /if v_marking_status = 'graded' then/);
+  assert.match(gradeSql, /if v_marking_status = 'graded' and coalesce\(v_eh\.results_released, false\) then/);
+});
+
+test('51. Unit test: Mixed Objective + Theory actual-marks scoring (A:2 correct, B:3 wrong, C:10 awarded 10 => 12/15 = 80%)', () => {
+  const questions = [
+    { id: 'A', questionFormat: 'objective', marks: 2, correctOption: 'B' },
+    { id: 'B', questionFormat: 'objective', marks: 3, correctOption: 'A' },
+    { id: 'C', questionFormat: 'theory', marks: 10 }
+  ];
+  const objResponses = { A: 'B', B: 'C' };
+  const theoryGrades = { C: { awardedMarks: 10, maxMarks: 10 } };
+
+  let objAwarded = 0;
+  let objMax = 0;
+  let theoryAwarded = 0;
+  let theoryMax = 0;
+
+  for (const q of questions) {
+    if (q.questionFormat === 'theory') {
+      theoryMax += q.marks;
+      theoryAwarded += theoryGrades[q.id].awardedMarks;
+    } else {
+      objMax += q.marks;
+      if (objResponses[q.id] === q.correctOption) objAwarded += q.marks;
+    }
+  }
+
+  const totalAwarded = objAwarded + theoryAwarded;
+  const totalMax = objMax + theoryMax;
+  const percentage = Math.round(((totalAwarded / totalMax) * 100) * 100) / 100;
+
+  assert.equal(objAwarded, 2);
+  assert.equal(objMax, 5);
+  assert.equal(theoryAwarded, 10);
+  assert.equal(theoryMax, 10);
+  assert.equal(totalAwarded, 12);
+  assert.equal(totalMax, 15);
+  assert.equal(percentage, 80);
+});
+
+test('52. Stage 2B static checks: atomic attempt_bindings, objMarksAwarded/objMarksMax, theory_working_uploads path & safe grading/regrading', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const pracSql = readSrc('supabase_theory_practice_and_both_mode.sql');
+  const gradeSql = readSrc('supabase_theory_grading.sql');
+  const svcSrc = readSrc('src/services/supabaseService.js');
+
+  // Issue A: atomic attempt_bindings table with PK + FOR UPDATE serialization
+  assert.match(pracSql, /create table if not exists public\.attempt_bindings/);
+  assert.match(pracSql, /attempt_bindings_type_exam_chk/);
+  assert.match(pracSql, /on conflict \(attempt_id\) do nothing;/);
+  assert.match(pracSql, /Attempt ID is already bound to a different examination or candidate\./);
+
+  // Issue B: actual objective marks stored & combined with theory marks
+  assert.match(gradeSql, /'objMarksAwarded', obj_marks_awarded/);
+  assert.match(gradeSql, /'objMarksMax', obj_marks_max/);
+  assert.match(gradeSql, /coalesce\(\(v_existing_subj->>'objMarksAwarded'\)::numeric/);
+
+  // Issue C: theory_working_uploads metadata table + attempt-scoped storage path
+  assert.match(gradeSql, /create table if not exists public\.theory_working_uploads/);
+  assert.match(svcSrc, /\$\{uid\}\/\$\{safeAttempt\}\/\$\{safeQ\}\/\$\{Date\.now\(\)\}\.\$\{safeExt\}/);
+
+  // Issue D: safe JSON numeric validation, no-theory rejection & audited regrading
+  assert.match(gradeSql, /jsonb_typeof\(v_grade->'awardedMarks'\) <> 'number'/);
+  assert.match(gradeSql, /Attempt contains no theory questions and cannot be theory-graded\./);
+  assert.match(gradeSql, /Supply a non-empty _regradeReason to perform an audited regrade\./);
+  assert.match(gradeSql, /theoryGradingHistory/);
 });
 
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {

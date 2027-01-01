@@ -1774,7 +1774,7 @@ export const revokeAdminPasscodeRecoveryToken = async (tokenId) => {
 // THEORY GRADING & HANDWRITTEN WORKINGS STORAGE
 // ============================================================================
 
-export const uploadTheoryWorkingFile = async (file, questionId = 'q') => {
+export const uploadTheoryWorkingFile = async (file, questionId = 'q', attemptId = null) => {
   if (!supabase) return { success: false, error: 'Supabase is not configured.' };
   if (!file) return { success: false, error: 'No file selected.' };
   if (file.size > 5 * 1024 * 1024) {
@@ -1792,7 +1792,10 @@ export const uploadTheoryWorkingFile = async (file, questionId = 'q') => {
     }
     const safeExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || 'jpg';
     const safeQ = String(questionId || 'q').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-    const storagePath = `${uid}/${safeQ}-${Date.now()}.${safeExt}`;
+    const safeAttempt = attemptId ? String(attemptId).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : null;
+    const storagePath = safeAttempt
+      ? `${uid}/${safeAttempt}/${safeQ}/${Date.now()}.${safeExt}`
+      : `${uid}/${safeQ}-${Date.now()}.${safeExt}`;
 
     const { error: uploadErr } = await supabase.storage
       .from('theory-workings')
@@ -1817,6 +1820,45 @@ export const getTheoryWorkingSignedUrl = async (storagePath, expiresInSeconds = 
     return data.signedUrl;
   } catch {
     return null;
+  }
+};
+
+export const saveAttemptResponseViaRpc = async ({ attemptId, questionId, responseText, responseMeta = {} }) => {
+  if (!supabase || !attemptId || !questionId) {
+    return { success: false, error: { message: 'Missing attempt or question identifier.' } };
+  }
+  try {
+    const { data, error } = await supabase.rpc('save_attempt_response', {
+      p_attempt_id: attemptId,
+      p_question_id: questionId,
+      p_response_text: responseText ?? '',
+      p_response_meta: responseMeta || {}
+    });
+    if (error) return { success: false, error };
+    return { success: Boolean(data?.success), data };
+  } catch (err) {
+    return { success: false, error: err };
+  }
+};
+
+export const getAttemptResponsesViaRpc = async (attemptId) => {
+  if (!supabase || !attemptId) {
+    return { success: false, responses: {}, savedAtByQuestion: {} };
+  }
+  try {
+    const { data, error } = await supabase.rpc('get_attempt_responses', {
+      p_attempt_id: attemptId
+    });
+    if (error || !data?.success) {
+      return { success: false, responses: {}, savedAtByQuestion: {}, error };
+    }
+    return {
+      success: true,
+      responses: data.responses || {},
+      savedAtByQuestion: data.savedAtByQuestion || {}
+    };
+  } catch (err) {
+    return { success: false, responses: {}, savedAtByQuestion: {}, error: err };
   }
 };
 
