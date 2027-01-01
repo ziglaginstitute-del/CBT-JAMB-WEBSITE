@@ -205,15 +205,27 @@ export default function TheoryExamView({
           <MathText text={question.question || ''} />
         </div>
 
-        {question.diagramUrl && (
-          <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 inline-block max-w-full">
-            <img
-              src={question.diagramUrl}
-              alt="Question diagram"
-              className="max-h-72 object-contain rounded mx-auto"
-            />
-          </div>
-        )}
+        {(() => {
+          const metaEntry = Array.isArray(question.options)
+            ? question.options.find((o) => o && typeof o === 'object' && (o.__meta === true || o._meta))
+            : null;
+          const resolvedDiagramUrl =
+            question.diagramUrl ||
+            question.imageUrl ||
+            metaEntry?.diagramUrl ||
+            metaEntry?._meta?.diagramUrl ||
+            '';
+          if (!resolvedDiagramUrl) return null;
+          return (
+            <div className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 inline-block max-w-full">
+              <img
+                src={resolvedDiagramUrl}
+                alt="Question diagram"
+                className="max-h-72 object-contain rounded mx-auto"
+              />
+            </div>
+          );
+        })()}
       </div>
 
       {/* Answer Booklet Editor */}

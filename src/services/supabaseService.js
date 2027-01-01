@@ -758,6 +758,32 @@ export const deleteCandidateRecord = async (id) => {
 // Table: 'questions'
 // ============================================================================
 
+const unpackQuestionMeta = (q) => {
+  if (!q || typeof q !== 'object') return q;
+  const rawOptions = Array.isArray(q.options) ? q.options : [];
+  const metaEntry = rawOptions.find((o) => o && typeof o === 'object' && (o.__meta === true || o._meta));
+  const meta = metaEntry?.__meta === true ? metaEntry : (metaEntry?._meta || {});
+  const cleanOptions = rawOptions.filter((o) => !(o && typeof o === 'object' && (o.__meta === true || o._meta)));
+  return {
+    ...q,
+    options: cleanOptions,
+    diagramUrl: q.diagramUrl || q.imageUrl || meta.diagramUrl || '',
+    solutionImageUrl: q.solutionImageUrl || meta.solutionImageUrl || '',
+    examStandard: q.examStandard || meta.examStandard || 'ALL',
+    questionFormat: q.questionFormat || meta.questionFormat || 'objective',
+    marks: Number(q.marks || meta.marks || (String(q.questionFormat || meta.questionFormat || '').toLowerCase() === 'theory' ? 10 : 1))
+  };
+};
+
+const unpackQuestionsBySubject = (questionsBySubject) => {
+  if (!questionsBySubject || typeof questionsBySubject !== 'object') return {};
+  const out = {};
+  Object.entries(questionsBySubject).forEach(([subId, list]) => {
+    out[subId] = Array.isArray(list) ? list.map(unpackQuestionMeta) : [];
+  });
+  return out;
+};
+
 const packOptionsWithMeta = (q) => {
   const cleanOptions = Array.isArray(q.options) ? q.options.filter(o => !o?.__meta) : [];
   const hasMeta = Boolean(q.diagramUrl || q.imageUrl || q.solutionImageUrl || q.examStandard || q.questionFormat || q.marks);
@@ -1352,7 +1378,7 @@ export const startPracticeAttemptViaRpc = async ({
       attemptId: data.attemptId,
       subjects: data.subjects || subjects,
       questionIdsBySubject: data.questionIdsBySubject || {},
-      questionsBySubject: data.questionsBySubject || {},
+      questionsBySubject: unpackQuestionsBySubject(data.questionsBySubject || {}),
       expiresAt: data.expiresAt || null
     };
   } catch (err) {

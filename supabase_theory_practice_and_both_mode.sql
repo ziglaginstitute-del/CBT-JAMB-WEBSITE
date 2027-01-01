@@ -27,8 +27,10 @@ as $$
         case when pg_catalog.jsonb_typeof(p_options) = 'array' then p_options else '[]'::jsonb end
       ) as elem
       where pg_catalog.jsonb_typeof(elem) = 'object'
-        and elem ? '_meta'
-        and lower(trim(coalesce(elem->'_meta'->>'questionFormat', ''))) = 'theory'
+        and (
+          (coalesce((elem->>'__meta')::boolean, false) and lower(trim(coalesce(elem->>'questionFormat', ''))) = 'theory')
+          or (elem ? '_meta' and lower(trim(coalesce(elem->'_meta'->>'questionFormat', ''))) = 'theory')
+        )
     ) then 'theory'
     else 'objective'
   end;
@@ -44,13 +46,18 @@ immutable
 as $$
   select coalesce(
     (
-      select nullif(trim(elem->'_meta'->>'marks'), '')::integer
+      select nullif(trim(case
+        when coalesce((elem->>'__meta')::boolean, false) then elem->>'marks'
+        else elem->'_meta'->>'marks'
+      end), '')::integer
       from pg_catalog.jsonb_array_elements(
         case when pg_catalog.jsonb_typeof(p_options) = 'array' then p_options else '[]'::jsonb end
       ) as elem
       where pg_catalog.jsonb_typeof(elem) = 'object'
-        and elem ? '_meta'
-        and (elem->'_meta'->>'marks') ~ '^[1-9][0-9]{0,3}$'
+        and (
+          (coalesce((elem->>'__meta')::boolean, false) and (elem->>'marks') ~ '^[1-9][0-9]{0,3}$')
+          or (elem ? '_meta' and (elem->'_meta'->>'marks') ~ '^[1-9][0-9]{0,3}$')
+        )
       limit 1
     ),
     case
@@ -73,8 +80,10 @@ as $$
       case when pg_catalog.jsonb_typeof(p_options) = 'array' then p_options else '[]'::jsonb end
     ) as elem
     where pg_catalog.jsonb_typeof(elem) = 'object'
-      and elem ? '_meta'
-      and (elem->'_meta'->>'marks') ~ '^[1-9][0-9]{0,3}$'
+      and (
+        (coalesce((elem->>'__meta')::boolean, false) and (elem->>'marks') ~ '^[1-9][0-9]{0,3}$')
+        or (elem ? '_meta' and (elem->'_meta'->>'marks') ~ '^[1-9][0-9]{0,3}$')
+      )
   );
 $$;
 
