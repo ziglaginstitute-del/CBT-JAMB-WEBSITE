@@ -10,8 +10,9 @@ import {
   toggleCandidateResultsReleased, updateCandidate, getAllSubjects 
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
-import { releaseExamResultsViaRpc } from '../services/supabaseService';
+import { releaseExamResultsViaRpc, fetchExamHistory } from '../services/supabaseService';
 import StudentResultReviewModal from './StudentResultReviewModal';
+import TheoryGradingModal from './TheoryGradingModal';
 
 export default function CandidateResultsTable() {
   const [candidates, setCandidates] = useState([]);
@@ -21,6 +22,8 @@ export default function CandidateResultsTable() {
   const [sortBy, setSortBy] = useState('score-desc');
   const [selectedCandidateDetail, setSelectedCandidateDetail] = useState(null);
   const [reviewCandidate, setReviewCandidate] = useState(null);
+  const [theoryPracticeQueue, setTheoryPracticeQueue] = useState([]);
+  const [gradingPracticeSubmission, setGradingPracticeSubmission] = useState(null);
   const [isGlobalReleased, setIsGlobalReleased] = useState(() => getGlobalResultsReleased());
   const [toastMsg, setToastMsg] = useState(null);
 
@@ -33,6 +36,20 @@ export default function CandidateResultsTable() {
     setCandidates(getCandidates());
     syncFromSupabase().then(() => {
       setCandidates(getCandidates());
+    }).catch(() => {});
+    fetchExamHistory().then((rows) => {
+      if (!Array.isArray(rows)) return;
+      const practiceTheory = rows.filter((r) => {
+        if (r.scheduledExamId) return false;
+        const subScores = Object.values(r.subjectScores || {});
+        const hasTheoryScore = subScores.some((sc) => Number(sc?.theoryCount || 0) > 0);
+        const snap = r.examConfig?.questionSnapshots || {};
+        const hasTheorySnap = Object.values(snap).some(
+          (arr) => Array.isArray(arr) && arr.some((q) => String(q?.questionFormat || '').toLowerCase() === 'theory')
+        );
+        return hasTheoryScore || hasTheorySnap || String(r.examType || '').toLowerCase().includes('theory');
+      });
+      setTheoryPracticeQueue(practiceTheory);
     }).catch(() => {});
   };
 
@@ -493,11 +510,86 @@ export default function CandidateResultsTable() {
         </div>
       )}
 
+      {/* Theory Practice Submissions Queue (General Practice — separate from Scheduled Mocks) */}
+      {theoryPracticeQueue.length > 0 && (
+        <div className="bg-slate-900 border border-amber-500/30 rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
+                <BookOpen size={15} />
+                <span>Theory Practice Submissions ({theoryPracticeQueue.length})</span>
+              </h3>
+              <p className="text-xs text-slate-400">
+                General Theory Practice scripts (separate from Scheduled Mocks) available for teacher/examiner grading.
+              </p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-800 max-h-72 overflow-y-auto pr-1">
+            {theoryPracticeQueue.map((row) => {
+              const matchedCand = candidates.find((c) => c.id === row.candidateId);
+              const status = String(row.examConfig?.theoryMarkingStatus || (row.examConfig?.pendingTheoryReview === false ? 'graded' : 'pending')).toLowerCase();
+              return (
+                <div key={row.id} className="py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-bold text-white truncate">
+                      {matchedCand?.fullName || row.candidateName || row.candidateId}
+                      <span className="text-slate-400 font-mono font-normal ml-2">
+                        {matchedCand?.username || ''}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {row.examType || 'Theory Practice'} • {row.submittedAt ? new Date(row.submittedAt).toLocaleString() : 'Submitted'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${
+                      status === 'graded'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : status === 'partial' || status === 'draft'
+                          ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                    }`}>
+                      {status}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setGradingPracticeSubmission({
+                        ...row,
+                        attemptId: row.id,
+                        fullName: matchedCand?.fullName || row.candidateName || row.candidateId
+                      })}
+                      className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-bold transition"
+                    >
+                      Grade Theory
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Detailed Result Review Modal (All Questions, Missed Items & Explanations) */}
       {reviewCandidate && (
         <StudentResultReviewModal
           candidate={reviewCandidate}
           onClose={() => setReviewCandidate(null)}
+        />
+      )}
+
+      {/* Theory Practice Examiner Grading Modal */}
+      {gradingPracticeSubmission && (
+        <TheoryGradingModal
+          exam={{ title: gradingPracticeSubmission.examType || 'General Theory Practice', institutionId: gradingPracticeSubmission.institutionId || null }}
+          submission={gradingPracticeSubmission}
+          onClose={() => setGradingPracticeSubmission(null)}
+          onGraded={() => {
+            setGradingPracticeSubmission(null);
+            loadData();
+            showToast('Theory practice grades saved!');
+          }}
         />
       )}
 

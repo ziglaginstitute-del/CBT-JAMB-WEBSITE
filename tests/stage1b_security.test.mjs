@@ -1582,6 +1582,23 @@ test('52. Stage 2B static checks: atomic attempt_bindings, objMarksAwarded/objMa
   assert.match(gradeSql, /theoryGradingHistory/);
 });
 
+test('53. Theory Practice grading: Option A self-assessment in StudentResultReviewModal & Option B queue in CandidateResultsTable', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const reviewSrc = readSrc('src/components/StudentResultReviewModal.jsx');
+  const resultsSrc = readSrc('src/components/CandidateResultsTable.jsx');
+
+  // Option A: theory self-assessment & examiner feedback rendering
+  assert.match(reviewSrc, /Your Written Theory Response/);
+  assert.match(reviewSrc, /Self-Assessment \/ Pending Examiner/);
+  assert.match(reviewSrc, /View Uploaded Handwritten Workings/);
+  assert.match(reviewSrc, /Examiner Feedback:/);
+
+  // Option B: admin pending theory practice queue opening TheoryGradingModal
+  assert.match(resultsSrc, /Theory Practice Submissions/);
+  assert.match(resultsSrc, /fetchExamHistory\(\)/);
+  assert.match(resultsSrc, /<TheoryGradingModal/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

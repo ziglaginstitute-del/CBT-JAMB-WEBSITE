@@ -7,6 +7,8 @@ import {
 import { getAllSubjects, getStudentScheduledRank } from '../utils/storage';
 import { fetchScheduledExamReviewViaRpc } from '../services/supabaseService';
 import MathText from './MathText';
+import { parseTheoryResponse } from '../utils/theoryResponse';
+import { getTheoryWorkingSignedUrl } from '../services/supabaseService';
 
 export default function StudentResultReviewModal({ candidate, onClose }) {
   const baseResult = candidate?.examResult || {};
@@ -435,51 +437,139 @@ export default function StudentResultReviewModal({ candidate, onClose }) {
                         <MathText text={q.question || q.question_text} />
                       </div>
 
-                      {/* Options Grid */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                        {q.options?.map((opt, optIdx) => {
-                          const optKey = ['A', 'B', 'C', 'D'][optIdx];
-                          const isStudentPick = studentAnswer === optKey;
-                          const isTheCorrectOption = q.correctOption === optKey;
+                      {/* Options Grid (Objective) OR Written Response & Self-Assessment (Theory) */}
+                      {(() => {
+                        const metaEntry = Array.isArray(q.options)
+                          ? q.options.find((o) => o && typeof o === 'object' && (o.__meta === true || o._meta))
+                          : null;
+                        const resolvedFormat = String(
+                          q.questionFormat || metaEntry?.questionFormat || metaEntry?._meta?.questionFormat || 'objective'
+                        ).toLowerCase();
+                        const resolvedDiagramUrl = q.diagramUrl || metaEntry?.diagramUrl || metaEntry?._meta?.diagramUrl || '';
+                        const resolvedSolutionImg = q.solutionImageUrl || metaEntry?.solutionImageUrl || metaEntry?._meta?.solutionImageUrl || '';
+                        const resolvedMarks = Number(q.marks || metaEntry?.marks || metaEntry?._meta?.marks || 10);
 
-                          let badgeStyle = 'bg-slate-900 border-slate-800 text-slate-300';
-                          if (isTheCorrectOption) {
-                            badgeStyle = 'bg-emerald-950/40 border-emerald-500/50 text-emerald-300 font-bold';
-                          } else if (isStudentPick && !isCorrect) {
-                            badgeStyle = 'bg-rose-950/40 border-rose-500/50 text-rose-300 font-bold';
-                          }
-
+                        if (resolvedFormat === 'theory') {
+                          const parsedAns = parseTheoryResponse(studentAnswer);
+                          const theoryGrades =
+                            candidate?.examResult?.examConfig?.theoryGrades ||
+                            candidate?.examConfig?.theoryGrades ||
+                            {};
+                          const gradeInfo = theoryGrades[q.id];
                           return (
-                            <div
-                              key={optKey}
-                              className={`p-3 rounded-xl border flex items-start gap-2.5 text-xs ${badgeStyle} print:border-slate-300`}
-                            >
-                              <span className={`w-5 h-5 rounded-md flex items-center justify-center font-mono font-bold text-[11px] shrink-0 ${
-                                isTheCorrectOption 
-                                  ? 'bg-emerald-600 text-white' 
-                                  : isStudentPick 
-                                    ? 'bg-rose-600 text-white' 
-                                    : 'bg-slate-800 text-slate-400'
-                              }`}>
-                                {optKey}
-                              </span>
-                              <div className="flex-1">
-                                <MathText text={opt} />
-                                {isStudentPick && !isTheCorrectOption && (
-                                  <span className="block text-[10px] text-rose-400 mt-1 font-semibold uppercase">
-                                    ✗ Your choice (Incorrect)
+                            <div className="space-y-3 pt-1">
+                              {resolvedDiagramUrl && (
+                                <img
+                                  src={resolvedDiagramUrl}
+                                  alt="Question diagram"
+                                  className="max-h-64 rounded-lg bg-white p-1 border border-slate-700 object-contain"
+                                />
+                              )}
+                              <div className="p-3.5 rounded-xl bg-amber-950/25 border border-amber-500/30 space-y-2 text-xs">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[10px] uppercase font-bold text-amber-300 tracking-wider">
+                                    Your Written Theory Response ({resolvedMarks} Marks)
                                   </span>
+                                  {gradeInfo ? (
+                                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold text-[10px]">
+                                      Graded: {gradeInfo.awardedMarks} / {gradeInfo.maxMarks || resolvedMarks}
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 border border-amber-500/40 font-bold text-[10px]">
+                                      Self-Assessment / Pending Examiner
+                                    </span>
+                                  )}
+                                </div>
+                                {parsedAns.workings ? (
+                                  <div className="text-slate-200 whitespace-pre-wrap leading-relaxed">
+                                    <MathText text={parsedAns.workings} />
+                                  </div>
+                                ) : (
+                                  <p className="italic text-slate-400">No typed workings recorded.</p>
                                 )}
-                                {isTheCorrectOption && (
-                                  <span className="block text-[10px] text-emerald-400 mt-1 font-semibold uppercase">
-                                    ✓ Correct choice
-                                  </span>
+                                {parsedAns.finalAnswer && (
+                                  <div className="pt-1.5 border-t border-amber-500/20 text-sky-300 font-semibold">
+                                    Final Answer: <span className="font-mono">{parsedAns.finalAnswer}</span>
+                                  </div>
+                                )}
+                                {parsedAns.attachmentPath && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const signed = await getTheoryWorkingSignedUrl(parsedAns.attachmentPath);
+                                      const url = typeof signed === 'string' ? signed : signed?.url;
+                                      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                                    }}
+                                    className="inline-flex items-center gap-1.5 text-teal-300 font-bold hover:underline"
+                                  >
+                                    View Uploaded Handwritten Workings ({parsedAns.attachmentName || 'File'})
+                                  </button>
+                                )}
+                                {gradeInfo?.feedback && (
+                                  <div className="pt-2 border-t border-emerald-500/20 text-emerald-200">
+                                    <span className="font-bold uppercase text-[10px] block text-emerald-400">Examiner Feedback:</span>
+                                    <span>{gradeInfo.feedback}</span>
+                                  </div>
                                 )}
                               </div>
+                              {resolvedSolutionImg && !q.solutionImageUrl && (
+                                <img
+                                  src={resolvedSolutionImg}
+                                  alt="Solution illustration"
+                                  className="max-h-64 rounded-lg bg-white p-1 border border-slate-700 object-contain"
+                                />
+                              )}
                             </div>
                           );
-                        })}
-                      </div>
+                        }
+
+                        return (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                            {q.options?.filter((o) => !(o && typeof o === 'object' && (o.__meta === true || o._meta))).map((opt, optIdx) => {
+                              const optKey = ['A', 'B', 'C', 'D'][optIdx];
+                              const isStudentPick = studentAnswer === optKey;
+                              const isTheCorrectOption = q.correctOption === optKey;
+
+                              let badgeStyle = 'bg-slate-900 border-slate-800 text-slate-300';
+                              if (isTheCorrectOption) {
+                                badgeStyle = 'bg-emerald-950/40 border-emerald-500/50 text-emerald-300 font-bold';
+                              } else if (isStudentPick && !isCorrect) {
+                                badgeStyle = 'bg-rose-950/40 border-rose-500/50 text-rose-300 font-bold';
+                              }
+
+                              return (
+                                <div
+                                  key={optKey}
+                                  className={`p-3 rounded-xl border flex items-start gap-2.5 text-xs ${badgeStyle} print:border-slate-300`}
+                                >
+                                  <span className={`w-5 h-5 rounded-md flex items-center justify-center font-mono font-bold text-[11px] shrink-0 ${
+                                    isTheCorrectOption
+                                      ? 'bg-emerald-600 text-white'
+                                      : isStudentPick
+                                        ? 'bg-rose-600 text-white'
+                                        : 'bg-slate-800 text-slate-400'
+                                  }`}>
+                                    {optKey}
+                                  </span>
+                                  <div className="flex-1">
+                                    <MathText text={opt} />
+                                    {isStudentPick && !isTheCorrectOption && (
+                                      <span className="block text-[10px] text-rose-400 mt-1 font-semibold uppercase">
+                                        ✗ Your choice (Incorrect)
+                                      </span>
+                                    )}
+                                    {isTheCorrectOption && (
+                                      <span className="block text-[10px] text-emerald-400 mt-1 font-semibold uppercase">
+                                        ✓ Correct choice
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
 
                       {/* Detailed Explanation */}
                       {(q.explanation || q.solutionImageUrl) && (
