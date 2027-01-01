@@ -36,7 +36,7 @@ const getActiveInstitutionId = () => {
 
 const isPlatformIndependentScope = () => {
   const parsed = getActiveInstitutionRecord();
-  return parsed?.scope === 'platform_independent';
+  return !parsed || !parsed.institutionId || parsed.scope === 'platform_independent';
 };
 
 // Verify whether the current Supabase Auth session belongs to a Platform Admin or active Institution Staff

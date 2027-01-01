@@ -535,10 +535,12 @@ export const getActiveInstitutionScope = () => {
   try {
     const raw = localStorage.getItem('prepcbt_active_institution');
     const parsed = raw ? JSON.parse(raw) : null;
-    if (parsed?.scope === 'platform_independent') return 'platform_independent';
-    return parsed?.institutionId || 'global';
+    if (!parsed || !parsed.institutionId || parsed.scope === 'platform_independent') {
+      return 'platform_independent';
+    }
+    return parsed.institutionId;
   } catch {
-    return 'global';
+    return 'platform_independent';
   }
 };
 
@@ -577,7 +579,8 @@ export const syncFromSupabase = async () => {
     }
 
     const activeScope = getActiveInstitutionScope();
-    const isScopedInstitution = activeScope !== 'global';
+    const isPlatformScope = activeScope === 'platform_independent';
+    const isScopedInstitution = !isPlatformScope && activeScope !== 'global';
     resetTenantLocalCache(activeScope);
 
     // 0. Flush any pending offline/failed candidate submissions before pulling remote state
@@ -662,9 +665,13 @@ export const syncFromSupabase = async () => {
         }
       });
 
-      // Keep any local candidate that isn't on remote yet ONLY when in global mode or matching this institution
+      // Keep any local candidate that isn't on remote yet ONLY when matching the active workspace scope
       localCandidates.forEach(c => {
-        if (!candidateMap.has(c.id) && (!isScopedInstitution || c.institutionId === activeScope)) {
+        if (candidateMap.has(c.id)) return;
+        const isLocalIndependent = !c.institutionId && c.candidateType !== 'institutional';
+        if (isPlatformScope && isLocalIndependent) {
+          candidateMap.set(c.id, c);
+        } else if (isScopedInstitution && c.institutionId === activeScope) {
           candidateMap.set(c.id, c);
         }
       });

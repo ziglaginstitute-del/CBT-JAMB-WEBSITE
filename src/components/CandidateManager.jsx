@@ -164,12 +164,20 @@ export default function CandidateManager({ onDirectLoginCandidate }) {
     }
   };
 
+  const filterCandidatesByWorkspace = (list = []) => {
+    const arr = Array.isArray(list) ? list : [];
+    if (isSchoolWorkspace && activeWorkspaceInst?.institutionId) {
+      return arr.filter((c) => c && c.institutionId === activeWorkspaceInst.institutionId);
+    }
+    return arr.filter((c) => c && !c.institutionId && c.candidateType !== 'institutional');
+  };
+
   const loadData = () => {
-    setCandidates(getCandidates());
+    setCandidates(filterCandidatesByWorkspace(getCandidates()));
     setScheduledExams(getScheduledExams());
     setAllSubjects(getAllSubjects());
     syncFromSupabase().then(() => {
-      setCandidates(getCandidates());
+      setCandidates(filterCandidatesByWorkspace(getCandidates()));
       setScheduledExams(getScheduledExams());
       setAllSubjects(getAllSubjects());
     }).catch(() => {});

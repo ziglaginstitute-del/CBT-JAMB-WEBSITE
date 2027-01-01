@@ -1599,6 +1599,23 @@ test('53. Theory Practice grading: Option A self-assessment in StudentResultRevi
   assert.match(resultsSrc, /<TheoryGradingModal/);
 });
 
+test('54. Platform-Wide Admin strictly isolates independent candidates from school candidates', () => {
+  const readSrc = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
+  const svcSrc = readSrc('src/services/supabaseService.js');
+  const storageSrc = readSrc('src/utils/storage.js');
+  const candMgrSrc = readSrc('src/components/CandidateManager.jsx');
+  const resultsSrc = readSrc('src/components/CandidateResultsTable.jsx');
+
+  // Default Platform Admin scope (null/missing institutionId) resolves to platform_independent
+  assert.match(svcSrc, /return !parsed \|\| !parsed\.institutionId \|\| parsed\.scope === 'platform_independent';/);
+  assert.match(storageSrc, /if \(!parsed \|\| !parsed\.institutionId \|\| parsed\.scope === 'platform_independent'\) \{[\s\S]*?return 'platform_independent';/);
+  assert.match(storageSrc, /const isLocalIndependent = !c\.institutionId && c\.candidateType !== 'institutional';/);
+
+  // Defensive workspace filtering in CandidateManager & CandidateResultsTable
+  assert.match(candMgrSrc, /filterCandidatesByWorkspace/);
+  assert.match(resultsSrc, /filterCandidatesByWorkspace/);
+});
+
 test('10. Isolated Supabase integration suite (runs only when SUPABASE_TEST_URL & SUPABASE_TEST_SERVICE_ROLE_KEY are set)', async (t) => {
   const testUrl = process.env.SUPABASE_TEST_URL;
   const testServiceKey = process.env.SUPABASE_TEST_SERVICE_ROLE_KEY;

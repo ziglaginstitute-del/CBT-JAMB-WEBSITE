@@ -11,6 +11,7 @@ import {
 } from '../utils/storage';
 import { logAdminAction } from '../utils/auditLog';
 import { releaseExamResultsViaRpc, fetchExamHistory } from '../services/supabaseService';
+import { getActiveInstitution } from '../services/tenantService';
 import StudentResultReviewModal from './StudentResultReviewModal';
 import TheoryGradingModal from './TheoryGradingModal';
 
@@ -32,15 +33,29 @@ export default function CandidateResultsTable() {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  const filterCandidatesByWorkspace = (list = []) => {
+    const activeInst = getActiveInstitution();
+    const isSchool = Boolean(activeInst?.institutionId && activeInst?.scope !== 'platform_independent');
+    const arr = Array.isArray(list) ? list : [];
+    if (isSchool) {
+      return arr.filter((c) => c && c.institutionId === activeInst.institutionId);
+    }
+    return arr.filter((c) => c && !c.institutionId && c.candidateType !== 'institutional');
+  };
+
   const loadData = () => {
-    setCandidates(getCandidates());
+    setCandidates(filterCandidatesByWorkspace(getCandidates()));
     syncFromSupabase().then(() => {
-      setCandidates(getCandidates());
+      setCandidates(filterCandidatesByWorkspace(getCandidates()));
     }).catch(() => {});
     fetchExamHistory().then((rows) => {
       if (!Array.isArray(rows)) return;
+      const activeInst = getActiveInstitution();
+      const isSchool = Boolean(activeInst?.institutionId && activeInst?.scope !== 'platform_independent');
       const practiceTheory = rows.filter((r) => {
         if (r.scheduledExamId) return false;
+        if (isSchool && r.institutionId !== activeInst.institutionId) return false;
+        if (!isSchool && r.institutionId) return false;
         const subScores = Object.values(r.subjectScores || {});
         const hasTheoryScore = subScores.some((sc) => Number(sc?.theoryCount || 0) > 0);
         const snap = r.examConfig?.questionSnapshots || {};
